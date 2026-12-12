@@ -1,250 +1,68 @@
-name: Veyra Together 2.2.5 for Windows
+name: Veyra Together Studio
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: windows-build-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  VCPKG_COMMIT: 30ef65cad98f08e7197c9a1656fbd871bcb72f2d   # = vcpkg.json builtin-baseline
-  QT_VERSION: '6.8.3'
-  CARGO_C_VERSION: '0.10.26'
-
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 300
-    permissions:
-      contents: read
-    defaults:
-      run:
-        shell: pwsh -NoProfile -Command "$ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true; . '{0}'"
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
         with:
           persist-credentials: false
-
-      - name: Fetch Veyra 2.2.5 and apply verified Together package
+      - name: Verify controller bridge
         run: |
-          if ((Get-FileHash .\Together.zip).Hash.ToLowerInvariant() -ne '3c8e0b906979e088b3cd676c46c2686e6dff82bfd4941e81fac545838148b1d8') { throw 'Together.zip hash mismatch' }
-          $version = '4be50a12a51dbb874a9f973ce7451ea610d8d710'
-          git init -q C:\original
-          git -C C:\original remote add origin https://github.com/Likely7/Veyra-NRVideo.git
-          git -C C:\original fetch -q --depth 1 origin $version
-          if ((git -C C:\original rev-parse FETCH_HEAD).Trim() -ne $version) { throw 'Wrong upstream version' }
-          git -C C:\original archive --format=tar --output=C:\base.tar FETCH_HEAD
-          tar -xf C:\base.tar
-          Expand-Archive -LiteralPath .\Together.zip -DestinationPath . -Force
-      - name: Check Windows bridge and player inputs
-        run: |
-          node connect/embed.cjs "$env:RUNNER_TEMP\player.js"
-          node --check "$env:RUNNER_TEMP\player.js"
-          python connect/smoke.py
-      - name: Stage pinned SDK headers and import libraries
-        run: |
-          if (Test-Path third_party_local) { throw 'third_party_local must not be tracked in Git' }
-          scripts/ci/fetch-sdks.ps1 -VeyraRoot . -WorkRoot C:\sdk-src -ManifestOut C:\sdk-manifest.json
-
-      - name: Install Qt ${{ env.QT_VERSION }}
-        uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
+          python studio/smoke.py
+          node --check studio/plugin/player.js
+      - uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005
         with:
-          version: ${{ env.QT_VERSION }}
+          version: '6.8.3'
           arch: win64_msvc2022_64
-          cache: false
-
-      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
         with:
           arch: x64
-
-      - name: Restore cargo-c
-        id: cargo-c-cache
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      - name: Compile native Qt module
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          curl.exe -fsSL --retry 3 https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4191.47/microsoft.web.webview2.1.0.4191.47.nupkg -o sdk.zip
+          if ((Get-FileHash sdk.zip -Algorithm SHA512).Hash -ne 'adf91bda1a71d860c098cd0e426b5a238e187ea73c694832f8fde36809a9165fda8844fc9c2b9fc8a870b0da53cd9eb97ec140d9a2f104a228301ffae841db8c') { throw 'SDK checksum' }
+          Expand-Archive sdk.zip sdk
+          cmake -S studio/plugin -B out -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" "-DWV=$pwd/sdk/build/native"
+          cmake --build out --parallel 2
+          mkdir stage
+          Copy-Item studio/qml stage -Recurse
+          Copy-Item out/TogetherPlugin.dll stage/qml/Together
+          Copy-Item studio/*.dll,studio/gamecontrollerdb.txt,sdk/build/native/x64/WebView2Loader.dll stage
+          Copy-Item studio/licenses stage -Recurse
+          Copy-Item out/check_plugin.exe stage
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          path: ~\.cargo\bin\cargo-c*
-          key: cargo-c-${{ env.CARGO_C_VERSION }}-v1
-
-      - name: Build libdovi 3.4.0 from source
+          name: Together-module
+          path: stage
+          retention-days: 7
+      - name: Check QML and player activation
         run: |
-          if ('${{ steps.cargo-c-cache.outputs.cache-hit }}' -ne 'true') {
-            cargo install cargo-c --version $env:CARGO_C_VERSION --locked
-          }
-          Push-Location (Join-Path $env:DOVI_SOURCE 'dolby_vision')
-          cargo cinstall --release --locked --prefix C:\dovi --library-type cdylib
-          Pop-Location
-          # find_library() looks for dovi.lib; cargo-c names the MSVC import library dovi.dll.lib.
-          if (-not (Test-Path C:\dovi\lib\dovi.lib) -and (Test-Path C:\dovi\lib\dovi.dll.lib)) {
-            Copy-Item C:\dovi\lib\dovi.dll.lib C:\dovi\lib\dovi.lib
-          }
-          if (-not (Test-Path C:\dovi\include\libdovi\rpu_parser.h)) { throw 'libdovi header missing' }
-          Get-ChildItem C:\dovi -Recurse -File | Select-Object -ExpandProperty FullName
-
-      - name: Save cargo-c
-        if: steps.cargo-c-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+          $env:QT_QPA_PLATFORM='offscreen'
+          ./stage/check_plugin.exe
+      - name: Package portable NVIDIA edition
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          curl.exe -fsSL --retry 3 https://github.com/Likely7/Veyra-NRVideo/releases/download/v2.2.5/Veyra-2.2.5-NVIDIA-win64-portable.zip -o base.zip
+          if ((Get-FileHash base.zip).Hash -ne '33570e6958582fc73304f470ec5e0d1b88c1d7225cb042a5ee521b286eca5e4e') { throw 'Veyra checksum' }
+          7z x base.zip -obase -y
+          $root = (Get-ChildItem base -Filter Veyra.exe -Recurse | Select-Object -First 1).Directory.FullName
+          if (!(Test-Path "$root/app/veyra_qml_ui.exe")) { throw 'Unexpected layout' }
+          Copy-Item stage/qml/* "$root/app/qml" -Recurse -Force
+          Copy-Item stage/*.dll,stage/gamecontrollerdb.txt "$root/app" -Force
+          Copy-Item stage/licenses "$root/Together-licenses" -Recurse
+          Copy-Item START-RU.txt $root
+          Move-Item $root Veyra-Together
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          path: ~\.cargo\bin\cargo-c*
-          key: cargo-c-${{ env.CARGO_C_VERSION }}-v1
-
-      - name: Fetch vcpkg at the builtin-baseline and prepare the patched FFmpeg port
-        run: |
-          git init -q C:\v
-          git -C C:\v remote add origin https://github.com/microsoft/vcpkg.git
-          git -C C:\v fetch -q --depth 1 origin $env:VCPKG_COMMIT
-          git -C C:\v -c advice.detachedHead=false checkout -q FETCH_HEAD
-          C:\v\bootstrap-vcpkg.bat -disableMetrics
-          python scripts/ci/make-ffmpeg-overlay.py C:\v . C:\vcpkg-overlay
-          $all = (Get-ChildItem C:\vcpkg-overlay -Recurse -File | Get-FileHash | ForEach-Object Hash) -join ''
-          "OVERLAY_HASH=$([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($all))))" >> $env:GITHUB_ENV
-
-      - name: Restore vcpkg binary cache
-        id: vcpkg-cache
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: C:\vcache
-          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-together2
-
-      - name: Build FFmpeg 9.0.2 (slices256, deinterlace, D3D12VA reference pool), dav1d, zlib and libass
-        env:
-          VCPKG_BINARY_SOURCES: clear;files,C:\vcache,readwrite
-          VCPKG_DISABLE_METRICS: '1'
-        run: |
-          New-Item -ItemType Directory -Force C:\vcache | Out-Null
-          # --classic: vcpkg.json in the repo root would otherwise force manifest mode.
-          C:\v\vcpkg.exe install --classic --overlay-ports=C:\vcpkg-overlay --clean-after-build `
-            'ffmpeg[core,avcodec,avformat,avfilter,swresample,swscale,dav1d,zlib]:x64-windows' `
-            'libass:x64-windows-static' 'libdatachannel[srtp]:x64-windows-static' `
-            'opus:x64-windows-static' 'sdl3:x64-windows-static' 'webview2:x64-windows-static' 'nlohmann-json:x64-windows-static'
-          $list = C:\v\vcpkg.exe list --classic
-          $list | Set-Content -Encoding utf8 C:\vcpkg-list.txt
-          $list | Write-Host
-          if (-not ($list -match '^ffmpeg:x64-windows')) { throw 'ffmpeg not installed' }
-
-      - name: Save vcpkg binary cache
-        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: C:\vcache
-          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-together2
-
-      - name: Stage CUDA driver headers (native VFG and VFX SR)
-        run: |
-          # Headers only, from NVIDIA's PyPI wheel; without cuda.h both backends compile out.
-          python -m pip install --no-deps --only-binary=:all: --target C:\cuda-hdr nvidia-cuda-runtime-cu12==12.8.90
-          if (-not (Test-Path C:\cuda-hdr\nvidia\cuda_runtime\include\cuda.h)) { throw 'cuda.h missing' }
-
-      - name: Configure (preset x64-release)
-        run: |
-          cmake --preset x64-release -B C:\b `
-            -DVEYRA_BUILD_QML_UI=ON -DVEYRA_TOGETHER=ON -DVEYRA_ENABLE_XBOX=ON `
-            -DOPENSSL_ROOT_DIR=C:/v/installed/x64-windows-static `
-            -DOPENSSL_USE_STATIC_LIBS=ON -DOPENSSL_MSVC_STATIC_RT=ON `
-            -DVEYRA_ENABLE_EXPERIMENTAL_DLSSNR=ON `
-            "-DVEYRA_DLSS_SDK_ROOT=$((Resolve-Path third_party_local/nvidia/DLSS_SDK_310.9.16).Path)" `
-            -DVEYRA_FFMPEG_ROOT=C:/v/installed/x64-windows `
-            -DVEYRA_LIBASS_ROOT=C:/v/installed/x64-windows-static `
-            -DVEYRA_LIBDOVI_ROOT=C:/dovi `
-            -DVEYRA_CUDA_DRIVER_INCLUDE_DIR=C:/cuda-hdr/nvidia/cuda_runtime/include `
-            "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR;C:/v/installed/x64-windows-static"
-
-      - name: Build veyra_qml_ui, virtual camera and shaders
-        run: |
-          cmake --build C:\b --parallel 2 --target veyra_qml_ui veyra_virtualcam_components veyra_xbox_web_gamepad_tests
-          & C:\b\veyra_xbox_web_gamepad_tests.exe
-          $shaders = ninja -C C:\b -t targets all | ForEach-Object { ($_ -split ':')[0] } | Where-Object { $_ -match '^veyra_shader_' } | Sort-Object -Unique
-          if ($shaders) { cmake --build C:\b --parallel --target @shaders }
-
-      - name: Stage portable package
-        run: |
-          $name = "Veyra-Together-2.2.5-win64"
-          $stage = "C:\out\$name"
-          New-Item -ItemType Directory -Force $stage, "$stage\qml", "$stage\licenses" | Out-Null
-          Copy-Item C:\b\veyra_qml_ui.exe $stage
-          foreach ($item in 'VeyraLink.dll','SDL3.dll','gamecontrollerdb.txt') { Copy-Item "C:\b\$item" $stage }
-          Copy-Item connect\START-RU.txt $stage
-          Copy-Item connect\licenses "$stage\licenses\connect" -Recurse
-          foreach ($folder in Get-ChildItem C:\v\installed\x64-windows-static\share -Directory) {
-            $notice = Join-Path $folder.FullName 'copyright'
-            if (Test-Path $notice) { Copy-Item $notice "$stage\licenses\$($folder.Name)-COPYRIGHT.txt" }
-          }
-          Copy-Item C:\b\qml\Veyra "$stage\qml\Veyra" -Recurse
-          $shaderRoot = (Resolve-Path C:\b\shaders).Path
-          Get-ChildItem $shaderRoot -Recurse -Filter *.dxil | ForEach-Object {
-            $dst = Join-Path "$stage\shaders" $_.FullName.Substring($shaderRoot.Length + 1)
-            New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
-            Copy-Item $_.FullName $dst
-          }
-          # 64-bit module + setup in C:\b\virtualcam, 32-bit module from the x86 ExternalProject.
-          New-Item -ItemType Directory -Force "$stage\virtualcam" | Out-Null
-          foreach ($f in 'virtualcam\veyra-virtualcam64.dll', 'virtualcam\veyra-camera-setup.exe', 'virtualcam-x86\virtualcam\veyra-virtualcam32.dll') {
-            Copy-Item (Join-Path C:\b $f) "$stage\virtualcam"
-          }
-          Copy-Item C:\v\installed\x64-windows\bin\*.dll $stage
-          Copy-Item C:\dovi\bin\*.dll $stage
-          $savedPath = $env:PATH
-          try {
-            $env:PATH = "$env:QT_ROOT_DIR\bin;$env:SystemRoot\System32;$env:SystemRoot"
-            # Leave d3dcompiler_47 and DXC to System32: Qt's d3dcompiler_47 is 6.3.9600, without cs_5_1 (#436).
-            & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --qmldir qml --no-translations `
-              --no-system-d3d-compiler --no-system-dxc-compiler `
-              --skip-plugin-types qmltooling,generic "$stage\veyra_qml_ui.exe"
-            if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
-          } finally {
-            $env:PATH = $savedPath
-          }
-          foreach ($forbidden in 'dxcompiler.dll', 'dxil.dll', 'd3dcompiler_47.dll') {
-            if (Test-Path -LiteralPath (Join-Path $stage $forbidden)) {
-              throw "Forbidden third-party/compiler DLL deployed into CI stage: $forbidden"
-            }
-          }
-          $qmlModules = 'qml/QtCore/qmldir', 'qml/QtCore/qtqmlcoreplugin.dll',
-                        'qml/QtQuick/Dialogs/qmldir', 'qml/QtQuick/Dialogs/qtquickdialogsplugin.dll'
-          foreach ($file in $qmlModules) {
-            if (!(Test-Path -LiteralPath (Join-Path $stage $file) -PathType Leaf)) {
-              throw "QML deployment is missing $file"
-            }
-          }
-          Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC143.CRT\*.dll" $stage
-          foreach ($f in 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'README_EN.md') { Copy-Item $f $stage }
-          @'
-          Veyra Windows CI build for development testing.
-          The official release packages are on the project's GitHub Releases page.
-          DLSS, XeSS and other proprietary GPU runtimes, RIFE models, and optional audio packages are absent.
-          '@ | Set-Content -Encoding utf8 "$stage\CI-BUILD.txt"
-          Copy-Item licenses\* "$stage\licenses" -Recurse
-          Copy-Item C:\v\installed\x64-windows\share\ffmpeg\copyright "$stage\licenses\FFMPEG-COPYRIGHT.txt"
-          Copy-Item C:\v\installed\x64-windows\share\dav1d\copyright "$stage\licenses\DAV1D-COPYRIGHT.txt"
-          Copy-Item C:\v\installed\x64-windows-static\share\libass\copyright "$stage\licenses\LIBASS-COPYRIGHT.txt"
-          Copy-Item (Join-Path $env:DOVI_SOURCE 'LICENSE') "$stage\licenses\LIBDOVI-LICENSE.txt"
-          [ordered]@{
-            commit = $env:GITHUB_SHA; runId = $env:GITHUB_RUN_ID; runner = "$env:ImageOS $env:ImageVersion"
-            msvc = $env:VCToolsVersion; windowsSdk = $env:WindowsSDKVersion; qt = $env:QT_VERSION
-            vcpkgCommit = $env:VCPKG_COMMIT; vcpkgPackages = (Get-Content C:\vcpkg-list.txt)
-            sdks = (Get-Content C:\sdk-manifest.json -Raw | ConvertFrom-Json)
-            notIncluded = 'Proprietary GPU runtimes (runtime/, runtime_local/), BGM, VB-CABLE package'
-          } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 "$stage\BUILD-INFO.json"
-          Compress-Archive -Path $stage -DestinationPath "C:\out\$name.zip"
-          Get-ChildItem C:\out\*.zip | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName).Hash.ToLowerInvariant(), $_.Name } |
-            Set-Content -Encoding utf8 C:\out\SHA256SUMS.txt
-          Write-Host '--- SHA256SUMS.txt'; Get-Content C:\out\SHA256SUMS.txt | Write-Host
-          Write-Host "veyra_qml_ui.exe  $((Get-FileHash "$stage\veyra_qml_ui.exe").Hash.ToLowerInvariant())"
-          "STAGE=$stage" >> $env:GITHUB_ENV
-
-      - name: Microsoft Defender scan
-        run: |
-          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
-          $PSNativeCommandUseErrorActionPreference = $false
-          & $mp -SignatureUpdate | Out-Host
-          & $mp -Scan -ScanType 3 -File C:\out -DisableRemediation | Out-Host
-          if ($LASTEXITCODE -ne 0) { throw "Defender exit code $LASTEXITCODE" }
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: Veyra-Together-Windows-x64
-          path: |
-            C:\out\*.zip
-            C:\out\SHA256SUMS.txt
-
+          name: Veyra-Together-NVIDIA-x64
+          path: Veyra-Together/
+          retention-days: 3
+          compression-level: 1

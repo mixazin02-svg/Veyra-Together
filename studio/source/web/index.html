@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Veyra Together</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="peerjs.min.js"></script>
+    <script defer src="app.js"></script>
+    <script defer src="database.js"></script>
+    <script defer src="pads.js"></script>
+    <script defer src="panel.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-gamepad-2"
+            xmlns="http://www.w3.org/2000/svg"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <line x1="6" x2="10" y1="11" y2="11" />
+            <line x1="8" x2="8" y1="9" y2="13" />
+            <line x1="15" x2="15.01" y1="12" y2="12" />
+            <line x1="18" x2="18.01" y1="10" y2="10" />
+            <path
+              d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"
+            /></svg
+          ><strong>Veyra <span>Together</span></strong
+          ><small>2.2.5 · тестовая сборка</small>
+        </div>
+        <output id="ping">В ожидании</output>
+        <button id="padOpen" hidden>
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-gamepad-2"
+            xmlns="http://www.w3.org/2000/svg"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <line x1="6" x2="10" y1="11" y2="11" />
+            <line x1="8" x2="8" y1="9" y2="13" />
+            <line x1="15" x2="15.01" y1="12" y2="12" />
+            <line x1="18" x2="18.01" y1="10" y2="10" />
+            <path
+              d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"
+            /></svg
+          >Проверить геймпад
+        </button>
+      </header>
+      <dialog id="padDialog">
+        <div class="row modalHead">
+          <h2>Проверка на этом ПК</h2>
+          <button id="padClose" aria-label="Закрыть">
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-x"
+              xmlns="http://www.w3.org/2000/svg"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+        <p id="localNote" class="note"></p>
+      </dialog>
+      <section id="setup">
+        <div class="setupGrid">
+          <div id="bench">
+            <article id="tester">
+              <div class="row">
+                <h2>
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-gamepad-2"
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <line x1="6" x2="10" y1="11" y2="11" />
+                    <line x1="8" x2="8" y1="9" y2="13" />
+                    <line x1="15" x2="15.01" y1="12" y2="12" />
+                    <line x1="18" x2="18.01" y1="10" y2="10" />
+                    <path
+                      d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"
+                    /></svg
+                  >Геймпад
+                </h2>
+                <span id="padBadge" class="badge">Нет подключения</span>
+              </div>
+              <div class="pickers">
+                <label
+                  >Устройство<select id="device">
+                    <option value="">Автовыбор</option>
+                  </select></label
+                >
+                <label
+                  >Силуэт<select id="skin">
+                    <option value="">Авто</option>
+                  </select></label
+                >
+              </div>
+              <div class="padStage">
+                <canvas
+                  width="1040"
+                  height="580"
+                  id="padImage"
+                  class="art"
+                ></canvas>
+                <output id="padTest"
+                  >Подключи геймпад и нажми любую кнопку</output
+                >
+              </div>
+              <div class="padTools">
+                <button id="padStart">
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-scan-line"
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+                    <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                    <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+                    <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                    <path d="M7 12h10" /></svg
+                  >Проверить геймпад
+                </button>
+                <button id="testVibration" disabled>Проверить вибрацию</button>
+                <span id="padFeedback" role="status"
+                  >Проверка без трансляции</span
+                >
+              </div>
+              <p id="motorStatus" role="status" hidden></p>
+              <div class="readings">
+                <section>
+                  <label
+                    >Левый стик <output id="axis0">0.00　0.00</output></label
+                  >
+                  <div>
+                    <span id="ltName">LT</span
+                    ><progress max="1" value="0" id="trigger0"></progress
+                    ><output id="level0">0%</output>
+                  </div>
+                </section>
+                <section>
+                  <label
+                    >Правый стик <output id="axis1">0.00　0.00</output></label
+                  >
+                  <div>
+                    <span id="rtName">RT</span
+                    ><progress max="1" value="0" id="trigger1"></progress
+                    ><output id="level1">0%</output>
+                  </div>
+                </section>
+              </div>
+              <div id="buttons"></div>
+              <p id="padHelp">
+                Нажатия подсвечиваются здесь. Команды на Xbox не отправляются.
+              </p>
+            </article>
+          </div>
+          <div id="settings">
+            <nav>
+              <button id="owner" class="selected">
+                <svg
+                  aria-hidden="true"
+                  class="lucide lucide-monitor"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect width="20" height="14" x="2" y="3" rx="2" />
+                  <line x1="8" x2="16" y1="21" y2="21" />
+                  <line x1="12" x2="12" y1="17" y2="21" /></svg
+                >Моя консоль</button
+              ><button id="friend">
+                <svg
+                  aria-hidden="true"
+                  class="lucide lucide-link-2"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M9 17H7A5 5 0 0 1 7 7h2" />
+                  <path d="M15 7h2a5 5 0 1 1 0 10h-2" />
+                  <line x1="8" x2="16" y1="12" y2="12" /></svg
+                >Я подключаюсь
+              </button>
+            </nav>
+            <article id="v2Setup">
+              <div class="row">
+                <h2>
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-tv-minimal"
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M7 21h10" />
+                    <rect width="20" height="14" x="2" y="3" rx="2" /></svg
+                  >Veyra <em>· Xbox V2</em>
+                </h2>
+                <span class="badge" id="v2State">Проверка</span>
+              </div>
+              <p class="note" id="launchStatus" role="status">
+                Для управления включи Xbox V2 для карты захвата. Для просмотра
+                Xbox V2 не требуется.
+              </p>
+            </article>
+            <article hidden id="guestSetup">
+              <h2>Подключиться к другу</h2>
+              <p>Введи шесть цифр или вставь приглашение VC3 из чата.</p>
+              <div class="row">
+                <input
+                  id="code"
+                  maxlength="24000"
+                  placeholder="Код или приглашение"
+                  aria-label="Код или приглашение"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button id="join" class="primary">Подключиться</button>
+              </div>
+            </article>
+
+            <article class="connection">
+              <h2>
+                <svg
+                  aria-hidden="true"
+                  class="lucide lucide-network"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="16" y="16" width="6" height="6" rx="1" />
+                  <rect x="2" y="16" width="6" height="6" rx="1" />
+                  <rect x="9" y="2" width="6" height="6" rx="1" />
+                  <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" />
+                  <path d="M12 12V8" /></svg
+                >Подключение
+              </h2>
+              <details class="route">
+                <summary>Настройки сети</summary>
+                <div id="hostMode">
+                  <label for="mode">Способ входа</label>
+                  <select id="mode" aria-label="Способ подключения">
+                    <option value="direct">Приглашение</option>
+                    <option value="short" selected>Шесть цифр · PeerJS</option>
+                  </select>
+                </div>
+                <p id="routeHint" class="note"></p>
+                <div id="directSettings">
+                  <label for="provider">Маршрут</label>
+                  <div class="row">
+                    <select id="provider" aria-label="Ретранслятор">
+                      <option value="auto">Прямое соединение</option>
+                      <option value="metered">Через TURN · Metered</option>
+                      <option value="custom">Через TURN · свой сервер</option>
+                    </select>
+                    <button id="probe">Проверить сеть</button>
+                  </div>
+                  <div id="meteredFields" hidden>
+                    <p>
+                      Введи имя приложения и ключ TURN из
+                      <a
+                        href="https://dashboard.metered.ca/signup?tool=turnserver"
+                        target="_blank"
+                        rel="noreferrer"
+                        >кабинета Metered</a
+                      >. Проверь лимит трафика. Не пересылай ключ другу.
+                    </p>
+                    <input
+                      id="project"
+                      placeholder="Имя приложения или имя.metered.live"
+                      aria-label="Приложение Metered"
+                      autocomplete="off"
+                    />
+                    <input
+                      id="apiKey"
+                      placeholder="TURN API Key"
+                      aria-label="Ключ TURN"
+                      type="password"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <div id="customFields" hidden>
+                    <input
+                      id="turn"
+                      placeholder="turns:relay.example.org:443?transport=tcp"
+                      aria-label="Адрес TURN"
+                      autocomplete="off"
+                    />
+                    <input
+                      id="turnUser"
+                      placeholder="Логин TURN"
+                      aria-label="Логин TURN"
+                      autocomplete="off"
+                    />
+                    <input
+                      id="turnPass"
+                      placeholder="Пароль TURN"
+                      aria-label="Пароль TURN"
+                      type="password"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <p class="note" role="status" id="diag">
+                    Если прямая связь не проходит, попробуй TURN.
+                  </p>
+                </div>
+              </details>
+              <div id="hostSetup">
+                <p id="hostNote" class="note">
+                  Отправь другу шесть цифр. Ты решаешь, когда начать показ и
+                  передать управление.
+                </p>
+                <button class="primary" id="create">Пригласить друга</button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+      <section hidden id="session">
+        <div class="bar">
+          <div id="roomBox">
+            <small>КОМНАТА</small><b id="room"></b
+            ><button id="copyRoom" hidden>Скопировать код</button
+            ><button id="manualSwitch" hidden>Если код не работает</button>
+          </div>
+          <div id="checkBox" hidden>
+            <small>СВЕРКА</small><b id="check"></b>
+          </div>
+          <button id="end" class="danger">Завершить</button>
+        </div>
+        <p class="note" id="metrics"></p>
+        <div class="console">
+          <div class="left">
+            <div hidden id="screen">
+              <video playsinline id="video" muted autoplay></video
+              ><span id="placeholder">Ожидание трансляции</span>
+            </div>
+            <p id="info" role="status"></p>
+            <article id="exchange" hidden>
+              <textarea
+                id="outgoing"
+                readonly
+                spellcheck="false"
+                aria-label="Сообщение для отправки"
+              ></textarea>
+              <button class="primary" id="copyCode">Скопировать</button>
+              <div id="answerForm">
+                <textarea
+                  id="reply"
+                  aria-label="Ответ друга"
+                  maxlength="24000"
+                  spellcheck="false"
+                  placeholder="Вставь ответ друга VR3.…"
+                ></textarea>
+                <button id="applyAnswer">Применить ответ</button>
+              </div>
+            </article>
+          </div>
+          <div class="tools">
+            <article id="media" hidden>
+              <h2>
+                <svg
+                  aria-hidden="true"
+                  class="lucide lucide-screen-share"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"
+                  />
+                  <path d="M8 21h8" />
+                  <path d="M12 17v4" />
+                  <path d="m17 8 5-5" />
+                  <path d="M17 3h5v5" /></svg
+                >Трансляция
+              </h2>
+              <p>
+                В системном окне выбери главное окно Veyra с игрой. Проверь
+                изображение и звук перед показом.
+              </p>
+              <div hidden id="windowRow">
+                <select id="source" aria-label="Окно Veyra"></select
+                ><button id="refresh">Обновить</button>
+              </div>
+              <div class="row">
+                <select id="sound" aria-label="Звук">
+                  <option value="">Выбери звук</option>
+                  <option value="app">Звук приложения</option>
+                  <option value="system" disabled hidden>
+                    Системный звук недоступен
+                  </option>
+                  <option value="none">Без звука</option>
+                </select>
+                <button id="devices">Найти входы</button>
+              </div>
+              <div class="row" id="programRow" hidden>
+                <select
+                  id="program"
+                  aria-label="Приложение для захвата звука"
+                ></select
+                ><button
+                  id="programRefresh"
+                  aria-label="Обновить список программ"
+                  title="Обновить список программ"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-refresh-cw"
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path
+                      d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                    />
+                    <path d="M21 3v5h-5" />
+                    <path
+                      d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                    />
+                    <path d="M8 16H3v5" />
+                  </svg>
+                </button>
+              </div>
+              <p class="note" id="audioHelp">
+                Для звука одной программы выбери «Звук приложения». «Найти
+                входы» запрашивает доступ к микрофону.
+              </p>
+              <div class="row">
+                <select id="quality" aria-label="Качество">
+                  <option value="720">720p · 60 FPS · до 6 Мбит/с</option>
+                  <option value="1080">1080p · 60 FPS · до 14 Мбит/с</option>
+                  <option value="low">
+                    720p · 30 FPS · до 3 Мбит/с
+                  </option></select
+                ><button class="primary" id="preview">Предпросмотр</button>
+              </div>
+            </article>
+            <div id="hostTools" hidden>
+              <div id="audioCheck" hidden>
+                <label id="audioTitle"></label
+                ><progress id="volume" max="1" value="0"></progress
+                ><small id="signal"></small>
+              </div>
+              <p class="note" id="remoteTest" hidden></p>
+              <button id="approve" hidden class="primary">
+                Числа совпали · Начать показ
+              </button>
+              <div id="liveCap" hidden>
+                <label for="cap" id="capNote">Лимит видео</label>
+                <select id="cap">
+                  <option value="0">По профилю</option>
+                  <option value="3000000">3 Мбит/с</option>
+                  <option value="4500000">4,5 Мбит/с</option>
+                  <option value="6000000">6 Мбит/с</option>
+                  <option value="9000000">9 Мбит/с</option>
+                  <option value="12000000">12 Мбит/с</option>
+                </select>
+              </div>
+              <p class="note" id="v2Session"></p>
+              <div class="row">
+                <button id="prepare">Проверить Xbox V2</button
+                ><button id="control" disabled class="primary">
+                  Передать управление
+                </button>
+              </div>
+              <p id="padState">Управление выключено</p>
+              <div id="inputPanel" hidden>
+                <p id="received">Жду нажатия от друга</p>
+                <label class="allow"
+                  ><input
+                    id="allowBackground"
+                    type="checkbox"
+                    autocomplete="off"
+                  />
+                  Разрешить управление Xbox в фоне</label
+                >
+              </div>
+              <p class="note">
+                <span id="focusHint"></span>
+                Для остановки удерживай Ctrl + Alt + F12.
+              </p>
+            </div>
+            <div id="guestTools" hidden>
+              <label
+                class="allow"
+                title="Вибрация выбранного контроллера от игры"
+                ><input
+                  type="checkbox"
+                  checked
+                  id="useVibration"
+                />Вибрация</label
+              >
+              <small id="liveMotor" hidden></small>
+              <label class="allow" title="Отключи, если картинка дёргается"
+                ><input type="checkbox" checked id="quickPlay" /><span
+                  id="quickLabel"
+                  >Малый буфер видео</span
+                ></label
+              >
+              <div class="row">
+                <button id="mute">Включить звук</button
+                ><button id="full">На весь экран</button>
+              </div>
+              <select
+                id="playingPad"
+                hidden
+                aria-label="Геймпад для игры"
+              ></select>
+              <p id="input"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <p id="error" role="alert"></p>
+      <details>
+        <summary>Как играть с клавиатуры</summary>
+        <p>
+          WASD — левый стик, IJKL — правый, стрелки — крестовина. Пробел / C / X
+          / V — A / B / X / Y. Q / E — LB / RB, Shift / R — LT / RT. Z / F —
+          нажатия стиков, Backspace / Enter — View / Menu. Esc — выход из
+          полного экрана.
+        </p>
+        <p>
+          Для геймпада нажми любую кнопку. Автовыбор предпочитает SDL. Если в
+          списке дважды виден один геймпад, Web даёт запасной способ
+          подключения. Выбор силуэта меняет только рисунок. Держи окно игры в
+          фокусе.
+        </p>
+      </details>
+    </main>
+  </body>
+</html>

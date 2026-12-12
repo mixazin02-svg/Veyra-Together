@@ -1,0 +1,1547 @@
+'use strict'
+const $ = (id) => document.getElementById(id)
+const show = (id, on = true) => ($(id).hidden = !on)
+const say = (s) => ($('info').textContent = s)
+const error = (s) => ($('error').textContent = s)
+const key = location.hash.slice(1)
+let host = true,
+  peer,
+  link,
+  pc,
+  fast,
+  stream,
+  approved = false,
+  armed = false,
+  ending = false,
+  ready = false
+let lastStatus = '',
+  timeout,
+  seq = 0,
+  lastSeq = -1,
+  busy = false,
+  pending,
+  epoch = 0
+const keys = new Set()
+function stopTracks() {
+  releaseSound()
+  stream?.getTracks().forEach((t) => t.stop())
+}
+async function api(path, body = null) {
+  const r = await fetch('/' + path, {
+    method: 'POST',
+    headers: { 'X-VC': key },
+    body,
+    signal: AbortSignal.timeout(3500),
+  })
+  const s = await r.text()
+  if (!r.ok) throw Error(s.trim())
+  if (s === 'end') throw Error('Сеанс остановлен. Закрой окно.')
+  return s
+}
+async function finish(reason = '') {
+  if (ending) return
+  ending = true
+  stopMotor()
+  closeTest()
+  closePipe()
+  armed = false
+  epoch++
+  pending = null
+  clearTimeout(timeout)
+  stopTracks()
+  $('video').srcObject = null
+  peer?.destroy()
+  show('session', false)
+  show('setup', false)
+  $('ping').textContent = 'Отключено'
+  error(reason || 'Сеанс завершён.')
+  try {
+    await api('stop')
+  } catch {}
+  const back = document.createElement('button')
+  back.textContent = 'К началу'
+  back.onclick = () => location.reload()
+  $('error').after(back)
+}
+window.addEventListener('pagehide', () => {
+  stopTracks()
+  peer?.destroy()
+  fetch('/stop', {
+    method: 'POST',
+    headers: { 'X-VC': key },
+    keepalive: true,
+  }).catch(() => {})
+})
+async function beat() {
+  try {
+    await api('beat')
+  } catch {
+    finish('Связь с приложением прервана. Закрой панель и открой её снова.')
+    return
+  }
+  setTimeout(beat, 900)
+}
+beat()
+function role(value) {
+  host = value
+  document.body.classList.toggle('guest', !value)
+  error('')
+  show('hostMode', host)
+  show('routeHint', host)
+  show('v2Setup', host)
+  show('hostSetup', host)
+  show('guestSetup', !host)
+  $('owner').classList.toggle('selected', host)
+  $('friend').classList.toggle('selected', !host)
+}
+$('owner').onclick = () => role(true)
+$('friend').onclick = () => role(false)
+$('devices').onclick = async () => {
+  resetPreview()
+  error('')
+  try {
+    const permission = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+    })
+    permission.getTracks().forEach((t) => t.stop())
+    const select = $('sound')
+    select.length = 4
+    if (!select.value) $('sound').onchange()
+    for (const d of await navigator.mediaDevices.enumerateDevices()) {
+      if (
+        d.kind === 'audioinput' &&
+        !['default', 'communications', ''].includes(d.deviceId)
+      )
+        select.add(new Option(d.label, d.deviceId))
+    }
+    if (select.length === 4) error('Аудиовходы не найдены.')
+    else select.focus()
+  } catch {
+    error(
+      'Нет доступа к аудиовходам. Проверь разрешения Windows для микрофона.',
+    )
+  }
+}
+function deadline(ms, msg) {
+  clearTimeout(timeout)
+  timeout = setTimeout(() => finish(msg), ms)
+}
+function randomCode() {
+  return String(
+    100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000),
+  )
+}
+$('create').onclick = async () => {
+  error('')
+  $('create').disabled = true
+  $('friend').disabled = true
+  try {
+    checkSettings()
+    if (direct()) await invite()
+    else await start(randomCode())
+  } catch (e) {
+    if (!$('setup').hidden) error(e.message)
+    else finish(e.message)
+  } finally {
+    $('create').disabled = false
+    $('friend').disabled = false
+  }
+}
+let maxBitrate = 6000000
+$('preview').onclick = async () => {
+  error('')
+  const controls = [
+    'preview',
+    'source',
+    'refresh',
+    'program',
+    'programRefresh',
+    'devices',
+    'sound',
+    'quality',
+  ]
+  controls.forEach((id) => ($(id).disabled = true))
+  const mode = $('sound').value
+  const device =
+    mode === 'none' || mode === 'system' || mode === 'app' ? '' : mode
+  const quality = $('quality').value
+  const width = quality === '1080' ? 1920 : 1280
+  const height = quality === '1080' ? 1080 : 720
+  const fps = quality === 'low' ? 30 : 60
+  maxBitrate =
+    quality === '1080' ? 14000000 : quality === 'low' ? 3000000 : 6000000
+  try {
+    if (mode === 'app' && !$('program').value)
+      throw Error('Выбери приложение для звука.')
+    if (!mode) throw Error('Выбери источник звука или «Без звука».')
+    show('approve', false)
+    stopTracks()
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: {
+        displaySurface: 'window',
+        width: { ideal: width, max: width },
+        height: { ideal: height, max: height },
+        frameRate: { ideal: fps, max: fps },
+      },
+      audio: mode === 'system' && {
+        suppressLocalAudioPlayback: false,
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+      windowAudio: 'window',
+      systemAudio: mode === 'system' ? 'include' : 'exclude',
+      monitorTypeSurfaces: 'exclude',
+      selfBrowserSurface: 'exclude',
+      surfaceSwitching: 'exclude',
+    })
+    const v = stream.getVideoTracks()[0]
+    if (v.getSettings().displaySurface !== 'window')
+      throw Error('Выбери отдельное окно Veyra.')
+    if (mode !== 'system' && stream.getAudioTracks().length)
+      throw Error('Windows добавила непредусмотренный звук. Захват остановлен.')
+    if (device) {
+      const audio = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: { exact: device },
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 2,
+        },
+      })
+      stream.addTrack(audio.getAudioTracks()[0])
+    }
+    await addSound(mode)
+    if (mode !== 'none' && !stream.getAudioTracks().length)
+      throw Error(
+        'Окно передано без звука. Нажми «Найти входы», выбери аудиовход карты захвата и повтори попытку.',
+      )
+    for (const t of stream.getTracks()) {
+      if (t.readyState !== 'live') throw Error('Захват прерван.')
+      t.onended = () => finish('Захват окна или звука завершён.')
+    }
+    v.contentHint = 'motion'
+    $('video').srcObject = stream
+    if (ending) {
+      stopTracks()
+      return
+    }
+    show('screen')
+    show('approve')
+    $('video')
+      .play()
+      .catch(() => {})
+    say(
+      'Проверь окно, источник звука и число сверки. Только после подтверждения начнётся показ.',
+    )
+    $('screen').scrollIntoView({ block: 'center' })
+  } catch (e) {
+    stopTracks()
+    show('screen', false)
+    error(
+      e.name === 'NotAllowedError'
+        ? 'Захват отменён или нет разрешения.'
+        : e.message,
+    )
+  } finally {
+    controls.forEach((id) => ($(id).disabled = false))
+  }
+}
+$('code').onkeydown = (e) => {
+  if (e.key === 'Enter') $('join').click()
+}
+$('copyRoom').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('room').textContent)
+    $('copyRoom').textContent = 'Код скопирован'
+  } catch {
+    say('Отправь другу шесть цифр вручную.')
+  }
+}
+$('join').onclick = async () => {
+  if (host || peer || ending || busy || $('join').disabled) return
+  const code = $('code').value.replace(/\s/g, '')
+  const manual = code.startsWith('VC3.')
+  if (!manual && !/^\d{6}$/.test(code))
+    return error('Введи шесть цифр или вставь приглашение VC3.')
+  $('join').disabled = true
+  $('owner').disabled = true
+  $('mode').value = manual ? 'direct' : 'short'
+  try {
+    if (manual) await respond(code)
+    else await start(code)
+  } catch (e) {
+    error(e.message)
+  } finally {
+    $('join').disabled = false
+    $('owner').disabled = false
+  }
+}
+$('end').onclick = () => finish()
+$('video').onplaying = () => show('placeholder', false)
+$('mute').onclick = async () => {
+  const v = $('video')
+  v.muted = !v.muted
+  try {
+    await v.play()
+    $('mute').textContent = v.muted ? 'Включить звук' : 'Выключить звук'
+  } catch {
+    error('Не удалось запустить звук.')
+  }
+}
+$('full').onclick = () =>
+  $('video')
+    .requestFullscreen()
+    .catch(() => error('Полноэкранный режим недоступен.'))
+async function start(code) {
+  const config = await rtcOptions()
+  error('')
+  show('setup', false)
+  show('session')
+  show('hostTools', false)
+  show('guestTools', false)
+  $('room').textContent = '······'
+  say('Подключение к PeerJS…')
+  if (host) {
+    clearTimeout(timeout)
+    timeout = setTimeout(fallbackDirect, 12000)
+  } else
+    deadline(
+      30000,
+      'Сервер недоступен. Попроси владельца создать приглашение без PeerJS.',
+    )
+  const roomID = 'vc10-' + code
+  peer = new Peer(host ? roomID : 'vcg10-' + crypto.randomUUID(), { config })
+  const originalPeer = peer
+  peer.on('call', (call) => call.close())
+  peer.on('connection', (c) => {
+    if (
+      peer !== originalPeer ||
+      !host ||
+      link ||
+      c.label !== 'vc10' ||
+      c.serialization !== 'json'
+    ) {
+      c.close()
+      return
+    }
+    attach(c)
+  })
+  peer.on('error', (e) => {
+    if (peer !== originalPeer) return
+    if (
+      ending ||
+      (link?.open &&
+        [
+          'network',
+          'socket-error',
+          'disconnected',
+          'peer-unavailable',
+        ].includes(e.type))
+    )
+      return
+    if (
+      host &&
+      !link &&
+      !ending &&
+      [
+        'network',
+        'socket-error',
+        'server-error',
+        'socket-closed',
+        'disconnected',
+      ].includes(e.type)
+    ) {
+      fallbackDirect()
+      return
+    }
+    finish(
+      {
+        'peer-unavailable':
+          'Проверь код. Если он верный, попроси владельца нажать «Если код не работает».',
+        'unavailable-id': 'Код занят. Создай комнату заново.',
+      }[e.type] || 'Ошибка PeerJS (' + e.type + '). Проверь доступ к сети.',
+    )
+  })
+  peer.on('open', () => {
+    if (peer !== originalPeer) return
+    clearTimeout(timeout)
+    $('room').textContent = code
+    show('copyRoom', host)
+    show('manualSwitch', host)
+    if (host) {
+      say(
+        'Отправь другу код комнаты. До подтверждения окно и звук видны только тебе.',
+      )
+      deadline(600000, 'Время ожидания истекло.')
+    } else
+      attach(
+        peer.connect(roomID, {
+          label: 'vc10',
+          serialization: 'json',
+          reliable: true,
+        }),
+      )
+  })
+}
+function send(obj) {
+  if (link?.open && !ending) link.send(obj)
+}
+function fail(e) {
+  console.error(e)
+  finish('Не удалось согласовать трансляцию. Попробуй подключиться заново.')
+}
+function attach(c) {
+  show('manualSwitch', false)
+  link = c
+  say('Устанавливаем защищённое соединение…')
+  deadline(
+    35000,
+    'Не удалось связать два ПК. Проверь сеть, доступность PeerJS и ограничения NAT.',
+  )
+  c.on('error', fail)
+  c.on('close', () => finish('Друг отключился.'))
+  c.on('data', (m) => receive(m).catch(fail))
+  c.on('open', async () => {
+    try {
+      pc = c.peerConnection
+      pc.ontrack = ({ track }) => {
+        if (host) {
+          track.stop()
+          return
+        }
+        stream.addTrack(track)
+        $('video').srcObject = stream
+        $('video')
+          .play()
+          .catch(() => {})
+      }
+      if (!host) stream = new MediaStream()
+      if (host)
+        setInterval(() => {
+          if (armed && performance.now() - lastInput > 1000) {
+            $('padState').textContent = 'Нет данных от игрока. Кнопки отпущены.'
+            lastStatus = ''
+          }
+        }, 500)
+      // Isolate live input from reliable, ordered session messages.
+      fast = pc.createDataChannel('pad', {
+        negotiated: true,
+        id: 42,
+        ordered: false,
+        maxRetransmits: 0,
+      })
+      fast.binaryType = 'arraybuffer'
+      if (host) fast.onmessage = ({ data }) => readPad(data)
+      fast.onclose = () => finish('Канал управления закрыт.')
+      const fingerprints = [pc.localDescription, pc.remoteDescription]
+        .map((d) => d.sdp.match(/a=fingerprint:sha-256 ([0-9A-F:]+)/i)[1])
+        .sort()
+        .join('|')
+      const hash = await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(fingerprints),
+      )
+      $('check').textContent = String(
+        new DataView(hash).getUint32(0) % 1000000,
+      ).padStart(6, '0')
+      show('checkBox')
+      show('hostTools', host)
+      show('guestTools', !host)
+      show('media', host)
+      show('screen', !host)
+      show('roomBox', false)
+      if (host) {
+        $('sound').value = 'app'
+        $('sound').onchange()
+        if (lastV2 === 'ready' && !prepared) $('prepare').click()
+      }
+      stats().catch(() => {})
+      say(
+        host
+          ? 'Сверь второе число с другом по голосу. Если оно отличается, заверши сеанс.'
+          : 'Назови владельцу число «Сверка». Дождись подтверждения показа.',
+      )
+      deadline(600000, 'Время подтверждения истекло.')
+      let last = performance.now()
+      c.on('data', (m) => {
+        if (m?.pong) last = performance.now()
+      })
+      const timer = setInterval(() => {
+        if (ending) return clearInterval(timer)
+        if (performance.now() - last > 12000)
+          return finish('Нет ответа от второго ПК.')
+        send({ ping: performance.now() })
+      }, 1500)
+    } catch (e) {
+      fail(e)
+    }
+  })
+}
+$('approve').onclick = async () => {
+  if (!host || approved || ending || !stream?.active) return
+  show('media', false)
+  show('approve', false)
+  $('session').classList.add('live')
+  clearTimeout(timeout)
+  try {
+    for (const t of stream.getTracks()) {
+      const tx = pc.addTransceiver(t, {
+        direction: 'sendonly',
+        streams: [stream],
+        ...(t.kind === 'video' ? { sendEncodings: [{ maxBitrate }] } : {}),
+      })
+      if (t.kind === 'video' && tx.setCodecPreferences) {
+        const codecs = RTCRtpSender.getCapabilities('video')?.codecs || []
+        const rank = (c) => (c.mimeType.toLowerCase() === 'video/h264' ? 0 : 1)
+        try {
+          tx.setCodecPreferences([...codecs].sort((a, b) => rank(a) - rank(b)))
+        } catch {}
+      }
+    }
+    await pc.setLocalDescription(await pc.createOffer())
+    approved = true
+    send({ offer: pc.localDescription.sdp })
+    deadline(20000, 'Нет ответа на запрос трансляции.')
+  } catch (e) {
+    fail(e)
+  }
+}
+async function receive(m) {
+  if (!m || typeof m !== 'object' || ending) return
+  if (host && !ready && m.padTest === true) {
+    show('remoteTest')
+    $('remoteTest').textContent = 'Друг проверил геймпад · ввод обнаружен'
+    return
+  }
+  if (!host && ready && armed && Array.isArray(m.buzz)) {
+    if (
+      m.buzz.length === 3 &&
+      m.buzz.every((v) => Number.isSafeInteger(v) && v >= 0) &&
+      m.buzz[0] <= 255 &&
+      m.buzz[1] <= 255 &&
+      m.buzz[2] <= 1000
+    )
+      gameMotor(...m.buzz)
+    return
+  }
+  if (typeof m.ping === 'number') {
+    send({ pong: m.ping })
+    return
+  }
+  if (typeof m.pong === 'number') {
+    $('ping').classList.add('live')
+    $('ping').textContent =
+      'RTT · ' + Math.max(0, Math.round(performance.now() - m.pong)) + ' мс'
+    return
+  }
+  if (!host && !approved && typeof m.offer === 'string') {
+    approved = true
+    clearTimeout(timeout)
+    await pc.setRemoteDescription({ type: 'offer', sdp: m.offer })
+    await pc.setLocalDescription(await pc.createAnswer())
+    tunePlayout()
+    $('session').classList.add('live')
+    send({ answer: pc.localDescription.sdp })
+    ready = true
+    closeTest()
+    show(
+      'mute',
+      pc.getReceivers().some((r) => r.track?.kind === 'audio'),
+    )
+    say(
+      pc.getReceivers().some((r) => r.track?.kind === 'audio')
+        ? 'Показ начался. Включи звук и дождись передачи управления.'
+        : 'Показ без звука. Дождись передачи управления.',
+    )
+  } else if (host && approved && !ready && typeof m.answer === 'string') {
+    await pc.setRemoteDescription({ type: 'answer', sdp: m.answer })
+    for (const o of $('cap').options) o.disabled = Number(o.value) > maxBitrate
+    show('liveCap')
+    tuneVideo().catch(() => {})
+    clearTimeout(timeout)
+    ready = true
+    closeTest()
+    say(
+      (stream.getAudioTracks().length
+        ? 'Идёт показ окна и звука. '
+        : 'Идёт показ без звука. ') +
+        'Передавай управление только тому, кому доверяешь.',
+    )
+    $('control').disabled = !prepared
+  } else if (!host && ready && armed && typeof m.focused === 'boolean') {
+    if (!m.focused) stopMotor()
+    say(
+      m.focused
+        ? 'Ты управляешь Xbox.'
+        : 'Пауза. Попроси владельца проверить активное окно.',
+    )
+  } else if (!host && ready && typeof m.armed === 'boolean') {
+    stopMotor()
+    armed = m.armed
+    keys.clear()
+    say(armed ? 'Управление передано тебе.' : 'Управление у владельца.')
+  }
+}
+let prepared = false,
+  lastInput = 0
+$('prepare').onclick = async () => {
+  $('prepare').disabled = true
+  try {
+    await api('prepare')
+    prepared = true
+    $('prepare').disabled = true
+    $('prepare').textContent = 'Связь есть'
+    $('control').disabled = !ready
+    $('padState').textContent = focusHint
+  } catch (e) {
+    $('prepare').disabled = false
+    error(e.message)
+  }
+}
+$('control').onclick = async () => {
+  if (!ready || !prepared || ending) return
+  $('control').disabled = true
+  try {
+    const next = !armed
+    armed = false
+    epoch++
+    pending = null
+    await api(next ? 'arm' : 'pause')
+    armed = next
+    if (armed) openPipe()
+    else closePipe()
+    lastStatus = ''
+    send({ armed })
+    $('control').textContent = armed
+      ? 'Вернуть управление'
+      : 'Передать управление'
+    lastInput = performance.now()
+    resetMonitor(armed)
+    $('padState').textContent = armed
+      ? 'Жду данные от друга…'
+      : 'Управление выключено'
+  } catch (e) {
+    finish(e.message)
+  } finally {
+    $('control').disabled = false
+  }
+}
+function readPad(data) {
+  if (
+    !armed ||
+    !ready ||
+    ending ||
+    !(data instanceof ArrayBuffer) ||
+    data.byteLength !== 16
+  )
+    return
+  const n = new DataView(data).getUint32(0)
+  if (n <= lastSeq) return
+  lastInput = performance.now()
+  lastSeq = n
+  pending = data.slice(4)
+  displayInput(pending)
+  if (!busy) flush()
+}
+async function flush() {
+  busy = true
+  while (pending && armed && !ending) {
+    const p = pending,
+      version = epoch
+    pending = null
+    try {
+      const status = await localPad(p)
+      if (version === epoch) {
+        if (lastStatus !== status) {
+          send({ focused: status === 'ok' })
+          lastStatus = status
+        }
+        const text =
+          status === 'wait'
+            ? 'Пауза. Открой Veyra либо разреши управление в фоне.'
+            : $('allowBackground').checked
+              ? 'Идёт передача команд · Фоновый режим'
+              : 'Идёт передача команд'
+        if ($('padState').classList.contains('wait') !== (status === 'wait'))
+          $('padState').classList.toggle('wait', status === 'wait')
+        if ($('padState').textContent !== text) $('padState').textContent = text
+      }
+    } catch (e) {
+      finish(e.message)
+    }
+  }
+  busy = false
+}
+const buttons = [
+  'Space',
+  'KeyC',
+  'KeyX',
+  'KeyV',
+  'KeyQ',
+  'KeyE',
+  'ShiftLeft',
+  'KeyR',
+  'Backspace',
+  'Enter',
+  'KeyZ',
+  'KeyF',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+]
+const mask = [
+  4096, 8192, 16384, 32768, 256, 512, 0, 0, 32, 16, 64, 128, 1, 2, 4, 8,
+]
+const axes = ['KeyA', 'KeyD', 'KeyS', 'KeyW', 'KeyJ', 'KeyL', 'KeyK', 'KeyI']
+window.addEventListener('keydown', (e) => {
+  if (
+    host ||
+    !armed ||
+    e.target instanceof HTMLSelectElement ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    (!buttons.includes(e.code) && !axes.includes(e.code))
+  )
+    return
+  e.preventDefault()
+  if (!keys.has(e.code)) {
+    keys.add(e.code)
+    transmit()
+  }
+})
+window.addEventListener('keyup', (e) => {
+  if (keys.delete(e.code)) transmit()
+})
+window.addEventListener('blur', () => {
+  keys.clear()
+  transmit(true)
+})
+let sentAt = 0,
+  lastReport
+function transmit(reset = false) {
+  if (
+    host ||
+    !armed ||
+    ending ||
+    fast?.readyState !== 'open' ||
+    fast.bufferedAmount > 128
+  )
+    return
+  const buffer = new ArrayBuffer(16),
+    v = new DataView(buffer)
+  v.setUint32(0, ++seq)
+  if (!reset && document.hasFocus() && !document.hidden) {
+    const g = controller()
+    let bits = 0
+    buttons.forEach((code, i) => {
+      if (keys.has(code) || g?.buttons[i]?.pressed) bits |= mask[i]
+    })
+    v.setUint16(4, bits, true)
+    for (let i = 6; i <= 7; i++)
+      v.setUint8(
+        i,
+        keys.has(buttons[i])
+          ? 255
+          : Math.round(255 * (g?.buttons[i]?.value || 0)),
+      )
+    for (let i = 0; i < 4; i++) {
+      const k =
+        Number(keys.has(axes[2 * i + 1])) - Number(keys.has(axes[2 * i]))
+      const a = (g?.axes[i] || 0) * (i % 2 ? -1 : 1)
+      v.setInt16(
+        8 + 2 * i,
+        Math.round(32767 * (k || (Math.abs(a) < 0.1 ? 0 : a))),
+        true,
+      )
+    }
+    const msg = g
+      ? 'Геймпад · ' + g.id
+      : 'Клавиатура · Нажми кнопку геймпада для подключения'
+    if ($('input').textContent !== msg) $('input').textContent = msg
+  }
+  const current = new Uint8Array(buffer, 4)
+  const now = performance.now()
+  if (
+    !reset &&
+    lastReport &&
+    now - sentAt < 22 &&
+    current.every((v, i) => v === lastReport[i])
+  )
+    return
+  lastReport = current
+  sentAt = now
+  fast.send(buffer)
+}
+setInterval(() => transmit(), 8)
+
+const focusHint =
+  'Оставь активным окно Veyra. При смене приложения ввод приостановится.'
+const bgHint =
+  'Друг может управлять Xbox, даже когда ты в другом приложении. «Вернуть управление» отключает этот режим.'
+$('focusHint').textContent = focusHint
+const bg = $('allowBackground')
+function resetMonitor(on) {
+  show('inputPanel', on)
+  bg.checked = false
+  bg.disabled = false
+  $('focusHint').textContent = focusHint
+  $('received').textContent = 'Жду нажатия от друга'
+  $('padState').classList.remove('wait')
+}
+bg.onchange = async () => {
+  if (!armed || ending) {
+    bg.checked = false
+    return
+  }
+  const current = epoch,
+    requested = bg.checked
+  bg.disabled = true
+  try {
+    await api(requested ? 'background-on' : 'background-off')
+    if (current === epoch)
+      $('focusHint').textContent = requested ? bgHint : focusHint
+  } catch (e) {
+    if (current === epoch) finish(e.message)
+  } finally {
+    bg.disabled = false
+  }
+}
+const padLabels = [
+  '↑',
+  '↓',
+  '←',
+  '→',
+  'Menu',
+  'View',
+  'LS',
+  'RS',
+  'LB',
+  'RB',
+  '',
+  '',
+  'A',
+  'B',
+  'X',
+  'Y',
+]
+function displayInput(buffer) {
+  const v = new DataView(buffer),
+    bits = v.getUint16(0, true)
+  const names = []
+  for (let i = 0; i < 16; i++)
+    if (padLabels[i] && bits & (1 << i)) names.push(padLabels[i])
+  if (v.getUint8(2) > 15) names.push('LT')
+  if (v.getUint8(3) > 15) names.push('RT')
+  for (const i of [4, 8]) {
+    if (
+      Math.abs(v.getInt16(i, true)) > 4500 ||
+      Math.abs(v.getInt16(i + 2, true)) > 4500
+    )
+      names.push(i === 4 ? 'Левый стик' : 'Правый стик')
+  }
+  if (names.length) {
+    const text = 'Последний ввод от друга · ' + names.join(' + ')
+    if ($('received').textContent !== text) $('received').textContent = text
+  }
+}
+const v2Labels = {
+  idle: 'Не запущено',
+  launched: 'Ожидание Xbox V2',
+  loading: 'Подключение к консоли',
+  ready: 'Канал управления готов',
+}
+let lastV2 = 'idle'
+async function checkVeyra() {
+  if (ending || !host) return
+  try {
+    const state = await api('status')
+    const ok = state === 'ready'
+    $('v2State').textContent = v2Labels[state] || 'Проверка'
+    $('v2State').classList.toggle('ok', ok)
+    $('v2Session').textContent = 'Xbox V2 · ' + v2Labels[state]
+
+    if (state === 'launched' && lastV2 !== state)
+      $('launchStatus').textContent =
+        'В Veyra выбери Xbox V2 и включи управление Xbox для карты захвата. Дождись подключения.'
+    if (state === 'loading' && lastV2 !== state)
+      $('launchStatus').textContent =
+        'Модуль Connect загружен в Veyra. Жду готовности геймпада.'
+    if (state === 'idle' && lastV2 !== 'idle')
+      $('launchStatus').textContent = 'Перезапусти Veyra.'
+    if (state === 'ready' && lastV2 !== 'ready')
+      $('launchStatus').textContent =
+        'Veyra сообщила о готовности ввода. Можешь создать приглашение.'
+    lastV2 = state
+    if (
+      ok &&
+      link?.open &&
+      !prepared &&
+      !$('hostTools').hidden &&
+      !$('prepare').disabled &&
+      !ending
+    )
+      $('prepare').click()
+    if (!ok && prepared) {
+      prepared = armed = false
+      closePipe()
+      resetMonitor(false)
+      pending = null
+      epoch++
+      $('prepare').disabled = false
+      $('prepare').textContent = 'Проверить Xbox V2'
+      $('control').textContent = 'Передать управление'
+      $('control').disabled = true
+      $('padState').textContent =
+        'Управление остановлено. Проверь подключение Xbox V2.'
+      send({ armed: false })
+      await api('stop')
+    }
+  } catch {}
+}
+checkVeyra()
+setInterval(checkVeyra, 1000)
+
+$('manualSwitch').onclick = () => {
+  if (host && !link && !ending) fallbackDirect(true)
+}
+function fallbackDirect(byChoice = false) {
+  if (ending || link || direct()) return
+  clearTimeout(timeout)
+  const old = peer
+  peer = null
+  $('mode').value = 'direct'
+  old?.destroy()
+  invite(!byChoice)
+}
+// Initial negotiation uses only an SCTP channel. Media is added over that
+// channel after the owner has compared the DTLS fingerprints.
+const direct = () => $('mode').value === 'direct'
+function selectRoute() {
+  const manual = direct()
+
+  show('directSettings')
+  $('hostNote').textContent = manual
+    ? 'Отправь приглашение в личный чат и вставь ответ друга.'
+    : 'Отправь другу шесть цифр. Ты решаешь, когда начать показ и передать управление.'
+  $('create').textContent = manual ? 'Создать приглашение' : 'Пригласить друга'
+  $('routeHint').textContent = manual
+    ? 'Обменяйтесь кодами в личном чате. В них есть сетевые адреса.'
+    : 'Для шести цифр нужен доступ к серверу PeerJS.'
+}
+$('mode').onchange = selectRoute
+selectRoute()
+const route = () => $('provider').value
+const rtcUrl = /^turns?:[a-z0-9._-]+(:[0-9]{1,5})?(\?transport=(tcp|udp))?$/i
+function diag(text, bad = false) {
+  $('diag').textContent = text
+  $('diag').classList.toggle('bad', bad)
+}
+$('provider').onchange = () => {
+  show('meteredFields', route() === 'metered')
+  show('customFields', route() === 'custom')
+  diag(
+    route() === 'auto'
+      ? 'Проверка покажет, нашёл ли WebRTC внешний адрес.'
+      : 'Проверка запросит адрес на сервере TURN. Ключи не включаются в приглашение.',
+  )
+}
+function checkSettings() {
+  if (route() === 'metered') {
+    const name = $('project')
+      .value.trim()
+      .toLowerCase()
+      .replace(/^https:\/\//, '')
+      .replace(/\/$/, '')
+      .replace(/\.metered\.live$/, '')
+    if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(name) || !$('apiKey').value.trim())
+      throw Error('Укажи имя приложения Metered и TURN API Key.')
+    return name
+  }
+  if (route() === 'custom' && !rtcUrl.test($('turn').value.trim()))
+    throw Error(
+      'Проверь адрес TURN. Например, turns:relay.example.org:443?transport=tcp',
+    )
+}
+async function rtcOptions() {
+  const name = checkSettings()
+  if (route() === 'auto')
+    return {
+      iceServers: [
+        {
+          urls: [
+            'stun:stun.cloudflare.com:3478',
+            'stun:stun.l.google.com:19302',
+            'stun:stun1.l.google.com:19302',
+          ],
+        },
+      ],
+    }
+  let iceServers = []
+  if (route() === 'metered') {
+    let data
+    try {
+      const res = await fetch(
+        'https://' +
+          name +
+          '.metered.live/api/v1/turn/credentials?apiKey=' +
+          encodeURIComponent($('apiKey').value.trim()),
+        {
+          credentials: 'omit',
+          cache: 'no-store',
+          redirect: 'error',
+          signal: AbortSignal.timeout(10000),
+        },
+      )
+      if (!res.ok) throw Error()
+      data = await res.json()
+    } catch {
+      throw Error(
+        'Metered не выдал настройки TURN. Проверь имя приложения, ключ и доступ к сервису.',
+      )
+    }
+    if (Array.isArray(data))
+      for (const item of data.slice(0, 20)) {
+        if (
+          !item ||
+          typeof item.username !== 'string' ||
+          typeof item.credential !== 'string'
+        )
+          continue
+        for (const url of [item.urls].flat())
+          if (typeof url === 'string' && rtcUrl.test(url))
+            iceServers.push({
+              urls: url,
+              username: item.username,
+              credential: item.credential,
+            })
+      }
+    if (!iceServers.length)
+      throw Error(
+        'Metered не вернул адреса TURN. Проверь ключ TURN в кабинете.',
+      )
+  } else {
+    iceServers.push({
+      urls: $('turn').value.trim(),
+      username: $('turnUser').value.trim(),
+      credential: $('turnPass').value,
+    })
+  }
+  return { iceServers, iceTransportPolicy: 'relay' }
+}
+const failures = new WeakMap()
+function makeConnection(config) {
+  const conn = new RTCPeerConnection(config)
+  const errors = new Set()
+  failures.set(conn, errors)
+  conn.onicecandidateerror = (e) => errors.add(e.errorCode)
+  return conn
+}
+function countTypes(sdp) {
+  const lines = sdp.split(/\r?\n/).filter((s) => s.startsWith('a=candidate:'))
+  const has = (type) => lines.some((line) => line.includes(' typ ' + type))
+  return {
+    local: has('host'),
+    stun: has('srflx'),
+    relay: has('relay'),
+    any: lines.length > 0,
+  }
+}
+function describe(sdp) {
+  const t = countTypes(sdp)
+  return t.relay
+    ? 'TURN доступен'
+    : t.stun
+      ? 'STUN получил внешний адрес'
+      : t.local
+        ? 'только локальные адреса'
+        : 'нет адресов'
+}
+function netError(conn) {
+  const codes = Array.from(failures.get(conn) || []).join(', ')
+  const details = codes ? ' Коды WebRTC: ' + codes + '.' : ''
+  return (
+    (conn.getConfiguration().iceTransportPolicy === 'relay'
+      ? 'TURN не предоставил адрес. Проверь логин, пароль и лимит. При недоступном UDP попробуй TURN с TLS на порту 443.'
+      : 'WebRTC не получил адрес. Проверь сеть и разрешения Windows.') + details
+  )
+}
+async function gatherSDP(conn, initiator) {
+  await conn.setLocalDescription(
+    initiator ? await conn.createOffer() : await conn.createAnswer(),
+  )
+  if (conn.iceGatheringState !== 'complete') {
+    await new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        conn.removeEventListener('icegatheringstatechange', changed)
+        resolve()
+      }
+      const changed = () => {
+        if (conn.iceGatheringState === 'complete') done()
+      }
+      const timer = setTimeout(done, 12000)
+      conn.addEventListener('icegatheringstatechange', changed)
+      changed()
+    })
+  }
+  const sdp = conn.localDescription.sdp
+  const types = countTypes(sdp)
+  if (
+    !types.any ||
+    (conn.getConfiguration().iceTransportPolicy === 'relay' && !types.relay)
+  )
+    throw Error(netError(conn))
+  return sdp
+}
+$('probe').onclick = async () => {
+  const btn = $('probe')
+  btn.disabled = true
+  diag('Проверяем доступные адреса, обычно до 12 секунд…')
+  let conn
+  try {
+    conn = makeConnection(await rtcOptions())
+    conn.createDataChannel('probe')
+    const sdp = await gatherSDP(conn, true)
+    const t = countTypes(sdp)
+    diag(
+      'Этот ПК · ' +
+        describe(sdp) +
+        '. ' +
+        (t.relay
+          ? 'Можно создавать сеанс. Сетевой трафик учитывается провайдером TURN.'
+          : t.stun
+            ? 'Прямая связь всё ещё зависит от обоих роутеров.'
+            : 'Если друг в другой сети, выбери TURN.'),
+      !(t.relay || t.stun),
+    )
+  } catch (e) {
+    diag(e.message, true)
+  } finally {
+    conn?.close()
+    btn.disabled = false
+  }
+}
+let lastVideo, previousLoss
+let lastNet = '',
+  phase = 'Ожидаем связи',
+  lastSample
+async function stats() {
+  if (!pc || ending || pc.connectionState !== 'connected') return
+  const all = await pc.getStats()
+  let video, transport, pair
+  for (const s of all.values()) {
+    if (s.type === 'transport' && s.selectedCandidatePairId) transport = s
+    if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded')
+      pair = s
+    if (
+      s.type === (host ? 'outbound-rtp' : 'inbound-rtp') &&
+      s.kind === 'video' &&
+      !s.isRemote
+    )
+      video = s
+  }
+  pair = all.get(transport?.selectedCandidatePairId) || pair
+  const a = all.get(pair?.localCandidateId),
+    b = all.get(pair?.remoteCandidateId)
+  const lines = []
+  if (a && b)
+    lines.push(
+      [a, b].some((x) => x.candidateType === 'relay')
+        ? 'Через TURN'
+        : 'Напрямую',
+    )
+  if (video) {
+    if (video.framesPerSecond != null)
+      lines.push(video.framesPerSecond + ' FPS')
+    if (video.frameWidth) lines.push(video.frameWidth + '×' + video.frameHeight)
+    const bytes = host ? video.bytesSent : video.bytesReceived
+    if (lastSample && video.timestamp > lastSample.t && bytes >= lastSample.b)
+      lines.push(
+        (
+          ((bytes - lastSample.b) * 0.008) /
+          (video.timestamp - lastSample.t)
+        ).toFixed(1) + ' Мбит/с',
+      )
+    lastSample = { b: bytes, t: video.timestamp }
+    const rx = host ? all.get(video.remoteId) : video
+    const codec = all.get(video.codecId)?.mimeType?.split('/')[1]
+    if (codec) lines.push(codec)
+    if (host && video.powerEfficientEncoder === true)
+      lines.push('Аппаратный кодер')
+    if (!host && rx?.packetsReceived != null && rx?.packetsLost != null) {
+      if (previousLoss) {
+        const lost = Math.max(0, rx.packetsLost - previousLoss.packetsLost),
+          total = lost + rx.packetsReceived - previousLoss.packetsReceived
+        if (total > 0)
+          lines.push('Потери ' + ((100 * lost) / total).toFixed(1) + '%')
+      }
+      previousLoss = rx
+    }
+    const metric = (label, acc, count) => {
+      const time = video[acc] - lastVideo?.[acc],
+        frames = video[count] - lastVideo?.[count]
+      if (Number.isFinite(time) && time >= 0 && frames > 0)
+        lines.push(label + ' ' + ((time * 1000) / frames).toFixed(1) + ' мс')
+    }
+    if (host) metric('Кодирование', 'totalEncodeTime', 'framesEncoded')
+    else {
+      metric('Буфер', 'jitterBufferDelay', 'jitterBufferEmittedCount')
+      metric('Декодирование', 'totalDecodeTime', 'framesDecoded')
+    }
+    lastVideo = video
+  }
+  $('metrics').classList.add('telemetry')
+  $('metrics').replaceChildren(
+    ...lines.map((line) => {
+      const span = document.createElement('span')
+      span.textContent = line
+      if (line.startsWith('Потери ') && parseFloat(line.slice(7)) > 1)
+        span.className = 'loss'
+      return span
+    }),
+  )
+}
+setInterval(() => stats().catch(() => {}), 1600)
+
+async function connectDirect() {
+  const conn = makeConnection(await rtcOptions())
+  const ch = conn.createDataChannel('session', {
+    negotiated: true,
+    id: 0,
+    ordered: true,
+  })
+  const listeners = {}
+  function emit(name, value) {
+    for (const callback of listeners[name] || []) callback(value)
+  }
+  const directLink = {
+    peerConnection: conn,
+    get open() {
+      return ch.readyState === 'open'
+    },
+    send(value) {
+      ch.send(JSON.stringify(value))
+    },
+    on(name, callback) {
+      ;(listeners[name] ??= []).push(callback)
+    },
+  }
+  peer = {
+    destroy: () => {
+      ch.close()
+      conn.close()
+    },
+  }
+  ch.onmessage = ({ data }) => {
+    if (typeof data !== 'string' || data.length > 65536) return
+    try {
+      emit('data', JSON.parse(data))
+    } catch {
+      finish('Повреждённые данные сеанса.')
+    }
+  }
+  ch.onopen = () => {
+    if (ending) return
+    show('exchange', false)
+    show('screen')
+    show('hostTools', host)
+    show('guestTools', !host)
+    error('')
+    attach(directLink)
+    emit('open')
+  }
+  ch.onclose = () => {
+    if (!ending) finish('Канал связи закрыт.')
+  }
+  ch.onerror = () => {
+    if (!ending) finish(noRoute())
+  }
+  conn.onconnectionstatechange = () => {
+    if (conn.connectionState === 'failed' && !ending) finish(noRoute())
+  }
+  return conn
+}
+function noRoute() {
+  return (
+    'Соединение не установлено. ' +
+    lastNet +
+    ' Если TURN нет, проверьте сеть и повторите с ретранслятором. При отказе TURN проверьте доступ обоих ПК и попробуйте TLS на порту 443.'
+  )
+}
+async function pack(text) {
+  const bytes = new TextEncoder().encode(text)
+  const buf = await new Response(
+    new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate')),
+  ).arrayBuffer()
+  return btoa(String.fromCharCode(...new Uint8Array(buf)))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '')
+}
+async function unpack(code, kind) {
+  const clean = code.replace(/\s/g, '')
+  const parts = clean.split('.')
+  if (
+    !clean ||
+    clean.length > 24000 ||
+    parts.length !== 3 ||
+    parts[0] !== kind ||
+    !/^\w{16}$/.test(parts[1]) ||
+    !/^[a-zA-Z0-9_-]+$/.test(parts[2])
+  )
+    throw Error()
+  const bytes = Uint8Array.from(
+    atob(parts[2].replaceAll('-', '+').replaceAll('_', '/')),
+    (c) => c.charCodeAt(0),
+  )
+  const reader = new Blob([bytes])
+    .stream()
+    .pipeThrough(new DecompressionStream('deflate'))
+    .getReader()
+  let text = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (text.length + value.length > 32000) {
+      await reader.cancel()
+      throw Error()
+    }
+    text += new TextDecoder().decode(value)
+  }
+  if (
+    !text.startsWith('v=0') ||
+    !/^m=application /m.test(text) ||
+    /^m=(audio|video) /m.test(text) ||
+    !/^a=candidate:/m.test(text)
+  )
+    throw Error()
+  return { id: parts[1], sdp: text }
+}
+async function gather(conn, kind, id) {
+  const sdp = await gatherSDP(conn, kind === 'VC3')
+  lastNet = 'Этот ПК: ' + describe(sdp) + '. '
+  $('metrics').textContent = lastNet
+  $('outgoing').value = kind + '.' + id + '.' + (await pack(sdp))
+  if (!link && !ending) show('exchange')
+}
+function waitDirect() {
+  error('')
+  show('setup', false)
+  show('session')
+  for (const id of ['screen', 'roomBox', 'guestTools', 'hostTools', 'exchange'])
+    show(id, false)
+  say('Подготовка соединения…')
+  deadline(600000, 'Время ожидания истекло. Создайте новое приглашение.')
+}
+async function invite(fallback = false) {
+  waitDirect()
+  try {
+    const conn = await connectDirect()
+    const id = crypto.randomUUID().replaceAll('-', '').slice(0, 16)
+    await gather(conn, 'VC3', id)
+    $('copyCode').textContent = 'Скопировать приглашение'
+    say(
+      (fallback ? 'Сервер коротких кодов недоступен. ' : '') +
+        'Отправь приглашение другу. Когда он пришлёт ответ, вставь его в нижнее поле.',
+    )
+    $('applyAnswer').onclick = async () => {
+      error('')
+      $('applyAnswer').disabled = true
+      try {
+        const reply = await unpack($('reply').value, 'VR3')
+        if (reply.id !== id) throw Error()
+        lastNet += 'Второй ПК: ' + describe(reply.sdp) + '.'
+        $('metrics').textContent = lastNet
+        await conn.setRemoteDescription({ type: 'answer', sdp: reply.sdp })
+        show('exchange', false)
+        if (!link) {
+          say('Ждём соединения со вторым ПК…')
+          deadline(50000, noRoute())
+        }
+      } catch {
+        error('Нужен полный ответ VR3 именно на это приглашение.')
+        $('applyAnswer').disabled = false
+      }
+    }
+  } catch (e) {
+    finish(e.message)
+  }
+}
+async function respond(code) {
+  let request
+  try {
+    request = await unpack(code, 'VC3')
+    checkSettings()
+  } catch {
+    return error(
+      'Проверь приглашение VC3 и настройки TURN. Нажми «Проверить сеть» перед повтором.',
+    )
+  }
+  if (ending || peer) return
+  waitDirect()
+  show('answerForm', false)
+  try {
+    const conn = await connectDirect()
+    // Avoid starting the guest's ICE timeout while the host is still
+    // waiting for an answer in a separate chat. Trickle candidates later.
+    const candidates = request.sdp.match(/^a=candidate:[^\r\n]+/gm) || []
+    const delayed = request.sdp.replace(
+      /^a=(?:candidate:[^\r\n]+|end-of-candidates)\r?\n/gm,
+      '',
+    )
+    await conn.setRemoteDescription({ type: 'offer', sdp: delayed })
+    await gather(conn, 'VR3', request.id)
+    lastNet += 'Второй ПК: ' + describe(request.sdp) + '.'
+    $('metrics').textContent = lastNet
+    let sent = false
+    const release = async () => {
+      if (sent || ending || link) return
+      sent = true
+      try {
+        for (const row of candidates)
+          await conn.addIceCandidate({
+            candidate: row.slice(2),
+            sdpMLineIndex: 0,
+          })
+        await conn.addIceCandidate(null)
+      } catch {
+        if (!ending && !link) finish(noRoute())
+      }
+    }
+    const copied = () => setTimeout(release, 5000)
+    $('copyCode').addEventListener('click', copied, { once: true })
+    $('outgoing').addEventListener('copy', copied, { once: true })
+    setTimeout(release, 45000)
+    $('copyCode').textContent = 'Скопировать ответ'
+    say(
+      'Отправь ответ владельцу и оставь окно открытым. Когда он вставит ответ, появится число для сверки.',
+    )
+  } catch (e) {
+    finish('Не удалось создать ответ. ' + e.message)
+  }
+}
+$('copyCode').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('outgoing').value)
+    $('copyCode').textContent = 'Скопировано · Скопировать ещё раз'
+  } catch {
+    $('outgoing').select()
+    error('Нажми Ctrl+C, чтобы скопировать выделенный текст.')
+  }
+}
+
+// One persistent, same-origin channel. Keep at most one outstanding report,
+// overwriting the unsent sample during congestion. HTTP is a cold fallback.
+let pipe, ack
+function closePipe() {
+  const old = pipe
+  pipe = null
+  old?.close()
+  if (ack) {
+    const fn = ack
+    ack = null
+    fn('wait')
+  }
+}
+function openPipe() {
+  closePipe()
+  const ws = new WebSocket('ws://' + location.host + '/input')
+  pipe = ws
+  ws.binaryType = 'arraybuffer'
+  ws.onopen = () => {
+    if (ws === pipe) ws.send(key)
+  }
+  ws.onmessage = (e) => {
+    if (ws !== pipe) return
+    if (e.data instanceof ArrayBuffer) {
+      if (host && ready && armed && !ending && e.data.byteLength === 4) {
+        const data = new DataView(e.data)
+        send({
+          buzz: [data.getUint8(0), data.getUint8(1), data.getUint16(2, true)],
+        })
+      }
+      return
+    }
+    if (e.data === 'ready') {
+      ws.confirmed = true
+      return
+    }
+    if (e.data === 'lost') {
+      closePipe()
+      finish('Потеряна связь с Xbox V2.')
+      return
+    }
+    if (ack) {
+      const fn = ack
+      ack = null
+      fn(e.data)
+    }
+  }
+  ws.onclose = () => {
+    if (ws === pipe) closePipe()
+  }
+}
+function localPad(data) {
+  const ws = pipe
+  if (!ws?.confirmed || ws.readyState !== 1) return api('pad', data)
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (pipe === ws) closePipe()
+    }, 250)
+    ack = (status) => {
+      clearTimeout(timer)
+      resolve(status)
+    }
+    ws.send(data)
+  })
+}
+function tunePlayout() {
+  if (host || !pc) return
+  let enabled = false
+  for (const rx of pc.getReceivers()) {
+    if (!rx.track || rx.track.kind !== 'video') continue
+    const low = $('quickPlay').checked
+    try {
+      if ('jitterBufferTarget' in rx) {
+        rx.jitterBufferTarget = low ? 0 : null
+        enabled = true
+      } else if ('playoutDelayHint' in rx) {
+        rx.playoutDelayHint = low ? 0 : null
+        enabled = true
+      }
+    } catch {}
+  }
+  $('quickPlay').disabled = !enabled
+  $('quickLabel').textContent = enabled
+    ? 'Малый буфер видео'
+    : 'Автобуфер видео'
+}
+$('quickPlay').onchange = tunePlayout
+async function tuneVideo() {
+  const tx = pc?.getSenders().find((s) => s.track?.kind === 'video')
+  if (!tx) return
+  const params = tx.getParameters()
+  if (!params.encodings?.length) return
+  const ceiling = Math.min(Number($('cap').value) || maxBitrate, maxBitrate)
+  params.encodings[0].maxBitrate = ceiling
+  params.degradationPreference = 'maintain-framerate'
+  try {
+    await tx.setParameters(params)
+  } catch {
+    const fallback = tx.getParameters()
+    fallback.encodings[0].maxBitrate = ceiling
+    try {
+      await tx.setParameters(fallback)
+    } catch {
+      error('Не удалось изменить лимит видео.')
+      return
+    }
+  }
+  $('capNote').textContent = 'Лимит видео до ' + ceiling / 1000000 + ' Мбит/с'
+}
+$('cap').onchange = () =>
+  tuneVideo().catch(() => error('Не удалось изменить лимит.'))
