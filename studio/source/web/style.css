@@ -768,3 +768,19 @@ summary {
 #people span{margin-right:auto;color:var(--dim)}
 #people .present{color:var(--ok)}
 #friendsHint{margin:10px 0 0;overflow-wrap:anywhere}
+
+#qualityLab{background:linear-gradient(130deg,#172624,#191c20 70%);border-color:#9af4c02c;margin-bottom:10px}
+#qualityLab .row{justify-content:space-between;align-items:center;flex-wrap:wrap}
+#qualityLab h2{margin:0}
+.labGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0;font-size:12px;color:#b7c8c0}
+.labGrid b,.labAdvice strong{display:block;color:var(--ink);font-size:15px;margin-top:3px;font-variant-numeric:tabular-nums}
+.labAdvice{padding:10px 12px;border-radius:10px;background:#95ffc112}
+.labAdvice strong{color:var(--ok)}
+.labStats{display:grid;grid-template-columns:auto 1fr;gap:7px;margin:10px 0}
+.labStats dt{color:#adb8bf}
+.labStats dd{margin:0;text-align:right;overflow-wrap:anywhere}
+#qualityLab details{margin-top:12px;font-size:13px}
+#qualityLab summary{cursor:pointer}
+#warnings{color:#ffcb98;line-height:1.55}
+#guestTools #sharpen{width:115px;vertical-align:middle;accent-color:var(--ok)}
+#qualityLab #runPath{padding:6px 10px;font-size:13px}

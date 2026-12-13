@@ -163,6 +163,7 @@ $('create').onclick = async () => {
   }
 }
 const profiles = {
+  ultra:[1920,1080,60,45],max:[1920,1080,60,80],
   '720': [1280,720,60,8],
   '1080': [1920,1080,60,16],
   high: [1920,1080,60,28],
@@ -221,14 +222,14 @@ $('preview').onclick = async () => {
     'programRefresh',
     'devices',
     'sound',
-    'quality', 'codec', 'adaptive',
+    'quality', 'codec', 'adaptive', 'priority',
   ]
   controls.forEach((id) => ($(id).disabled = true))
   const mode = $('sound').value
   const device =
     mode === 'none' || mode === 'system' || mode === 'app' ? '' : mode
   const quality = $('quality').value
-  const [width,height,fps,mbps] = profiles[quality]
+  const [width,height,fps,mbps] = qualityLab.capture(quality)
   maxBitrate = adaptiveCap = mbps * 1000000
   stable = congested = 0
   const input = $('source').value
@@ -289,7 +290,7 @@ $('preview').onclick = async () => {
       if (t.readyState !== 'live') throw Error('Захват прерван.')
       t.onended = () => finish('Захват окна или звука завершён.')
     }
-    v.contentHint = 'motion'
+    v.contentHint = $('priority').value==='detail'?'detail':'motion'
     $('video').srcObject = stream
     if (ending) {
       stopTracks()
@@ -297,6 +298,7 @@ $('preview').onclick = async () => {
     }
     show('screen')
     show('approve')
+    $('runPath').hidden=true
     $('video')
       .play()
       .catch(() => {})
@@ -307,6 +309,7 @@ $('preview').onclick = async () => {
     $('screen').scrollIntoView({ block: 'center' })
   } catch (e) {
     stopTracks()
+    $('runPath').hidden=false
     show('screen', false)
     error(
       e.name === 'NotAllowedError'
@@ -512,6 +515,7 @@ function attach(c) {
         maxRetransmits: 0,
       })
       fast.binaryType = 'arraybuffer'
+      try {qualityLab.connect()} catch { /* Older guests still support manual settings. */ }
       if (host) fast.onmessage = ({ data }) => readPad(data)
       fast.onclose = () => finish('Канал управления закрыт.')
       const fingerprints = [pc.localDescription, pc.remoteDescription]
@@ -563,6 +567,7 @@ function attach(c) {
 $('approve').onclick = async () => {
   if (!host || approved || ending || !stream?.active) return
   show('media', false)
+  $('runPath').hidden=true
   show('approve', false)
   $('session').classList.add('live')
   clearTimeout(timeout)
@@ -575,7 +580,7 @@ $('approve').onclick = async () => {
       })
       if (t.kind === 'video' && tx.setCodecPreferences) {
         const codecs = RTCRtpSender.getCapabilities('video')?.codecs || []
-        const preferred = $('codec').value === 'auto' ? 'h264' : $('codec').value
+        const preferred = $('codec').value === 'auto' ? qualityLab.codec() : $('codec').value
         const rank = c => c.mimeType.toLowerCase() === 'video/'+preferred ? 0 :
           c.mimeType.toLowerCase() === 'video/h264' ? 1 : 2
         try {
@@ -614,6 +619,7 @@ async function receive(m) {
     return
   }
   if (typeof m.pong === 'number') {
+    if(host)qualityLab.ping(Math.max(0,performance.now()-m.pong))
     $('ping').classList.add('live')
     $('ping').textContent =
       'RTT · ' + Math.max(0, Math.round(performance.now() - m.pong)) + ' мс'
@@ -1225,15 +1231,16 @@ function adapt(loss, available) {
   const current = Math.min(limit,adaptiveCap)
   const bandwidth = Number.isFinite(available) && available > 0
   const hasLoss = Number.isFinite(loss) && loss >= 0
-  if (!bandwidth && !hasLoss) return
-  const bad = (hasLoss && loss > .025) || (bandwidth && available < current*.8)
-  const good = (!hasLoss || loss < .008) && (!bandwidth || available > current*1.12)
+  if (!bandwidth && !hasLoss) {if(qualityLab.adjust(current))tuneVideo().catch(()=>{});return}
+  const bad = (hasLoss && loss > .025) || (bandwidth && available < current*.8 && (!hasLoss || loss > .008))
+  const good = hasLoss ? loss < .008 : bandwidth && available > current*1.12
   congested = bad ? congested+1 : 0
   stable = good ? stable+1 : 0
   let next = current
   if (congested >= 2) next = Math.max(1500000,Math.round(current*.8))
   else if (stable >= 4) next = Math.min(limit,Math.round(current*1.12))
-  if (next === current) return
+  const rescaled=qualityLab.adjust(next)
+  if (next === current && !rescaled) return
   stable = congested = 0
   adaptiveCap = next
   tuneVideo().catch(()=>{})
@@ -1277,19 +1284,20 @@ async function stats() {
       )
     lastSample = { b: bytes, t: video.timestamp }
     const rx = host ? all.get(video.remoteId) : video
+    qualityLab.stats(video,lastVideo,pair)
     if (host) {
-      adapt(rx?.fractionLost, pair?.availableOutgoingBitrate)
+      adapt(qualityLab.loss ?? rx?.fractionLost, pair?.availableOutgoingBitrate)
       if (video.qualityLimitationReason === 'cpu') lines.push('Ограничение ЦП')
       if (video.qualityLimitationReason === 'bandwidth') lines.push('Ограничение сети')
     } else {
-      if (video.powerEfficientDecoder) lines.push('Аппаратный декодер')
+      if (video.powerEfficientDecoder) lines.push('Энергоэффективный декодер')
       if (Number.isFinite(video.jitter)) lines.push('Джиттер '+Math.round(video.jitter*1000)+' мс')
       if (Number.isFinite(video.framesDropped)) lines.push('Пропуски '+video.framesDropped)
     }
     const codec = all.get(video.codecId)?.mimeType?.split('/')[1]
     if (codec) lines.push(codec)
     if (host && video.powerEfficientEncoder === true)
-      lines.push('Аппаратный кодер')
+      lines.push('Энергоэффективный кодер')
     if (!host && rx?.packetsReceived != null && rx?.packetsLost != null) {
       if (previousLoss) {
         const lost = Math.max(0, rx.packetsLost - previousLoss.packetsLost),
@@ -1647,7 +1655,8 @@ async function tuneVideo() {
   if (!params.encodings?.length) return
   const ceiling = Math.min(Number($('cap').value) || maxBitrate, maxBitrate, adaptiveCap)
   params.encodings[0].maxBitrate = ceiling
-  params.degradationPreference = 'maintain-framerate'
+  if ($('quality').value==='auto') params.encodings[0].scaleResolutionDownBy=qualityLab.scale
+  params.degradationPreference = $('priority').value==='detail'?'maintain-resolution':'maintain-framerate'
   try {
     await tx.setParameters(params)
   } catch {

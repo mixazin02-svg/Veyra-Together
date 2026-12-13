@@ -10,6 +10,7 @@
     <script defer src="database.js"></script>
     <script defer src="pads.js"></script>
     <script defer src="panel.js"></script>
+    <script defer src="quality.js"></script>
     <script defer src="friends.js"></script>
   </head>
   <body>
@@ -37,7 +38,7 @@
               d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"
             /></svg
           ><strong>Veyra <span>Together</span></strong
-          ><small>4.0 β · Veyra 2.2.5</small>
+          ><small>5.0 β · Veyra 2.2.5</small>
         </div>
         <output id="ping">В ожидании</output>
         <button id="padOpen" hidden>
@@ -439,6 +440,24 @@
             </article>
           </div>
           <div class="tools">
+            <article id="qualityLab" hidden>
+              <div class="row"><h2>Соединение с гостем</h2><button id="runPath" disabled>Повторить тест</button></div>
+              <div class="labGrid">
+                <div>Тест до гостя<b id="pathRate">—</b></div>
+                <div>RTT<b id="pathRTT">—</b></div>
+                <div>Оценка WebRTC<b id="livePath">—</b></div>
+              </div>
+              <div class="labAdvice"><small>Рекомендация</small><strong id="advice">Ожидание параметров…</strong></div>
+              <p id="warnings" role="status" hidden></p>
+              <details open><summary>Компьютер гостя</summary>
+              <dl class="labStats">
+                <dt>Адаптер WebView</dt><dd id="guestGpu">Не указан</dd>
+                <dt>Кодеки приёма</dt><dd id="guestCodecs">—</dd>
+                <dt>Декодирование</dt><dd id="guestDecode">—</dd>
+                <dt>Потери / буфер</dt><dd id="guestLost">—</dd>
+              </dl>
+              <p id="probeNote" class="note">Короткий тест использует до 2 МиБ. Для точного выбора дождитесь результата.</p></details>
+            </article>
             <article id="media" hidden>
               <h2>
                 <svg
@@ -469,7 +488,7 @@
               </div>
               <p class="note" id="sourceNote">Для обычного показа выбери окно Veyra. Поиск входов запрашивает доступ к камере и кратко открывает видеоустройство для получения списка. Видео остаётся на этом ПК до подтверждения.</p>
               <div class="row">
-                <select id="codec" aria-label="Предпочтительный кодек"><option value="auto">Авто · приоритет H.264</option></select>
+                <select id="codec" aria-label="Предпочтительный кодек"><option value="auto">Авто · по возможностям обоих ПК</option></select>
                 <label class="allow"><input id="adaptive" type="checkbox" checked />Автобитрейт</label>
               </div>
               <div class="row">
@@ -522,10 +541,18 @@
                 входы» запрашивает доступ к микрофону.
               </p>
               <div class="row">
+                <select id="priority" aria-label="Приоритет трансляции">
+                  <option value="balanced">Баланс качества и задержки</option>
+                  <option value="response">Приоритет отклика</option>
+                  <option value="detail">Приоритет детализации</option>
+                </select>
+              </div><div class="row">
                 <select id="quality" aria-label="Качество">
-                  <option value="720">Отклик · 720p60 · 8 Мбит/с</option>
-                  <option value="1080" selected>Баланс · 1080p60 · 16 Мбит/с</option>
+                  <option value="auto" selected>Авто · по результатам теста</option><option value="720">Отклик · 720p60 · 8 Мбит/с</option>
+                  <option value="1080">Баланс · 1080p60 · 16 Мбит/с</option>
                   <option value="high">Детали · 1080p60 · 28 Мбит/с</option>
+                  <option value="ultra">Ultra · 1080p60 · 45 Мбит/с</option>
+                  <option value="max">Максимум · 1080p60 · 80 Мбит/с</option>
                   <option value="fast">Спорт · 1080p120 · 40 Мбит/с</option>
                   <option value="low">Эконом · 720p30 · 3 Мбит/с</option></select
                 ><button class="primary" id="preview">Предпросмотр</button>
@@ -552,7 +579,7 @@
                   <option value="12000000">12 Мбит/с</option>
                   <option value="16000000">16 Мбит/с</option>
                   <option value="22000000">22 Мбит/с</option>
-                  <option value="28000000">28 Мбит/с</option>
+                  <option value="28000000">28 Мбит/с</option><option value="32000000">32 Мбит/с</option><option value="40000000">40 Мбит/с</option><option value="45000000">45 Мбит/с</option><option value="60000000">60 Мбит/с</option><option value="80000000">80 Мбит/с</option>
                 </select>
               </div>
               <p class="note" id="v2Session"></p>
@@ -580,6 +607,10 @@
               </p>
             </div>
             <div id="guestTools" hidden>
+              <label class="allow"><input id="gpuShare" type="checkbox">Показать владельцу модель видеокарты</label>
+              <small id="localGPU"></small>
+              <label>Резкость <input id="sharpen" aria-label="Резкость" type="range" min="0" max="35" value="0"></label>
+              <svg width="0" height="0" aria-hidden="true"><defs><filter id="edgeDetail" color-interpolation-filters="sRGB"><feConvolveMatrix id="sharpMatrix" order="3" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="true"/></filter></defs></svg>
               <label
                 class="allow"
                 title="Вибрация выбранного контроллера от игры"

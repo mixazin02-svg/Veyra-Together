@@ -205,7 +205,7 @@ func start() {
 				return
 			}
 			if r.Method == "GET" {
-				if r.URL.Path == "/friends.js" || r.URL.Path == "/pads.js" || r.URL.Path == "/database.js" || r.URL.Path == "/stereo.js" || r.URL.Path == "/panel.js" || r.URL.Path == "/app.js" || r.URL.Path == "/peerjs.min.js" {
+				if r.URL.Path == "/quality.js" || r.URL.Path == "/friends.js" || r.URL.Path == "/pads.js" || r.URL.Path == "/database.js" || r.URL.Path == "/stereo.js" || r.URL.Path == "/panel.js" || r.URL.Path == "/app.js" || r.URL.Path == "/peerjs.min.js" {
 					w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 				}
 				files.ServeHTTP(w, r)

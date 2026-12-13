@@ -272,14 +272,14 @@
     for (const f of profile.list) {
       const d = channels.get(f.id)
       if (d) {
-        if (Date.now() - d.last > 25000) {
+        if (Date.now() - d.last > (d.verified ? 25000 : 11500)) {
           channels.delete(f.id)
           d.c.close()
           if (invitation?.id === f.id) clearInvite()
           paint()
         } else if (d.verified && d.c.open) d.c.send({ type: 'pulse' })
       } else if (my < f.id && Date.now() > (retry.get(f.id) || 0)) {
-        retry.set(f.id, Date.now() + 14000)
+        retry.set(f.id, Date.now() + 10500)
         const c = hub.connect(prefix + f.id, {
           label: 'friends4',
           serialization: 'json',
