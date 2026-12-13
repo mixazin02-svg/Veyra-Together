@@ -751,3 +751,8 @@ summary {
   width: 100%;
   margin-top: 8px;
 }
+#hud {position:absolute;top:10px;left:10px;max-width:min(95%,560px);background:#0b141be6;color:#aeffcf;padding:9px 13px;border:1px solid #49635c;border-radius:9px;font:13px/1.6 Consolas,monospace;pointer-events:none}
+#screen:fullscreen {max-height:none;width:100vw;height:100vh;border:0;border-radius:0}
+#hudButton {padding:5px 12px;font-size:12px}
+#hudButton[aria-pressed=true] {color:#9af4c0}
+#source,#quality,#codec {min-width:0;flex:1}

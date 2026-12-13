@@ -218,7 +218,7 @@ func localControllers(w http.ResponseWriter, r *http.Request, origin, secret str
 	defer halt()
 	var previous []sdlState
 	var last time.Time
-	timer := time.NewTicker(6 * time.Millisecond)
+	timer := time.NewTicker(4 * time.Millisecond)
 	defer timer.Stop()
 	for {
 		select {

@@ -36,7 +36,7 @@
               d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"
             /></svg
           ><strong>Veyra <span>Together</span></strong
-          ><small>2.2.5 · тестовая сборка</small>
+          ><small>3.0 β · Veyra 2.2.5</small>
         </div>
         <output id="ping">В ожидании</output>
         <button id="padOpen" hidden>
@@ -394,12 +394,12 @@
           </div>
           <button id="end" class="danger">Завершить</button>
         </div>
-        <p class="note" id="metrics"></p>
+        <button id="hudButton" hidden aria-pressed="false">Статистика · F3</button><p class="note" id="metrics"></p>
         <div class="console">
           <div class="left">
             <div hidden id="screen">
               <video playsinline id="video" muted autoplay></video
-              ><span id="placeholder">Ожидание трансляции</span>
+              ><output hidden id="hud"></output><span id="placeholder">Ожидание трансляции</span>
             </div>
             <p id="info" role="status"></p>
             <article id="exchange" hidden>
@@ -447,13 +447,14 @@
                   <path d="M17 3h5v5" /></svg
                 >Трансляция
               </h2>
-              <p>
-                В системном окне выбери главное окно Veyra с игрой. Проверь
-                изображение и звук перед показом.
-              </p>
-              <div hidden id="windowRow">
-                <select id="source" aria-label="Окно Veyra"></select
-                ><button id="refresh">Обновить</button>
+              <div class="row">
+                <select id="source" aria-label="Источник видео"><option value="">Окно Veyra</option></select>
+                <button id="refresh">Найти видеовходы</button>
+              </div>
+              <p class="note" id="sourceNote">Для обычного показа выбери окно Veyra. Поиск входов запрашивает доступ к камере и кратко открывает видеоустройство для получения списка. Видео остаётся на этом ПК до подтверждения.</p>
+              <div class="row">
+                <select id="codec" aria-label="Предпочтительный кодек"><option value="auto">Авто · приоритет H.264</option></select>
+                <label class="allow"><input id="adaptive" type="checkbox" checked />Автобитрейт</label>
               </div>
               <div class="row">
                 <select id="sound" aria-label="Звук">
@@ -506,11 +507,11 @@
               </p>
               <div class="row">
                 <select id="quality" aria-label="Качество">
-                  <option value="720">720p · 60 FPS · до 6 Мбит/с</option>
-                  <option value="1080">1080p · 60 FPS · до 14 Мбит/с</option>
-                  <option value="low">
-                    720p · 30 FPS · до 3 Мбит/с
-                  </option></select
+                  <option value="720">Отклик · 720p60 · 8 Мбит/с</option>
+                  <option value="1080" selected>Баланс · 1080p60 · 16 Мбит/с</option>
+                  <option value="high">Детали · 1080p60 · 28 Мбит/с</option>
+                  <option value="fast">Спорт · 1080p120 · 40 Мбит/с</option>
+                  <option value="low">Эконом · 720p30 · 3 Мбит/с</option></select
                 ><button class="primary" id="preview">Предпросмотр</button>
               </div>
             </article>
@@ -533,6 +534,9 @@
                   <option value="6000000">6 Мбит/с</option>
                   <option value="9000000">9 Мбит/с</option>
                   <option value="12000000">12 Мбит/с</option>
+                  <option value="16000000">16 Мбит/с</option>
+                  <option value="22000000">22 Мбит/с</option>
+                  <option value="28000000">28 Мбит/с</option>
                 </select>
               </div>
               <p class="note" id="v2Session"></p>

@@ -164,7 +164,55 @@ $('create').onclick = async () => {
     $('friend').disabled = false
   }
 }
-let maxBitrate = 6000000
+const profiles = {
+  '720': [1280,720,60,8],
+  '1080': [1920,1080,60,16],
+  high: [1920,1080,60,28],
+  fast: [1920,1080,120,40],
+  low: [1280,720,30,3],
+}
+let maxBitrate = 16000000, adaptiveCap = maxBitrate, stable = 0, congested = 0
+const codecsHere = RTCRtpSender.getCapabilities?.('video')?.codecs || []
+for (const [mime, label] of [['h264','H.264'],['av1','AV1'],['h265','HEVC'],['vp9','VP9']])
+  if (codecsHere.some(c => c.mimeType.toLowerCase() === 'video/'+mime))
+    $('codec').add(new Option(label+' · приоритет', mime))
+$('refresh').onclick = async () => {
+  if (!host || approved || ending) return
+  resetPreview()
+  $('refresh').disabled = $('preview').disabled = true
+  let probe
+  try {
+    let list = await navigator.mediaDevices.enumerateDevices()
+    if (!list.some(d => d.kind === 'videoinput' && d.label)) {
+      probe = await navigator.mediaDevices.getUserMedia({video:true,audio:false})
+      list = await navigator.mediaDevices.enumerateDevices()
+    }
+    $('source').length = 1
+    for (const d of list)
+      if (d.kind === 'videoinput' && d.deviceId && d.label)
+        $('source').add(new Option(d.label,d.deviceId))
+    if ($('source').length === 1) throw Error()
+    $('sourceNote').textContent = 'Выбери карту захвата или виртуальную камеру Veyra в списке. Проверь кадр перед показом. Если карта занята, выбери окно.'
+  } catch {
+    error('Проверь доступ к камере в Windows. Можно продолжить с окном Veyra.')
+  } finally {
+    probe?.getTracks().forEach(t => t.stop())
+    $('refresh').disabled = $('preview').disabled = false
+  }
+}
+function toggleHUD() {
+  if (ending || $('screen').hidden) return
+  $('hud').hidden = !$('hud').hidden
+  $('hudButton').setAttribute('aria-pressed',String(!$('hud').hidden))
+  if (!$('hud').hidden) stats().catch(()=>{})
+}
+$('hudButton').onclick = toggleHUD
+window.addEventListener('keydown', e => {
+  if (e.key === 'F3' && !$('screen').hidden) {
+    e.preventDefault()
+    if (!e.repeat) toggleHUD()
+  }
+})
 $('preview').onclick = async () => {
   error('')
   const controls = [
@@ -175,25 +223,28 @@ $('preview').onclick = async () => {
     'programRefresh',
     'devices',
     'sound',
-    'quality',
+    'quality', 'codec', 'adaptive',
   ]
   controls.forEach((id) => ($(id).disabled = true))
   const mode = $('sound').value
   const device =
     mode === 'none' || mode === 'system' || mode === 'app' ? '' : mode
   const quality = $('quality').value
-  const width = quality === '1080' ? 1920 : 1280
-  const height = quality === '1080' ? 1080 : 720
-  const fps = quality === 'low' ? 30 : 60
-  maxBitrate =
-    quality === '1080' ? 14000000 : quality === 'low' ? 3000000 : 6000000
+  const [width,height,fps,mbps] = profiles[quality]
+  maxBitrate = adaptiveCap = mbps * 1000000
+  stable = congested = 0
+  const input = $('source').value
   try {
     if (mode === 'app' && !$('program').value)
       throw Error('Выбери приложение для звука.')
     if (!mode) throw Error('Выбери источник звука или «Без звука».')
     show('approve', false)
     stopTracks()
-    stream = await navigator.mediaDevices.getDisplayMedia({
+    stream = input ? await navigator.mediaDevices.getUserMedia({
+      audio:false,
+      video:{deviceId:{exact:input},width:{ideal:width,max:width},
+        height:{ideal:height,max:height},frameRate:{ideal:fps,max:fps}},
+    }) : await navigator.mediaDevices.getDisplayMedia({
       video: {
         displaySurface: 'window',
         width: { ideal: width, max: width },
@@ -213,7 +264,9 @@ $('preview').onclick = async () => {
       surfaceSwitching: 'exclude',
     })
     const v = stream.getVideoTracks()[0]
-    if (v.getSettings().displaySurface !== 'window')
+    if (input && v.getSettings().deviceId !== input)
+      throw Error('Устройство изменилось. Обнови список видеовходов.')
+    if (!input && v.getSettings().displaySurface !== 'window')
       throw Error('Выбери отдельное окно Veyra.')
     if (mode !== 'system' && stream.getAudioTracks().length)
       throw Error('Windows добавила непредусмотренный звук. Захват остановлен.')
@@ -249,9 +302,10 @@ $('preview').onclick = async () => {
     $('video')
       .play()
       .catch(() => {})
-    say(
-      'Проверь окно, источник звука и число сверки. Только после подтверждения начнётся показ.',
-    )
+    const actual = v.getSettings()
+    const info = [input ? v.label : 'Окно', actual.width && actual.width+'×'+actual.height,
+      actual.frameRate && Math.round(actual.frameRate)+' FPS'].filter(Boolean).join(' · ')
+    say(info+'. Проверь изображение, звук и число сверки. '+(actual.frameRate && actual.frameRate < fps*0.9 ? 'Частота источника ниже выбранной.' : 'Показ ждёт подтверждения.'))
     $('screen').scrollIntoView({ block: 'center' })
   } catch (e) {
     stopTracks()
@@ -259,7 +313,9 @@ $('preview').onclick = async () => {
     error(
       e.name === 'NotAllowedError'
         ? 'Захват отменён или нет разрешения.'
-        : e.message,
+        : input && ['NotReadableError','OverconstrainedError','NotFoundError','AbortError'].includes(e.name)
+          ? 'Видеовход занят или режим недоступен. Выбери окно Veyra либо другой вход и проверь звук.'
+          : e.message,
     )
   } finally {
     controls.forEach((id) => ($(id).disabled = false))
@@ -308,7 +364,7 @@ $('mute').onclick = async () => {
   }
 }
 $('full').onclick = () =>
-  $('video')
+  $('screen')
     .requestFullscreen()
     .catch(() => error('Полноэкранный режим недоступен.'))
 async function start(code) {
@@ -519,7 +575,9 @@ $('approve').onclick = async () => {
       })
       if (t.kind === 'video' && tx.setCodecPreferences) {
         const codecs = RTCRtpSender.getCapabilities('video')?.codecs || []
-        const rank = (c) => (c.mimeType.toLowerCase() === 'video/h264' ? 0 : 1)
+        const preferred = $('codec').value === 'auto' ? 'h264' : $('codec').value
+        const rank = c => c.mimeType.toLowerCase() === 'video/'+preferred ? 0 :
+          c.mimeType.toLowerCase() === 'video/h264' ? 1 : 2
         try {
           tx.setCodecPreferences([...codecs].sort((a, b) => rank(a) - rank(b)))
         } catch {}
@@ -571,6 +629,7 @@ async function receive(m) {
     send({ answer: pc.localDescription.sdp })
     ready = true
     closeTest()
+    show('hudButton')
     show(
       'mute',
       pc.getReceivers().some((r) => r.track?.kind === 'audio'),
@@ -584,13 +643,14 @@ async function receive(m) {
     await pc.setRemoteDescription({ type: 'answer', sdp: m.answer })
     for (const o of $('cap').options) o.disabled = Number(o.value) > maxBitrate
     show('liveCap')
+    show('hudButton')
     tuneVideo().catch(() => {})
     clearTimeout(timeout)
     ready = true
     closeTest()
     say(
       (stream.getAudioTracks().length
-        ? 'Идёт показ окна и звука. '
+        ? 'Идёт передача видео и звука. '
         : 'Идёт показ без звука. ') +
         'Передавай управление только тому, кому доверяешь.',
     )
@@ -801,7 +861,7 @@ function transmit(reset = false) {
   sentAt = now
   fast.send(buffer)
 }
-setInterval(() => transmit(), 8)
+setInterval(() => { if (!host && armed) transmit() }, 4)
 
 const focusHint =
   'Оставь активным окно Veyra. При смене приложения ввод приостановится.'
@@ -1154,6 +1214,27 @@ let lastVideo, previousLoss
 let lastNet = '',
   phase = 'Ожидаем связи',
   lastSample
+// WebRTC still controls the actual bitrate. Limit sustained congestion and
+// restore headroom slowly, within the profile and the owner's manual ceiling.
+function adapt(loss, available) {
+  if (!host || !ready || !$('adaptive').checked || ending) return
+  const limit = Math.min(Number($('cap').value)||maxBitrate,maxBitrate)
+  const current = Math.min(limit,adaptiveCap)
+  const bandwidth = Number.isFinite(available) && available > 0
+  const hasLoss = Number.isFinite(loss) && loss >= 0
+  if (!bandwidth && !hasLoss) return
+  const bad = (hasLoss && loss > .025) || (bandwidth && available < current*.8)
+  const good = (!hasLoss || loss < .008) && (!bandwidth || available > current*1.12)
+  congested = bad ? congested+1 : 0
+  stable = good ? stable+1 : 0
+  let next = current
+  if (congested >= 2) next = Math.max(1500000,Math.round(current*.8))
+  else if (stable >= 4) next = Math.min(limit,Math.round(current*1.12))
+  if (next === current) return
+  stable = congested = 0
+  adaptiveCap = next
+  tuneVideo().catch(()=>{})
+}
 async function stats() {
   if (!pc || ending || pc.connectionState !== 'connected') return
   const all = await pc.getStats()
@@ -1193,6 +1274,15 @@ async function stats() {
       )
     lastSample = { b: bytes, t: video.timestamp }
     const rx = host ? all.get(video.remoteId) : video
+    if (host) {
+      adapt(rx?.fractionLost, pair?.availableOutgoingBitrate)
+      if (video.qualityLimitationReason === 'cpu') lines.push('Ограничение ЦП')
+      if (video.qualityLimitationReason === 'bandwidth') lines.push('Ограничение сети')
+    } else {
+      if (video.powerEfficientDecoder) lines.push('Аппаратный декодер')
+      if (Number.isFinite(video.jitter)) lines.push('Джиттер '+Math.round(video.jitter*1000)+' мс')
+      if (Number.isFinite(video.framesDropped)) lines.push('Пропуски '+video.framesDropped)
+    }
     const codec = all.get(video.codecId)?.mimeType?.split('/')[1]
     if (codec) lines.push(codec)
     if (host && video.powerEfficientEncoder === true)
@@ -1219,6 +1309,7 @@ async function stats() {
     }
     lastVideo = video
   }
+  $('hud').textContent = [$('ping').textContent,...lines].join('  ·  ')
   $('metrics').classList.add('telemetry')
   $('metrics').replaceChildren(
     ...lines.map((line) => {
@@ -1551,7 +1642,7 @@ async function tuneVideo() {
   if (!tx) return
   const params = tx.getParameters()
   if (!params.encodings?.length) return
-  const ceiling = Math.min(Number($('cap').value) || maxBitrate, maxBitrate)
+  const ceiling = Math.min(Number($('cap').value) || maxBitrate, maxBitrate, adaptiveCap)
   params.encodings[0].maxBitrate = ceiling
   params.degradationPreference = 'maintain-framerate'
   try {
@@ -1566,10 +1657,13 @@ async function tuneVideo() {
       return
     }
   }
-  $('capNote').textContent = 'Лимит видео до ' + ceiling / 1000000 + ' Мбит/с'
+  $('capNote').textContent = 'Лимит видео до ' + (ceiling / 1000000).toFixed(1) + ' Мбит/с'
 }
-$('cap').onchange = () =>
+$('cap').onchange = () => {
+  adaptiveCap = maxBitrate
+  stable = congested = 0
   tuneVideo().catch(() => error('Не удалось изменить лимит.'))
+}
 
 if (browserGuest) {
   role(false)
