@@ -24,7 +24,7 @@ import (
 
 var nativeViewer atomic.Uint32
 var nativeBusy atomic.Bool
-var visible = user.NewProc("IsWindowVisible")
+var videoVisible = user.NewProc("IsWindowVisible")
 var minimized = user.NewProc("IsIconic")
 var getTitle = user.NewProc("GetWindowTextW")
 var getRect = user.NewProc("GetClientRect")
@@ -50,7 +50,7 @@ func ownedWindow(h uintptr) bool {
 	}
 	var id uint32
 	pidFor.Call(h, uintptr(unsafe.Pointer(&id)))
-	v, _, _ := visible.Call(h)
+	v, _, _ := videoVisible.Call(h)
 	m, _, _ := minimized.Call(h)
 	return id == uint32(os.Getpid()) && v != 0 && m == 0
 }
