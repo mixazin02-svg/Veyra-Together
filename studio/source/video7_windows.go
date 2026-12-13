@@ -1,0 +1,295 @@
+package main
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/pion/rtcp"
+	rtc "github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
+	"github.com/pion/webrtc/v4/pkg/media/h264reader"
+)
+
+// Keep only a single primary codec in the offer. Pion default interceptors
+// handle NACK retransmission. Audio and input stay on the paired session.
+func mediaPC(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, error) {
+	cap := rtc.RTPCodecCapability{MimeType: rtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", RTCPFeedback: []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}}}
+	if codec == "av1" {
+		cap.MimeType = rtc.MimeTypeAV1
+		cap.SDPFmtpLine = "profile=0"
+	}
+	me := &rtc.MediaEngine{}
+	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: cap, PayloadType: 105}, rtc.RTPCodecTypeVideo); e != nil {
+		return nil, nil, nil, e
+	}
+	se := rtc.SettingEngine{}
+	se.SetIncludeLoopbackCandidate(local)
+	config := rtc.Configuration{}
+	if !local {
+		config.ICEServers = []rtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}
+	}
+	pc, e := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se)).NewPeerConnection(config)
+	if e != nil {
+		return nil, nil, nil, e
+	}
+	track, e := rtc.NewTrackLocalStaticSample(cap, "render", "veyra")
+	if e != nil {
+		pc.Close()
+		return nil, nil, nil, e
+	}
+	tr, e := pc.AddTransceiverFromTrack(track, rtc.RTPTransceiverInit{Direction: rtc.RTPTransceiverDirectionSendonly})
+	if e != nil {
+		pc.Close()
+		return nil, nil, nil, e
+	}
+	return pc, track, tr.Sender(), nil
+}
+
+type frameWriter func([]byte) error
+
+func readFrames(src io.Reader, codec string, write frameWriter) error {
+	if codec == "av1" {
+		var header [32]byte
+		if _, e := io.ReadFull(src, header[:]); e != nil {
+			return e
+		}
+		if string(header[:4]) != "DKIF" || string(header[8:12]) != "AV01" {
+			return errors.New("IVF header")
+		}
+		for {
+			var h [12]byte
+			if _, e := io.ReadFull(src, h[:]); e != nil {
+				return e
+			}
+			size := binary.LittleEndian.Uint32(h[:4])
+			if size == 0 || size > 16<<20 {
+				return errors.New("IVF frame")
+			}
+			frame := make([]byte, size)
+			if _, e := io.ReadFull(src, frame); e != nil {
+				return e
+			}
+			if e := write(frame); e != nil {
+				return e
+			}
+		}
+	}
+	reader, e := h264reader.NewReader(src)
+	if e != nil {
+		return e
+	}
+	var frame []byte
+	for {
+		n, e := reader.NextNAL()
+		if e != nil {
+			return e
+		}
+		if len(n.Data) == 0 {
+			continue
+		}
+		typ := n.Data[0] & 31
+		if typ != 7 && typ != 8 && typ != 1 && typ != 5 {
+			continue
+		}
+		frame = append(frame, 0, 0, 0, 1)
+		frame = append(frame, n.Data...)
+		if typ == 1 || typ == 5 { // NVENC configured for one slice per frame
+			if e := write(frame); e != nil {
+				return e
+			}
+			frame = nil
+		}
+	}
+}
+
+type rateState struct{ rate, limit, bad, good int }
+
+func (s *rateState) feedback(loss uint8) bool {
+	if loss >= 5 {
+		s.bad++
+		s.good = 0
+	} else if loss <= 1 {
+		s.good++
+		s.bad = 0
+	} else {
+		s.good = 0
+		s.bad = 0
+	}
+	next := s.rate
+	if s.bad >= 2 {
+		next = max(3, s.rate*3/4)
+	} else if s.good >= 15 {
+		next = min(s.limit, s.rate+max(1, s.rate/5))
+	}
+	if next == s.rate {
+		return false
+	}
+	s.rate = next
+	s.good = 0
+	s.bad = 0
+	return true
+}
+func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidRequest, emit func(any) bool, fail func(string)) {
+	if r.FPS == 0 {
+		r.FPS = 60
+	}
+	if _, e := encoderArgs(r, false); e != nil {
+		fail(e.Error())
+		return
+	}
+	pc, track, sender, e := mediaPC(false, r.Codec)
+	if e != nil {
+		fail("Ошибка RTP")
+		return
+	}
+	defer pc.Close()
+	offer, e := videoDescription(ctx, pc, true)
+	if e != nil || !emit(map[string]string{"sdp": offer}) {
+		return
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(30 * time.Second):
+		fail("Нет ответа RTP")
+		return
+	case ans := <-in:
+		if len(ans.SDP) > 32768 || strings.Count(ans.SDP, "m=video ") != 1 || strings.Contains(ans.SDP, "m=audio ") || strings.Contains(ans.SDP, "m=application ") || pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeAnswer, SDP: ans.SDP}) != nil {
+			fail("Гость не поддерживает кодек. Попробуй H.264.")
+			return
+		}
+	}
+	reports := make(chan uint8, 4)
+	go func() {
+		for {
+			pkts, _, err := sender.ReadRTCP()
+			if err != nil {
+				return
+			}
+			for _, pkt := range pkts {
+				if rr, ok := pkt.(*rtcp.ReceiverReport); ok && len(rr.Reports) > 0 {
+					select {
+					case reports <- rr.Reports[0].FractionLost:
+					default:
+					}
+				}
+			}
+		}
+	}()
+	var total, frames atomic.Uint64
+	rate := rateState{rate: r.Rate, limit: r.Rate}
+	var stop context.CancelFunc
+	var done chan error
+	halt := func() {
+		if stop != nil {
+			stop()
+			<-done
+			stop = nil
+		}
+	}
+	defer halt()
+	launch := func() error {
+		if !ownedWindow(r.HWND) {
+			return errors.New("Окно закрыто")
+		}
+		r.Rate = rate.rate
+		args, e := encoderArgs(r, false)
+		if e != nil {
+			return e
+		}
+		sub, kill := context.WithCancel(ctx)
+		cmd := nativeExe(sub, "ffmpeg", args...)
+		pipe, e := cmd.StdoutPipe()
+		if e != nil || cmd.Start() != nil {
+			kill()
+			return errors.New("Ошибка запуска NVENC")
+		}
+		stop = kill
+		done = make(chan error, 1)
+		go func() {
+			last := time.Now()
+			err := readFrames(pipe, r.Codec, func(data []byte) error {
+				now := time.Now()
+				d := now.Sub(last)
+				last = now
+				if d < time.Millisecond || d > 100*time.Millisecond {
+					d = time.Second / time.Duration(r.FPS)
+				}
+				if e := track.WriteSample(media.Sample{Data: data, Duration: d}); e != nil {
+					return e
+				}
+				total.Add(uint64(len(data)))
+				frames.Add(1)
+				return nil
+			})
+			kill()
+			cmd.Wait()
+			done <- err
+		}()
+		return nil
+	}
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	last := time.Now()
+	changed := last
+	var sent, num uint64
+	var silent int
+	var loss uint8
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-done:
+			stop = nil
+			fail("Захват RTP остановлен. Проверь NVENC или выбери WebView2.")
+			return
+		case l := <-reports:
+			loss = l
+			if r.Adaptive && stop != nil && time.Since(changed) > 5*time.Second && rate.feedback(l) {
+				halt()
+				if e := launch(); e != nil {
+					fail(e.Error())
+					return
+				}
+				changed = time.Now()
+			}
+		case now := <-tick.C:
+			b.Lock()
+			ended := b.ended || now.Sub(b.beat) > 10*time.Second
+			b.Unlock()
+			if ended || !ownedWindow(r.HWND) {
+				fail("Сеанс прерван или окно свёрнуто.")
+				return
+			}
+			if pc.ConnectionState() == rtc.PeerConnectionStateConnected && stop == nil {
+				if e := launch(); e != nil {
+					fail(e.Error())
+					return
+				}
+			}
+			n, f := total.Load(), frames.Load()
+			if n == sent {
+				silent++
+			} else {
+				silent = 0
+			}
+			if silent > 20 {
+				fail("Нет кадров RTP. Проверь соединение и кодек.")
+				return
+			}
+			sec := now.Sub(last).Seconds()
+			if !emit(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), float64(f-num)/sec, rate.rate, float64(loss)*100/256)}) {
+				return
+			}
+			last = now
+			sent = n
+			num = f
+		}
+	}
+}

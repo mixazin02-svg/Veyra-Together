@@ -38,10 +38,11 @@ type videoWindow struct {
 	Width, Height int32
 }
 type vidRequest struct {
-	Op, Codec, SDP string
-	HWND           uintptr
-	Rate, Height   int
-	Hardware       bool
+	Op, Codec, SDP    string
+	HWND              uintptr
+	Rate, Height, FPS int
+	RTP, Adaptive     bool
+	Hardware          bool
 }
 
 func ownedWindow(h uintptr) bool {
@@ -96,13 +97,29 @@ func encoderArgs(r vidRequest, preview bool) ([]string, error) {
 	default:
 		return nil, errors.New("Неизвестный кодек")
 	}
-	source := fmt.Sprintf("gfxcapture=hwnd=%d:width=%d:height=%d:max_framerate=60:capture_cursor=0:resize_mode=scale_aspect:output_fmt=bgra", r.HWND, r.Height*16/9, r.Height)
+	if r.FPS == 0 {
+		r.FPS = 60
+	}
+	if r.FPS != 60 && r.FPS != 120 {
+		return nil, errors.New("FPS")
+	}
+	if r.RTP && r.Codec == "hevc" {
+		return nil, errors.New("RTP codec")
+	}
+	source := fmt.Sprintf("gfxcapture=hwnd=%d:width=%d:height=%d:max_framerate=%d:capture_cursor=0:resize_mode=scale_aspect:output_fmt=bgra", r.HWND, r.Height*16/9, r.Height, r.FPS)
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
 	if preview {
 		return append(args, "-filter_complex", source+",hwdownload,format=bgra,scale=640:360,format=rgb24[out]", "-map", "[out]", "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"), nil
 	}
 	rate := fmt.Sprintf("%dM", r.Rate)
-	return append(args, "-init_hw_device", "d3d11va=nv:,vendor_id=0x10de", "-filter_hw_device", "nv", "-filter_complex", source+"[out]", "-map", "[out]", "-an", "-c:v", r.Codec+"_nvenc", "-preset", "p3", "-tune", "ull", "-rc", "cbr", "-b:v", rate, "-maxrate", rate, "-bufsize", fmt.Sprintf("%dk", r.Rate*34), "-bf", "0", "-rc-lookahead", "0", "-zerolatency", "1", "-g", "60", "-fps_mode", "passthrough", "-muxdelay", "0", "-muxpreload", "0", "-flush_packets", "1", "-f", "mpegts", "pipe:1"), nil
+	args = append(args, "-init_hw_device", "d3d11va=nv:,vendor_id=0x10de", "-filter_hw_device", "nv", "-filter_complex", source+"[out]", "-map", "[out]", "-an", "-c:v", r.Codec+"_nvenc", "-preset", "p3", "-tune", "ull", "-rc", "cbr", "-b:v", rate, "-maxrate", rate, "-bufsize", fmt.Sprintf("%dk", r.Rate*34), "-bf", "0", "-rc-lookahead", "0", "-zerolatency", "1", "-g", fmt.Sprint(r.FPS/2), "-fps_mode", "passthrough")
+	if r.RTP {
+		if r.Codec == "av1" {
+			return append(args, "-f", "ivf", "-flush_packets", "1", "pipe:1"), nil
+		}
+		return append(args, "-profile:v", "baseline", "-aud", "1", "-slices", "1", "-f", "h264", "-flush_packets", "1", "pipe:1"), nil
+	}
+	return append(args, "-muxdelay", "0", "-muxpreload", "0", "-flush_packets", "1", "-f", "mpegts", "pipe:1"), nil
 }
 func playerArgs(hardware bool) []string {
 	a := []string{"-hide_banner", "-loglevel", "error", "-window_title", "Veyra Together · Native", "-autoexit", "-an", "-sn", "-framedrop", "-sync", "video", "-flags", "low_delay", "-probesize", "65536", "-analyzeduration", "100000", "-protocol_whitelist", "pipe", "-f", "mpegts"}
@@ -254,6 +271,10 @@ func (b *bridge) nativeSocket(w http.ResponseWriter, r *http.Request, origin, ke
 			}
 		}
 	}()
+	if req.RTP && host {
+		b.serveRTP(ctx, req, in, emit, fail)
+		return
+	}
 	pc, e := nativePC(false)
 	if e != nil {
 		fail("Ошибка native WebRTC")
