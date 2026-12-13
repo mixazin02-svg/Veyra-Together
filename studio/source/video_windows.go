@@ -83,7 +83,7 @@ func nativeExe(ctx context.Context, file string, args ...string) *exec.Cmd {
 	path := filepath.Join(filepath.Dir(exe), "Native6", file+".exe")
 	c := exec.CommandContext(ctx, path, args...)
 	c.Dir = filepath.Dir(path)
-	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
 	c.WaitDelay = 2 * time.Second
 	return c
 }
@@ -102,7 +102,7 @@ func encoderArgs(r vidRequest, preview bool) ([]string, error) {
 		return append(args, "-filter_complex", source+",hwdownload,format=bgra,scale=640:360,format=rgb24[out]", "-map", "[out]", "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"), nil
 	}
 	rate := fmt.Sprintf("%dM", r.Rate)
-	return append(args, "-filter_complex", source+"[out]", "-map", "[out]", "-an", "-c:v", r.Codec+"_nvenc", "-preset", "p3", "-tune", "ull", "-rc", "cbr", "-b:v", rate, "-maxrate", rate, "-bufsize", fmt.Sprintf("%dk", r.Rate*34), "-bf", "0", "-rc-lookahead", "0", "-zerolatency", "1", "-g", "60", "-fps_mode", "passthrough", "-muxdelay", "0", "-muxpreload", "0", "-flush_packets", "1", "-f", "mpegts", "pipe:1"), nil
+	return append(args, "-init_hw_device", "d3d11va=nv:,vendor_id=0x10de", "-filter_hw_device", "nv", "-filter_complex", source+"[out]", "-map", "[out]", "-an", "-c:v", r.Codec+"_nvenc", "-preset", "p3", "-tune", "ull", "-rc", "cbr", "-b:v", rate, "-maxrate", rate, "-bufsize", fmt.Sprintf("%dk", r.Rate*34), "-bf", "0", "-rc-lookahead", "0", "-zerolatency", "1", "-g", "60", "-fps_mode", "passthrough", "-muxdelay", "0", "-muxpreload", "0", "-flush_packets", "1", "-f", "mpegts", "pipe:1"), nil
 }
 func playerArgs(hardware bool) []string {
 	a := []string{"-hide_banner", "-loglevel", "error", "-window_title", "Veyra Together · Native", "-autoexit", "-an", "-sn", "-framedrop", "-sync", "video", "-flags", "low_delay", "-probesize", "65536", "-analyzeduration", "100000", "-protocol_whitelist", "pipe", "-f", "mpegts"}

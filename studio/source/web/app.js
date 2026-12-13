@@ -51,6 +51,7 @@ async function api(path, body = null) {
 async function finish(reason = '') {
   if (ending) return
   ending = true
+  nativeVideo.stop()
   stopMotor()
   closeTest()
   closePipe()
@@ -222,7 +223,7 @@ $('preview').onclick = async () => {
     'programRefresh',
     'devices',
     'sound',
-    'quality', 'codec', 'adaptive', 'priority',
+    'quality', 'codec', 'adaptive', 'priority', 'engine', 'nativeWindow','nativeRate','nativeCodec','nativeSize','nativeRefresh',
   ]
   controls.forEach((id) => ($(id).disabled = true))
   const mode = $('sound').value
@@ -232,14 +233,15 @@ $('preview').onclick = async () => {
   const [width,height,fps,mbps] = qualityLab.capture(quality)
   maxBitrate = adaptiveCap = mbps * 1000000
   stable = congested = 0
-  const input = $('source').value
+  const native=nativeVideo.selected()
+  const input = native?'':$('source').value
   try {
     if (mode === 'app' && !$('program').value)
       throw Error('Выбери приложение для звука.')
     if (!mode) throw Error('Выбери источник звука или «Без звука».')
     show('approve', false)
     stopTracks()
-    stream = input ? await navigator.mediaDevices.getUserMedia({
+    stream = native ? await nativeVideo.preview() : input ? await navigator.mediaDevices.getUserMedia({
       audio:false,
       video:{deviceId:{exact:input},width:{ideal:width,max:width},
         height:{ideal:height,max:height},frameRate:{ideal:fps,max:fps}},
@@ -265,7 +267,7 @@ $('preview').onclick = async () => {
     const v = stream.getVideoTracks()[0]
     if (input && v.getSettings().deviceId !== input)
       throw Error('Устройство изменилось. Обнови список видеовходов.')
-    if (!input && v.getSettings().displaySurface !== 'window')
+    if (!native && !input && v.getSettings().displaySurface !== 'window')
       throw Error('Выбери отдельное окно Veyra.')
     if (mode !== 'system' && stream.getAudioTracks().length)
       throw Error('Windows добавила непредусмотренный звук. Захват остановлен.')
@@ -290,6 +292,11 @@ $('preview').onclick = async () => {
       if (t.readyState !== 'live') throw Error('Захват прерван.')
       t.onended = () => finish('Захват окна или звука завершён.')
     }
+    if(native){
+      show('screen');show('approve');show('runPath',false)
+      say('Локальный снимок. Проверь выбранное окно, звук и число сверки. После подтверждения гость сможет открыть плеер.')
+      return
+    }
     v.contentHint = $('priority').value==='detail'?'detail':'motion'
     $('video').srcObject = stream
     if (ending) {
@@ -309,6 +316,7 @@ $('preview').onclick = async () => {
     $('screen').scrollIntoView({ block: 'center' })
   } catch (e) {
     stopTracks()
+    nativeVideo.clear()
     $('runPath').hidden=false
     show('screen', false)
     error(
@@ -565,7 +573,12 @@ function attach(c) {
   else c.on('open', connected)
 }
 $('approve').onclick = async () => {
-  if (!host || approved || ending || !stream?.active) return
+  if (!host || approved || ending || !stream) return
+  if(nativeVideo.selected())return nativeVideo.invite()
+  if(stream.active) await sendApprovedStream()
+}
+async function sendApprovedStream(){
+  if(!host||approved||ending||!stream)return
   show('media', false)
   $('runPath').hidden=true
   show('approve', false)
@@ -598,6 +611,7 @@ $('approve').onclick = async () => {
 }
 async function receive(m) {
   if (!m || typeof m !== 'object' || ending) return
+  if(m.vt6){nativeVideo.handle(m);return}
   if (host && !ready && m.padTest === true) {
     show('remoteTest')
     $('remoteTest').textContent = 'Друг проверил геймпад · ввод обнаружен'
@@ -630,7 +644,8 @@ async function receive(m) {
     clearTimeout(timeout)
     await pc.setRemoteDescription({ type: 'offer', sdp: m.offer })
     await pc.setLocalDescription(await pc.createAnswer())
-    tunePlayout()
+    if(!nativeVideo.active())tunePlayout()
+    else{show('screen',false);show('full',false);show('qualityLab',false);show('sharpen',false);show('quickPlay',false)}
     $('session').classList.add('live')
     send({ answer: pc.localDescription.sdp })
     ready = true
@@ -648,7 +663,7 @@ async function receive(m) {
   } else if (host && approved && !ready && typeof m.answer === 'string') {
     await pc.setRemoteDescription({ type: 'answer', sdp: m.answer })
     for (const o of $('cap').options) o.disabled = Number(o.value) > maxBitrate
-    show('liveCap')
+    show('liveCap',!nativeVideo.active())
     show('hudButton')
     tuneVideo().catch(() => {})
     clearTimeout(timeout)
@@ -828,8 +843,9 @@ function transmit(reset = false) {
   const buffer = new ArrayBuffer(16),
     v = new DataView(buffer)
   v.setUint32(0, ++seq)
-  if (!reset && document.hasFocus() && !document.hidden) {
-    const g = controller()
+  if (!reset && ((document.hasFocus() && !document.hidden)||nativeVideo.viewer())) {
+    const currentPad = controller()
+    const g = document.hasFocus()||currentPad?.origin==='SDL'?currentPad:null
     let bits = 0
     buttons.forEach((code, i) => {
       if (keys.has(code) || g?.buttons[i]?.pressed) bits |= mask[i]

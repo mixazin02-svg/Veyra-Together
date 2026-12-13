@@ -784,3 +784,9 @@ summary {
 #warnings{color:#ffcb98;line-height:1.55}
 #guestTools #sharpen{width:115px;vertical-align:middle;accent-color:var(--ok)}
 #qualityLab #runPath{padding:6px 10px;font-size:13px}
+#engine{width:100%;margin:12px 0}
+#nativeOptions,#nativeAsk{background:#152723;border:1px solid #335347;border-radius:12px;padding:14px}
+#nativeOptions .row{margin-bottom:10px}
+#nativeRate{width:96px;margin-left:12px}
+#nativeStatus{color:#9af4c0;font-variant-numeric:tabular-nums}
+#still{width:100%;height:100%;object-fit:contain}

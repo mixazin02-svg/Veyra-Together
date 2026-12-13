@@ -512,8 +512,7 @@ function driveMotor(pad, low, high, ms, testing = false) {
     !pad ||
     !ms ||
     !(low || high) ||
-    !document.hasFocus() ||
-    document.hidden ||
+    ((!document.hasFocus() || document.hidden) && !nativeVideo.viewer()) ||
     ending
   ) {
     stopMotor()

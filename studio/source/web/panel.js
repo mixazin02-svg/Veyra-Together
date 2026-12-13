@@ -190,6 +190,7 @@ function releaseSound() {
 }
 function resetPreview() {
   if (approved || ending) return
+  if(typeof nativeVideo!=='undefined') nativeVideo.clear()
   error('')
   show('approve', false)
   if (stream && host) {
