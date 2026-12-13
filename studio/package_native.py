@@ -13,6 +13,8 @@ for name in ['VeyraLink.dll','Native6/ffmpeg.exe','Native6/ffplay.exe','Native6/
     if name.endswith(('.dll','.exe')):
         assert data[:2]==b'MZ'
     updates['app/'+name]=data
+if Path('out/TogetherPlugin.dll').is_file():
+    updates['app/qml/Together/TogetherPlugin.dll']=Path('out/TogetherPlugin.dll').read_bytes()
 updates['app/package-manifest.json']=merge(original,updates)
 with ZipFile('native-check.zip','w',ZIP_STORED) as out:
     for name,data in updates.items():

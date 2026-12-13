@@ -8,6 +8,8 @@
 #include <QCloseEvent>
 #include <QDir>
 #include <QLabel>
+#include <QFile>
+#include <QFileInfo>
 #include <QLibrary>
 #include <QMessageBox>
 #include <QPointer>
@@ -26,7 +28,31 @@ using StartFn = int (*)(char*, int);
 using StateFn = void (*)(int);
 StateFn state = nullptr;
 std::wstring localPage;
+QString runtimePath() {
+    return QDir::cleanPath(QCoreApplication::applicationDirPath()+QStringLiteral("/../WebView2"));
+}
+void runtimeStatus(const QString& message) {
+    QDir logs(QCoreApplication::applicationDirPath()+QStringLiteral("/../logs"));
+    if (!logs.mkpath(QStringLiteral("."))) return;
+    QFile file(logs.filePath(QStringLiteral("together-webview.log")));
+    if (file.open(QIODevice::WriteOnly | QIODevice::Append)) file.write(message.toUtf8()+"\n");
+}
+void reportBrowser(ICoreWebView2 *view) {
+    UINT32 pid = 0;
+    if (FAILED(view->get_BrowserProcessId(&pid))) return;
+    HANDLE h=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+    if (!h) return;
+    wchar_t image[32768];
+    DWORD length=32768;
+    const bool found=QueryFullProcessImageNameW(h,0,image,&length);
+    CloseHandle(h);
+    if (!found) return;
+    const QFileInfo actual(QString::fromWCharArray(image,length));
+    const QFileInfo bundled(runtimePath()+QStringLiteral("/msedgewebview2.exe"));
+    runtimeStatus(actual==bundled ? QStringLiteral("page-loaded bundled") : QStringLiteral("page-loaded system"));
+}
 bool initialize() {
+    runtimeStatus(QStringLiteral("initialize"));
     // The Go runtime must stay loaded for the entire process lifetime.
     auto* dll = new QLibrary(QCoreApplication::applicationDirPath() + QStringLiteral("/VeyraLink.dll"), qApp);
     dll->setLoadHints(QLibrary::PreventUnloadHint);
@@ -64,7 +90,7 @@ class Panel final : public QWidget {
     }
     void fail() {
         shutdown();
-        label->setText(QStringLiteral("Не удалось открыть панель. Проверь Microsoft Edge WebView2 и перезапусти Veyra."));
+        label->setText(QStringLiteral("Не удалось открыть панель. Проверь папку WebView2 рядом с Veyra.exe и журнал logs/together-webview.log."));
         label->show();
     }
     void bounds() {
@@ -109,6 +135,7 @@ class Panel final : public QWidget {
             [self=QPointer<Panel>(this)](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args)->HRESULT {
                 BOOL success = FALSE;
                 if (self && !self->stopped && SUCCEEDED(args->get_IsSuccess(&success)) && success) {
+                    reportBrowser(self->view.Get());
                     self->loaded = true;
                     self->route();
                 }
@@ -134,6 +161,9 @@ public:
     void selectPage(const QString& mode) { pending = mode; route(); }
     void begin() {
         state(1);
+        runtimeStatus(QStringLiteral("panel-start"));
+        const auto runtime = QDir::toNativeSeparators(runtimePath()).toStdWString();
+        const bool fixed = QFileInfo::exists(runtimePath()+QStringLiteral("/msedgewebview2.exe"));
         const auto dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
             + QStringLiteral("/share-webview");
         const auto path = QDir::toNativeSeparators(dir).toStdWString();
@@ -141,18 +171,22 @@ public:
         auto done = Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
             [self=QPointer<Panel>(this)](HRESULT hr, ICoreWebView2Environment* env)->HRESULT {
                 if (!self || self->stopped) return S_OK;
-                if (FAILED(hr) || !env) { self->fail(); return S_OK; }
+                if (FAILED(hr) || !env) { runtimeStatus(QStringLiteral("environment %1").arg(quint32(hr),0,16)); self->fail(); return S_OK; }
                 auto ready = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                     [self](HRESULT res, ICoreWebView2Controller* c)->HRESULT {
                         if (!self || self->stopped) { if (c) c->Close(); return S_OK; }
-                        if (FAILED(res) || !c) self->fail(); else self->attach(c);
+                        if (FAILED(res) || !c) { runtimeStatus(QStringLiteral("controller %1").arg(quint32(res),0,16)); self->fail(); } else self->attach(c);
                         return S_OK;
                     });
                 if (FAILED(env->CreateCoreWebView2Controller(reinterpret_cast<HWND>(self->winId()),ready.Get())))
                     self->fail();
                 return S_OK;
             });
-        if (FAILED(CreateCoreWebView2EnvironmentWithOptions(nullptr,path.c_str(),nullptr,done.Get()))) fail();
+        const auto hr=CreateCoreWebView2EnvironmentWithOptions(fixed ? runtime.c_str() : nullptr,path.c_str(),nullptr,done.Get());
+        if (FAILED(hr)) {
+            runtimeStatus(QStringLiteral("create %1").arg(quint32(hr),0,16));
+            fail();
+        }
     }
     void shutdown() {
         if (stopped) return;
