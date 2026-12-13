@@ -2,7 +2,7 @@ name: Portable Together 7 RTP
 on:
   push:
     branches: ['release/native7']
-    paths: ['.github/workflows/portable7.yml']
+    paths: ['.github/workflows/portable7.yml','studio/source/render_windows*.go']
 permissions:
   contents: write
 jobs:

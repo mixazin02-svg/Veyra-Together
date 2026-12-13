@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package main
 
-// Read-only consumer of Veyra 2.2.5's virtual camera queue v2.
-// The frame mutex belongs to a Windows thread, so acquire, copy and
-// release in one call. Never trust a shared offset or a new producer.
 /*
 #include <windows.h>
 #include <stdint.h>
