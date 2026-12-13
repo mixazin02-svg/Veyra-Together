@@ -18,6 +18,7 @@ def request(path,auth=None):
         req.data=b'{}'
     return client.open(req,timeout=5).read()
 assert b'nativeOptions' in request('')
+assert b'renderFeed' in request('') and b'answerRTP' in request('native6.js')
 assert b'native-preview' in request('native6.js')
 assert isinstance(json.loads(request('native-windows',key)),list)
 for path,auth,status in [('native-windows','wrong',403),('native-preview',key,400)]:

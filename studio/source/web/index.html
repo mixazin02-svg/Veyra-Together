@@ -39,7 +39,7 @@
               d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"
             /></svg
           ><strong>Veyra <span>Together</span></strong
-          ><small>6.0 α · Veyra 2.2.5</small>
+          ><small>7.0 α · Veyra 2.2.5</small>
         </div>
         <output id="ping">В ожидании</output>
         <button id="padOpen" hidden>
@@ -412,7 +412,7 @@
           </div>
           <button id="end" class="danger">Завершить</button>
         </div>
-        <button id="hudButton" hidden aria-pressed="false">Статистика · F3</button><p class="note" id="metrics"></p>
+        <button id="hudButton" hidden aria-pressed="false">Статистика · F3 / Shift+Tab</button><p class="note" id="metrics"></p>
         <article id="nativeAsk" hidden>
           <h2>Veyra Native · эксперимент</h2><p id="askText"></p>
           <label class="allow"><input type="checkbox" id="nativeHw">D3D11VA · экспериментальное аппаратное декодирование</label>
@@ -491,14 +491,16 @@
               </h2>
               <select id="engine" aria-label="Видеодвижок">
                 <option value="web">WebView2 · совместимый режим</option>
-                <option value="native">Native · NVIDIA NVENC · тест</option>
+                <option value="rtp">RTP · NVENC → встроенный экран</option><option value="native">Native · NVIDIA NVENC · тест</option>
               </select>
               <div id="nativeOptions" hidden>
                 <div class="row"><select id="nativeWindow" aria-label="Окно Veyra"></select><button id="nativeRefresh">Обновить</button></div>
-                <div class="row"><select id="nativeCodec" aria-label="Кодек NVENC"><option value="h264">H.264</option><option value="hevc">HEVC</option><option value="av1">AV1</option></select>
-                <select id="nativeSize" aria-label="Разрешение"><option value="1080">1080p60</option><option value="720">720p60</option></select></div>
+                <div class="row"><select id="nativeCodec" aria-label="Кодек NVENC"><option value="auto" hidden>Авто · по ПК гостя</option><option value="h264" selected>H.264</option><option value="hevc">HEVC</option><option value="av1">AV1</option></select>
+                <select id="nativeSize" aria-label="Разрешение"><option value="1080">1080p</option><option value="720">720p</option></select><select id="nativeFPS" aria-label="Лимит FPS"><option value="60">60 FPS</option><option value="120">120 FPS</option></select></div>
+<div id="rtpSource" hidden><label class="allow"><input type="checkbox" id="renderFeed">Кадры виртуальной камеры Veyra · NV12</label><p class="note">Сначала включи виртуальную камеру в Veyra. При выборе этого источника передаётся её содержимое. Оставь выбранное окно Veyra открытым.</p></div>
+<label id="rtpAuto" hidden><input type="checkbox" checked id="nativeAdaptive"> Подстраивать битрейт по потерям · возможна короткая пауза</label>
                 <label>Мбит/с · 3–150 <input id="nativeRate" type="number" min="3" max="150" step="1" value="16"></label>
-                <p class="note">Захват одного окна Veyra через DirectX 11. Предпросмотр показывает снимок. Выберите H.264 для первого запуска. Битрейт фиксированный. Только прямое подключение без TURN. У гостя откроется плеер.</p>
+                <p class="note">Захват одного окна Veyra через DirectX 11. Предпросмотр показывает снимок. Выберите H.264 для первого запуска. Только прямое подключение без TURN. В RTP видео открывается в Together, в Native — в отдельном плеере с фиксированным битрейтом. 120 FPS требуют быстрого источника и дисплея.</p>
               </div>
               <div class="row">
                 <select id="source" aria-label="Источник видео"><option value="">Окно Veyra</option></select>

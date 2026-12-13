@@ -7,7 +7,106 @@ const nativeVideo = (() => {
     viewerFocus = false,
     stamp = 0,
     epoch = 0
-  const selected = () => host && $('engine').value === 'native'
+  let receiver = null,
+    integrated = false,
+    retries = 0,
+    stalled = false,
+    monitor,
+    remoteCodec
+  const selected = () => host && ['native', 'rtp'].includes($('engine').value)
+  function closeReceiver() {
+    clearInterval(monitor)
+    const old = receiver
+    receiver = null
+    if (old) {
+      for (const rx of old.getReceivers())
+        if (rx.track) stream?.removeTrack(rx.track)
+      old.close()
+    }
+  }
+  async function answerRTP(sdp) {
+    if (
+      !/^m=video /m.test(sdp) ||
+      (sdp.match(/^m=/gm) || []).length !== 1 ||
+      !sdp.toLowerCase().includes(' ' + remoteCodec + '/90000')
+    )
+      throw Error('Неверное предложение RTP')
+    const rx = (receiver = new RTCPeerConnection({
+      iceServers: [
+        {
+          urls: [
+            'stun:stun.cloudflare.com:3478',
+            'stun:stun.l.google.com:19302',
+          ],
+        },
+      ],
+    }))
+    rx.ontrack = ({ track }) => {
+      if (rx !== receiver || track.kind !== 'video') return
+      stream.addTrack(track)
+      const v = $('video')
+      v.srcObject = stream
+      v.play().catch(() => {})
+      tunePlayout()
+    }
+    await rx.setRemoteDescription({ type: 'offer', sdp })
+    await rx.setLocalDescription(await rx.createAnswer())
+    if (!/^m=video [1-9]/m.test(rx.localDescription.sdp))
+      throw Error('Кодек RTP недоступен. Выбери H.264.')
+    if (rx.iceGatheringState !== 'complete')
+      await new Promise((resolve) => {
+        const t = setTimeout(resolve, 4500)
+        rx.onicegatheringstatechange = () => {
+          if (rx.iceGatheringState === 'complete') {
+            clearTimeout(t)
+            resolve()
+          }
+        }
+      })
+    if (receiver !== rx || ending) return
+    phase = 'waiting'
+    send({ vt6: 'answer', sdp: rx.localDescription.sdp })
+    let lastFrames = 0,
+      lastAt = performance.now()
+    monitor = setInterval(async () => {
+      if (rx !== receiver || ending) return
+      const all = await rx.getStats().catch(() => null)
+      if (!all || rx !== receiver) return
+      const v = [...all.values()].find(
+        (x) => x.type === 'inbound-rtp' && x.kind === 'video',
+      )
+      if (v?.framesDecoded > lastFrames) {
+        lastFrames = v.framesDecoded
+        lastAt = performance.now()
+        stalled = false
+        if (phase === 'waiting') {
+          phase = 'playing'
+          if (ready) clearTimeout(timeout)
+          status(
+            'RTP · ' + remoteCodec.toUpperCase() + ' · F3 открывает статистику',
+          )
+          send({ vt6: 'received' })
+        }
+      } else if (phase === 'playing' && performance.now() - lastAt > 2500) {
+        stalled = true
+        status('Нет новых кадров · ввод приостановлен')
+        if (
+          ready &&
+          performance.now() - lastAt > 6000 &&
+          retries < 2 &&
+          link?.open
+        ) {
+          retries++
+          closeReceiver()
+          phase = 'accepted'
+          status('Восстанавливаем RTP…')
+          send({ vt6: 'retry' })
+          deadline(35000, 'Не удалось восстановить видео.')
+        } else if (performance.now() - lastAt > 20000)
+          failed('Нет новых кадров RTP.')
+      }
+    }, 500)
+  }
   const active = () => phase !== 'idle'
   function clear() {
     epoch++
@@ -19,6 +118,10 @@ const nativeVideo = (() => {
     $('video').hidden = false
   }
   function stop() {
+    closeReceiver()
+    integrated = false
+    stalled = false
+    retries = 0
     const old = socket
     socket = null
     viewerFocus = false
@@ -61,6 +164,13 @@ const nativeVideo = (() => {
   $('engine').onchange = () => {
     invalidate()
     const on = selected()
+    const rtp = $('engine').value === 'rtp'
+    show('rtpAuto', rtp)
+    show('rtpSource', rtp)
+    const codecs = $('nativeCodec')
+    for (const o of codecs.options)
+      o.hidden = (o.value === 'auto' && !rtp) || (o.value === 'hevc' && rtp)
+    codecs.value = rtp ? 'auto' : 'h264'
     show('nativeOptions', on)
     for (const id of ['source', 'codec', 'priority'])
       $(id).parentElement.hidden = on
@@ -77,7 +187,15 @@ const nativeVideo = (() => {
     invalidate()
     refresh()
   }
-  for (const id of ['nativeCodec', 'nativeRate', 'nativeWindow', 'nativeSize'])
+  for (const id of [
+    'nativeCodec',
+    'nativeRate',
+    'nativeWindow',
+    'nativeSize',
+    'renderFeed',
+    'nativeFPS',
+    'nativeAdaptive',
+  ])
     $(id).onchange = invalidate
   async function preview() {
     clear()
@@ -90,7 +208,14 @@ const nativeVideo = (() => {
       HWND: Number($('nativeWindow').value),
       Rate: Number($('nativeRate').value),
       Height: Number($('nativeSize').value),
-      Codec: $('nativeCodec').value,
+      Codec:
+        $('nativeCodec').value === 'auto'
+          ? qualityLab.nativeCodec()
+          : $('nativeCodec').value,
+      RTP: $('engine').value === 'rtp',
+      Render: $('engine').value === 'rtp' && $('renderFeed').checked,
+      Adaptive: $('nativeAdaptive').checked,
+      FPS: Number($('nativeFPS').value),
     }
     if (
       !request.HWND ||
@@ -121,6 +246,7 @@ const nativeVideo = (() => {
   }
   function invite() {
     if (!params || active() || !selected()) return
+    integrated = params.RTP
     phase = 'invited'
     show('approve', false)
     show('media', false)
@@ -130,6 +256,8 @@ const nativeVideo = (() => {
       codec: params.Codec,
       rate: params.Rate,
       height: params.Height,
+      rtp: integrated,
+      fps: params.FPS,
     })
     deadline(60000, 'Гость не подтвердил открытие Native.')
   }
@@ -156,6 +284,10 @@ const nativeVideo = (() => {
       if (typeof m.rate === 'number') {
         viewerFocus = m.focus === true
         stamp = performance.now()
+        if (integrated) {
+          status('RTP · ' + m.details + ' · ' + m.rate.toFixed(1) + ' Мбит/с')
+          return
+        }
         status(
           'Native · ' +
             (m.bytes ? m.rate.toFixed(1) + ' Мбит/с' : 'Ожидание кадров') +
@@ -189,17 +321,44 @@ const nativeVideo = (() => {
         send({ vt6: 'failed' })
         return
       }
+      integrated = m.rtp === true
+      remoteCodec = m.codec
+      $('nativeHw').parentElement.hidden = integrated
       phase = 'asked'
       $('askText').textContent =
         'Открыть прямой поток ' +
         m.codec.toUpperCase() +
         ' · ' +
         m.height +
-        'p · до ' +
+        'p' +
+        (m.fps === 120 ? '120' : '60') +
+        ' · до ' +
         m.rate +
-        ' Мбит/с в отдельном окне? Сверьте число по голосу.'
+        ' Мбит/с ' +
+        (integrated ? 'в Together' : 'в отдельном окне') +
+        '? Сверьте число по голосу.'
       show('nativeAsk')
       $('nativeAsk').scrollIntoView({ block: 'center' })
+      return
+    }
+    if (
+      host &&
+      integrated &&
+      phase === 'confirmed' &&
+      ready &&
+      m.vt6 === 'retry' &&
+      retries < 2
+    ) {
+      retries++
+      phase = 'connecting'
+      const old = socket
+      socket = null
+      old?.close()
+      status('Восстанавливаем RTP…')
+      deadline(35000, 'Не удалось восстановить видео.')
+      setTimeout(() => {
+        if (!ending && phase === 'connecting') start({ Op: 'host', ...params })
+      }, 900)
       return
     }
     if (host && phase === 'invited' && m.vt6 === 'accept') {
@@ -215,12 +374,19 @@ const nativeVideo = (() => {
       m.vt6 === 'received'
     ) {
       phase = 'confirmed'
-      sendApprovedStream()
+      if (ready) clearTimeout(timeout)
+      else sendApprovedStream()
       return
     }
     if (typeof m.sdp !== 'string' || m.sdp.length > 32768) return
     if (!host && m.vt6 === 'offer' && phase === 'accepted') {
       phase = 'connecting'
+      if (integrated) {
+        answerRTP(m.sdp).catch((e) => {
+          if (!ending) failed(e.message)
+        })
+        return
+      }
       start({ Op: 'guest', SDP: m.sdp, Hardware: $('nativeHw').checked })
     } else if (
       host &&
@@ -267,6 +433,8 @@ const nativeVideo = (() => {
     stop,
     clear,
     handle,
+    receiver: () => receiver,
+    suspended: () => stalled,
     viewer: () => !host && viewerFocus && performance.now() - stamp < 1600,
   }
 })()

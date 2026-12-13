@@ -205,14 +205,30 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		}
 		sub, kill := context.WithCancel(ctx)
 		cmd := nativeExe(sub, "ffmpeg", args...)
+		var feed *renderReader
+		if r.Render {
+			feed, e = openFrames(sub, r.FPS)
+			if e != nil {
+				kill()
+				return e
+			}
+			cmd = nativeExe(sub, "ffmpeg", feed.args(r, false, args)...)
+			cmd.Stdin = feed
+		}
 		pipe, e := cmd.StdoutPipe()
 		if e != nil || cmd.Start() != nil {
 			kill()
+			if feed != nil {
+				feed.close()
+			}
 			return errors.New("Ошибка запуска NVENC")
 		}
 		stop = kill
 		done = make(chan error, 1)
 		go func() {
+			if feed != nil {
+				defer feed.close()
+			}
 			last := time.Now()
 			err := readFrames(pipe, r.Codec, func(data []byte) error {
 				now := time.Now()

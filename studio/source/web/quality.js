@@ -392,6 +392,7 @@ const qualityLab = (() => {
       return used
     },
     codec: () => recommendation().codec,
+    nativeCodec: () => remote?.av1 === 'efficient' ? 'av1' : 'h264',
     ping(ms) {
       pingMs = ms
       draw()

@@ -38,11 +38,11 @@ type videoWindow struct {
 	Width, Height int32
 }
 type vidRequest struct {
-	Op, Codec, SDP    string
-	HWND              uintptr
-	Rate, Height, FPS int
-	RTP, Adaptive     bool
-	Hardware          bool
+	Op, Codec, SDP        string
+	HWND                  uintptr
+	Rate, Height, FPS     int
+	RTP, Adaptive, Render bool
+	Hardware              bool
 }
 
 func ownedWindow(h uintptr) bool {
@@ -141,7 +141,18 @@ func previewNative(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	data, e := nativeExe(ctx, "ffmpeg", args...).Output()
+	cmd := nativeExe(ctx, "ffmpeg", args...)
+	if options.RTP && options.Render {
+		feed, err := openFrames(ctx, options.FPS)
+		if err != nil {
+			http.Error(w, err.Error(), 503)
+			return
+		}
+		defer feed.close()
+		cmd = nativeExe(ctx, "ffmpeg", feed.args(options, true, args)...)
+		cmd.Stdin = io.LimitReader(feed, int64(len(feed.frame)))
+	}
+	data, e := cmd.Output()
 	if e != nil || len(data) < 8 || !ownedWindow(options.HWND) {
 		http.Error(w, "Не удалось получить кадр Windows Graphics Capture. Разверни окно или выбери WebView2.", 503)
 		return

@@ -208,7 +208,7 @@ function toggleHUD() {
 }
 $('hudButton').onclick = toggleHUD
 window.addEventListener('keydown', e => {
-  if (e.key === 'F3' && !$('screen').hidden) {
+  if ((e.key === 'F3' || (e.shiftKey && e.key==='Tab' && ready && !host && document.fullscreenElement)) && !$('screen').hidden) {
     e.preventDefault()
     if (!e.repeat) toggleHUD()
   }
@@ -223,7 +223,7 @@ $('preview').onclick = async () => {
     'programRefresh',
     'devices',
     'sound',
-    'quality', 'codec', 'adaptive', 'priority', 'engine', 'nativeWindow','nativeRate','nativeCodec','nativeSize','nativeRefresh',
+    'quality', 'codec', 'adaptive', 'priority', 'engine', 'nativeWindow','nativeRate','nativeCodec','nativeSize','nativeFPS','renderFeed','nativeAdaptive','nativeRefresh',
   ]
   controls.forEach((id) => ($(id).disabled = true))
   const mode = $('sound').value
@@ -644,7 +644,7 @@ async function receive(m) {
     clearTimeout(timeout)
     await pc.setRemoteDescription({ type: 'offer', sdp: m.offer })
     await pc.setLocalDescription(await pc.createAnswer())
-    if(!nativeVideo.active())tunePlayout()
+    if(!nativeVideo.active()||nativeVideo.receiver())tunePlayout()
     else{show('screen',false);show('full',false);show('qualityLab',false);show('sharpen',false);show('quickPlay',false)}
     $('session').classList.add('live')
     send({ answer: pc.localDescription.sdp })
@@ -843,7 +843,7 @@ function transmit(reset = false) {
   const buffer = new ArrayBuffer(16),
     v = new DataView(buffer)
   v.setUint32(0, ++seq)
-  if (!reset && ((document.hasFocus() && !document.hidden)||nativeVideo.viewer())) {
+  if (!reset && !nativeVideo.suspended() && ((document.hasFocus() && !document.hidden)||nativeVideo.viewer())) {
     const currentPad = controller()
     const g = document.hasFocus()||currentPad?.origin==='SDL'?currentPad:null
     let bits = 0
@@ -1263,7 +1263,7 @@ function adapt(loss, available) {
 }
 async function stats() {
   if (!pc || ending || pc.connectionState !== 'connected') return
-  const all = await pc.getStats()
+  const all = await (nativeVideo.receiver() || pc).getStats()
   let video, transport, pair
   for (const s of all.values()) {
     if (s.type === 'transport' && s.selectedCandidatePairId) transport = s
@@ -1336,7 +1336,7 @@ async function stats() {
     }
     lastVideo = video
   }
-  $('hud').textContent = [$('ping').textContent,...lines].join('  ·  ')
+  $('hud').textContent = [$('ping').textContent,...lines,armed?'🎮 Управление передано':'Зритель',$('video').muted?'Звук выключен':'Звук включён'].join('  ·  ')
   $('metrics').classList.add('telemetry')
   $('metrics').replaceChildren(
     ...lines.map((line) => {
@@ -1645,7 +1645,7 @@ function localPad(data) {
 function tunePlayout() {
   if (host || !pc) return
   let enabled = false
-  for (const rx of pc.getReceivers()) {
+  for (const rx of (nativeVideo.receiver() || pc).getReceivers()) {
     if (!rx.track || rx.track.kind !== 'video') continue
     const low = $('quickPlay').checked
     try {
