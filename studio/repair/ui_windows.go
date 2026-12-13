@@ -10,7 +10,7 @@ import (
 )
 
 func msg(text string, flags uintptr) bool {
-	caption, _ := syscall.UTF16PtrFromString("Veyra Together · 3.0.1")
+	caption, _ := syscall.UTF16PtrFromString("Veyra Together · 3.0.2")
 	body, _ := syscall.UTF16PtrFromString(text)
 	r, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(caption)), flags)
 	return r == 6
@@ -34,7 +34,7 @@ func main() {
 		msg("Не удалось завершить восстановление.\n"+err.Error()+"\n\nРезервная папка: "+backup, 16)
 		return
 	}
-	if msg("Проверены все 11 файлов.\nРезервная папка: "+backup+"\n\nЗапустить Veyra?", 68) {
+	if msg("Проверены все 12 файлов.\nРезервная папка: "+backup+"\n\nЗапустить Veyra?", 68) {
 		cmd := exec.Command(filepath.Join(root, "Veyra.exe"))
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "QML_DISABLE_DISK_CACHE=1", "QML_IMPORT_PATH="+filepath.Join(root, "app", "qml"))

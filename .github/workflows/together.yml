@@ -15,32 +15,14 @@ jobs:
         run: |
           python studio/smoke.py
           node --check studio/plugin/player.js
-      - uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005
-        with:
-          version: '6.8.3'
-          arch: win64_msvc2022_64
-      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
-        with:
-          arch: x64
-      - name: Compile native Qt module
+      - name: Compile repair
+        working-directory: studio/repair
         run: |
-          $ErrorActionPreference='Stop'
-          $PSNativeCommandUseErrorActionPreference=$true
-          curl.exe -fsSL --retry 3 https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4191.47/microsoft.web.webview2.1.0.4191.47.nupkg -o sdk.zip
-          if ((Get-FileHash sdk.zip -Algorithm SHA512).Hash -ne 'adf91bda1a71d860c098cd0e426b5a238e187ea73c694832f8fde36809a9165fda8844fc9c2b9fc8a870b0da53cd9eb97ec140d9a2f104a228301ffae841db8c') { throw 'SDK checksum' }
-          Expand-Archive sdk.zip sdk
-          cmake -S studio/plugin -B out -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" "-DWV=$pwd/sdk/build/native"
-          cmake --build out --parallel 2
-          mkdir stage
-          Copy-Item studio/qml stage -Recurse
-          Copy-Item out/TogetherPlugin.dll stage/qml/Together
-          Copy-Item studio/*.dll,studio/gamecontrollerdb.txt,sdk/build/native/x64/WebView2Loader.dll stage
-          Copy-Item studio/licenses stage -Recurse
-          Copy-Item out/check_plugin.exe stage
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o ../../Veyra-Repair-302.exe repair.go ui_windows.go
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: Together-module
-          path: stage
+          name: Repair-302
+          path: Veyra-Repair-302.exe
           retention-days: 7
       - name: Package portable NVIDIA edition
         run: |
@@ -51,39 +33,23 @@ jobs:
           7z x -bso0 base.zip -obase -y
           $root = (Get-ChildItem base -Filter Veyra.exe -Recurse | Select-Object -First 1).Directory.FullName
           if (!(Test-Path "$root/app/veyra_qml_ui.exe")) { throw 'Unexpected layout' }
-          Copy-Item stage/qml/Veyra/*.qml "$root/app/qml/Veyra" -Force
-          Copy-Item stage/qml/Together "$root/app/qml/Together" -Recurse
-          Copy-Item stage/*.dll,stage/gamecontrollerdb.txt "$root/app" -Force
-          Copy-Item stage/licenses "$root/Together-licenses" -Recurse
-          Copy-Item START-RU.txt $root
-          Copy-Item LICENSE,README.md "$root/Together-licenses"
-          Copy-Item stage/check_plugin.exe "$root/app"
           Move-Item $root Veyra-Together
-      - name: Check QML and player activation
+          Copy-Item studio/licenses Veyra-Together/Together-licenses -Recurse
+          Copy-Item START-RU.txt Veyra-Together
+          Copy-Item LICENSE,README.md Veyra-Together/Together-licenses
+          $env:TOGETHER_TEST_ROOT="$pwd/Veyra-Together"
+          go test -v studio/repair/repair.go studio/repair/check_test.go
+      - name: Verify two real Veyra launches and cleanup
         run: |
-          $env:QT_FORCE_STDERR_LOGGING='1'
-          $env:QT_QPA_PLATFORM='windows'
           $env:QT_QUICK_BACKEND='software'
-          $env:QML_DISABLE_DISK_CACHE='1'
-          Move-Item Veyra-Together/app/qml/Together disabled-module
-          ./Veyra-Together/app/check_plugin.exe --missing
-          if ($LASTEXITCODE -ne 0) { throw "Missing module probe failed $LASTEXITCODE" }
-          Move-Item disabled-module Veyra-Together/app/qml/Together
-          ./Veyra-Together/app/check_plugin.exe
-          if ($LASTEXITCODE -ne 0) { throw "Probe failed $LASTEXITCODE" }
-          Remove-Item Veyra-Together/app/check_plugin.exe
-          mkdir Repair
-          Copy-Item stage Repair/app -Recurse
-          Remove-Item Repair/app/check_plugin.exe
-          Copy-Item START-RU.txt Repair
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: Together-QML-Repair
-          path: Repair/
-          retention-days: 7
+          python studio/verify_launch.py Veyra-Together studio/repair/patch.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Veyra-Together-NVIDIA-x64
-          path: Veyra-Together/
+          path: |
+            Veyra-Together/
+            !Veyra-Together/Backup-Together-*/
+            !Veyra-Together/logs/
+            !Veyra-Together/runtime_local/
           retention-days: 3
           compression-level: 1

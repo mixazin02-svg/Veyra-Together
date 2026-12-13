@@ -17,6 +17,16 @@ import (
 var payload []byte
 
 func check(root string) error {
+	data, err := os.ReadFile(filepath.Join(root, "app", "package-manifest.json"))
+	if err != nil {
+		return err
+	}
+	switch fmt.Sprintf("%x", sha256.Sum256(data)) {
+	case "4ca8ac61d0be47012fad497b821f2f47cbc16d51ad51073d94ffd85604d6380b", "a64f4485621d5b6f65928f348b0bb57e006044aca32a4dfdada3528544c5a9b6":
+	default:
+		return fmt.Errorf("Неизвестный состав пакета. Используйте отдельную папку с Veyra Together 2.2.5 NVIDIA")
+	}
+
 	for name, want := range map[string]string{
 		"Veyra.exe":            "c339aeed23088c2266fa3cf1b9ee9903586fb68d25de70012ebdaa4ea8f62325",
 		"app/veyra_qml_ui.exe": "a7a554dac84f3c83cd5e8262502dfa6fb90d8c5fb67a9be60951c58c99a47fdb",

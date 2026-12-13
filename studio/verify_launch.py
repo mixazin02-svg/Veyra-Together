@@ -1,0 +1,28 @@
+from pathlib import Path
+import subprocess,hashlib,zipfile,sys,json
+root=Path(sys.argv[1]).resolve()
+with zipfile.ZipFile(sys.argv[2]) as z: expected={n:z.read(n) for n in z.namelist()}
+inventory=json.loads(expected['app/package-manifest.json'])
+entries={x['path'].lower():x for x in inventory['files']}
+for n,b in expected.items():
+    if n=='app/package-manifest.json':continue
+    e=entries[n[4:].lower()]
+    assert e['size']==len(b) and e['sha256']==hashlib.sha256(b).hexdigest(),n
+def check():
+    for n,b in expected.items():assert (root/n).read_bytes()==b,n
+check()
+fail=[]
+for i in [1,2]:
+    sentinel=root/'app'/f'build-test-{i}.tmp'
+    sentinel.write_text('unlisted temporary file for cleanup verification')
+    log=root/'logs'/'veyra-qml.log'
+    offset=log.stat().st_size if log.exists() else 0
+    p=subprocess.run([str(root/'Veyra.exe'),'--exit-after','1800'],cwd=root,timeout=85)
+    text=log.read_bytes()[offset:].decode('utf-8','replace') if log.exists() else ''
+    print('Launch',i,'exit',p.returncode,'cleanup active',not sentinel.exists(),flush=True)
+    for line in text.splitlines():
+        if '[ERROR]' in line or 'StudioEntry' in line or 'StudioLocal' in line or 'stage=' in line:print(line[:320])
+    check()
+    print('All Together files unchanged on launch',i,flush=True)
+    if p.returncode or sentinel.exists() or 'stage=qml-load-start' not in text or any(v in text for v in ['StudioEntry.qml:', 'StudioLocal.qml:', 'no root object','TogetherHome is not a type']):fail.append(i)
+assert not fail,fail
