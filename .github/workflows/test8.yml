@@ -1,0 +1,15 @@
+name: Video8 native pipeline
+on:
+  push:
+    branches: ['tests/video8']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          persist-credentials: false
+      - run: ./studio/media8.ps1
