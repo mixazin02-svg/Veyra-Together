@@ -84,7 +84,7 @@ func (b *bridge) socket(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	for {
-		c.SetReadDeadline(time.Now().Add(2300 * time.Millisecond))
+		c.SetReadDeadline(time.Now().Add(8 * time.Second))
 		kind, msg, err = c.ReadMessage()
 		if err == nil && kind == websocket.BinaryMessage && len(msg) == 4 {
 			b.Lock()

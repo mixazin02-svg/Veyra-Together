@@ -50,12 +50,17 @@ function controller(port, token, queue) {
   function pulse() {
     if (ws?.readyState === 1) ws.send(ready ? 'ready' : 'wait')
   }
+  function retry() {
+    clearTimeout(retryTimer)
+    if (controlOnly) retryTimer = setTimeout(connect, Math.min(5000, 300 * 2 ** Math.min(retries++, 5)))
+  }
   function connect() {
     if (!controlOnly) return
     let sock
     try {
       sock = new WebSocket('ws://127.0.0.1:' + port + '/v2')
     } catch {
+      retry()
       return
     }
     ws = sock
@@ -69,6 +74,7 @@ function controller(port, token, queue) {
       if (sock !== ws || !ready || !controlOnly) return
       if (!(data instanceof ArrayBuffer) || data.byteLength !== 12)
         return release()
+      retries = 0
       last = performance.now() || 0.01
       queue(frame(data))
     }
@@ -76,7 +82,7 @@ function controller(port, token, queue) {
       if (sock !== ws) return
       release()
       ws = null
-      if (controlOnly && ++retries < 5) retryTimer = setTimeout(connect, 900)
+      retry()
     }
   }
   function stop() {

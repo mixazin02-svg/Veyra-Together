@@ -108,9 +108,7 @@ function role(value) {
 $('owner').onclick = (event) => {
   if (browserGuest) return
   role(true)
-  // The Qt invitation tile already expresses intent to create a room.
-  if (!event.isTrusted && !peer && !link && !ending && !$('setup').hidden)
-    $('create').click()
+
 }
 $('friend').onclick = () => role(false)
 $('devices').onclick = async () => {
@@ -484,7 +482,7 @@ function attach(c) {
   c.on('error', fail)
   c.on('close', () => finish('Друг отключился.'))
   c.on('data', (m) => receive(m).catch(fail))
-  c.on('open', async () => {
+  const connected = async () => {
     try {
       pc = c.peerConnection
       pc.ontrack = ({ track }) => {
@@ -558,7 +556,9 @@ function attach(c) {
     } catch (e) {
       fail(e)
     }
-  })
+  }
+  if (c.open) connected()
+  else c.on('open', connected)
 }
 $('approve').onclick = async () => {
   if (!host || approved || ending || !stream?.active) return
@@ -669,12 +669,14 @@ async function receive(m) {
     say(armed ? 'Управление передано тебе.' : 'Управление у владельца.')
   }
 }
+let xboxNotice = ''
 let prepared = false,
   lastInput = 0
 $('prepare').onclick = async () => {
   $('prepare').disabled = true
   try {
     await api('prepare')
+    if ($('error').textContent === xboxNotice) error('')
     prepared = true
     $('prepare').disabled = true
     $('prepare').textContent = 'Связь есть'
@@ -682,7 +684,8 @@ $('prepare').onclick = async () => {
     $('padState').textContent = focusHint
   } catch (e) {
     $('prepare').disabled = false
-    error(e.message)
+    xboxNotice = e.message
+    error(xboxNotice)
   }
 }
 $('control').onclick = async () => {
@@ -951,7 +954,7 @@ async function checkVeyra() {
 
     if (state === 'launched' && lastV2 !== state)
       $('launchStatus').textContent =
-        'В Veyra выбери Xbox V2 и включи управление Xbox для карты захвата. Дождись подключения.'
+        'На панели 🎮 карты захвата выбери Xbox и включи Remote Play. Канал проверяется автоматически.'
     if (state === 'loading' && lastV2 !== state)
       $('launchStatus').textContent =
         'Модуль Connect загружен в Veyra. Жду готовности геймпада.'

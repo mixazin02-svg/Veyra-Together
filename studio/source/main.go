@@ -95,8 +95,16 @@ func (b *bridge) api(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, b.status())
 		return
 	case "/prepare":
-		if b.client == nil || !b.client.ready {
-			http.Error(w, "Нет связи с Xbox V2. Включи управление Xbox в режиме карты захвата и дождись подключения консоли.", 409)
+		if b.client == nil {
+			text := "Xbox V2 ещё не ответил. Если в панели 🎮 уже зелёная точка, нажми «Отключить», затем «Подключиться к Xbox». Комнату оставь открытой."
+			if playerFailed.Load() {
+				text = "Не удалось подготовить модуль Xbox V2. Проверь доступ к временной папке Windows и перезапусти Veyra."
+			}
+			http.Error(w, text, 409)
+			return
+		}
+		if !b.client.ready {
+			http.Error(w, "Xbox V2 на связи. Ждём готовности ввода от консоли.", 409)
 			return
 		}
 		if b.pad == nil {
@@ -163,6 +171,7 @@ func start() {
 	secret := hex.EncodeToString(keys[:32])
 	playerSecret = hex.EncodeToString(keys[32:])
 	_, playerPort, _ = net.SplitHostPort(addr)
+	installPlayer(playerPort, playerSecret)
 	uiURL = origin + "/#" + secret
 	b := &bridge{beat: time.Now(), playerKey: playerSecret}
 	current = b
@@ -196,13 +205,17 @@ func start() {
 				return
 			}
 			if r.Method == "GET" {
-				if r.URL.Path == "/pads.js" || r.URL.Path == "/database.js" || r.URL.Path == "/stereo.js" || r.URL.Path == "/panel.js" || r.URL.Path == "/app.js" || r.URL.Path == "/peerjs.min.js" {
+				if r.URL.Path == "/friends.js" || r.URL.Path == "/pads.js" || r.URL.Path == "/database.js" || r.URL.Path == "/stereo.js" || r.URL.Path == "/panel.js" || r.URL.Path == "/app.js" || r.URL.Path == "/peerjs.min.js" {
 					w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 				}
 				files.ServeHTTP(w, r)
 				return
 			}
 			if r.Method == "POST" && r.Header.Get("Origin") == origin && r.Header.Get("X-VC") == secret {
+				if r.URL.Path == "/friends-read" || r.URL.Path == "/friends-write" {
+					contacts(w, r)
+					return
+				}
 				if r.URL.Path == "/apps" {
 					soundList(w)
 					return

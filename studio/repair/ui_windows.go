@@ -10,7 +10,7 @@ import (
 )
 
 func msg(text string, flags uintptr) bool {
-	caption, _ := syscall.UTF16PtrFromString("Veyra Together · 3.0.2")
+	caption, _ := syscall.UTF16PtrFromString("Veyra Together · 4.0 beta")
 	body, _ := syscall.UTF16PtrFromString(text)
 	r, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(caption)), flags)
 	return r == 6
@@ -23,10 +23,10 @@ func main() {
 	}
 	root := filepath.Dir(exe)
 	if err = check(root); err != nil {
-		msg("Помести Veyra-Repair.exe рядом с Veyra.exe в папке Veyra-Together и запусти оттуда.\n\n"+err.Error(), 16)
+		msg("Помести Together-4-Update.exe рядом с Veyra.exe в папке Veyra-Together и запусти оттуда.\n\n"+err.Error(), 16)
 		return
 	}
-	if !msg("Закрой Veyra перед продолжением. Восстановить интерфейс и модуль Together в папке\n"+root+"?\n\nЗаменяемые файлы будут сохранены в Backup-Together.", 36) {
+	if !msg("Закрой Veyra перед продолжением. Установить Together 4.0 beta с приглашениями по ID в папке\n"+root+"?\n\nЗаменяемые файлы будут сохранены в Backup-Together.", 36) {
 		return
 	}
 	backup, err := restore(root)

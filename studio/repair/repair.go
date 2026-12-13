@@ -22,7 +22,7 @@ func check(root string) error {
 		return err
 	}
 	switch fmt.Sprintf("%x", sha256.Sum256(data)) {
-	case "4ca8ac61d0be47012fad497b821f2f47cbc16d51ad51073d94ffd85604d6380b", "a64f4485621d5b6f65928f348b0bb57e006044aca32a4dfdada3528544c5a9b6":
+	case "20486982a0c9c30c0e9640485592ace7aaab91ced644e372350c2b5ae42a73cb", "454b0b585c929170fcc9708cfeb5ae25152355c194ffa884c7d63ec1d25ad3a6", "4ca8ac61d0be47012fad497b821f2f47cbc16d51ad51073d94ffd85604d6380b", "a64f4485621d5b6f65928f348b0bb57e006044aca32a4dfdada3528544c5a9b6":
 	default:
 		return fmt.Errorf("Неизвестный состав пакета. Используйте отдельную папку с Veyra Together 2.2.5 NVIDIA")
 	}

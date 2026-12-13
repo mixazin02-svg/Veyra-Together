@@ -756,3 +756,15 @@ summary {
 #hudButton {padding:5px 12px;font-size:12px}
 #hudButton[aria-pressed=true] {color:#9af4c0}
 #source,#quality,#codec {min-width:0;flex:1}
+
+#social{margin:16px 0;padding:16px 20px;background:linear-gradient(110deg,#172723,#191c20 68%);border:1px solid #9af4c02c;border-radius:16px}
+.friendsLine{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.friendsLine h2{margin:0}
+#onlineState{color:var(--ok);margin-right:auto}
+#myID{font:14px var(--mono);letter-spacing:.5px;color:var(--ok);user-select:text}
+#addRow,#people .friendsLine{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+#addRow input{flex:1 1 170px}
+#people strong{overflow-wrap:anywhere}
+#people span{margin-right:auto;color:var(--dim)}
+#people .present{color:var(--ok)}
+#friendsHint{margin:10px 0 0;overflow-wrap:anywhere}
