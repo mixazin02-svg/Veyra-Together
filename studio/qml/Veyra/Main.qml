@@ -21,6 +21,7 @@ import "Keyboard.js" as K
 
 Window {
     id: root
+    TogetherBridge { id: studioBridge }
     width: 1600
     height: 1000
     // 极简 follows the film, and a portrait film needs a narrow window (the dock is
@@ -459,6 +460,7 @@ Window {
         // Each page is shown while current or while sinking out; the sinking one
         // takes no input (.page.leave { pointer-events: none }).
         HomePage {
+            vyTogether: studioBridge.action
             id: homePage
             pageId: "home"
             home: pages
@@ -643,6 +645,7 @@ Window {
 
     // The dock floats above every page and retracts on its own.
     TopDock {
+        vyTogether: studioBridge.action
         id: dock
         width: root.videoAreaWidth
         controllerPanelAvailable: root.controllerEntryAvailable

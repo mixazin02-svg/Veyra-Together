@@ -9,6 +9,7 @@ import QtQuick.Layouts
 import QtQuick.Effects
 
 VPage {
+    property var vyTogether: null
     id: root
     readonly property bool together: typeof vyTogether !== "undefined" && vyTogether !== null
     property bool originalMenu: false
@@ -576,6 +577,7 @@ VPage {
 
     // [data-in] entrance order from pages-a.js (the source cards rise from their delegate, --d 2-5).
     TogetherHome {
+        vyTogether: root.vyTogether
         anchors.fill: parent
         visible: root.together && !root.originalMenu
         onPage: route => root.requestPage(route)

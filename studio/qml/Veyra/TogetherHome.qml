@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 Rectangle {
+    property var vyTogether: null
     id: hub
     color: "#101214"
     signal page(string route)

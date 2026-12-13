@@ -12,6 +12,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 Item {
+    property var vyTogether: null
     id: dockRoot
     z: 40
     anchors.top: parent ? parent.top : undefined

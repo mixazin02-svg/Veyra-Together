@@ -42,24 +42,30 @@ jobs:
           name: Together-module
           path: stage
           retention-days: 7
-      - name: Check QML and player activation
-        run: |
-          $env:QT_QPA_PLATFORM='offscreen'
-          ./stage/check_plugin.exe
       - name: Package portable NVIDIA edition
         run: |
           $ErrorActionPreference='Stop'
           $PSNativeCommandUseErrorActionPreference=$true
           curl.exe -fsSL --retry 3 https://github.com/Likely7/Veyra-NRVideo/releases/download/v2.2.5/Veyra-2.2.5-NVIDIA-win64-portable.zip -o base.zip
           if ((Get-FileHash base.zip).Hash -ne '33570e6958582fc73304f470ec5e0d1b88c1d7225cb042a5ee521b286eca5e4e') { throw 'Veyra checksum' }
-          7z x base.zip -obase -y
+          7z x -bso0 base.zip -obase -y
           $root = (Get-ChildItem base -Filter Veyra.exe -Recurse | Select-Object -First 1).Directory.FullName
           if (!(Test-Path "$root/app/veyra_qml_ui.exe")) { throw 'Unexpected layout' }
-          Copy-Item stage/qml/* "$root/app/qml" -Recurse -Force
+          Copy-Item stage/qml/Veyra/*.qml "$root/app/qml/Veyra" -Force
+          Copy-Item stage/qml/Together "$root/app/qml/Together" -Recurse
           Copy-Item stage/*.dll,stage/gamecontrollerdb.txt "$root/app" -Force
           Copy-Item stage/licenses "$root/Together-licenses" -Recurse
           Copy-Item START-RU.txt $root
+          Copy-Item LICENSE,README.md "$root/Together-licenses"
+          Copy-Item stage/check_plugin.exe "$root/app"
           Move-Item $root Veyra-Together
+      - name: Check QML and player activation
+        run: |
+          $env:QT_FORCE_STDERR_LOGGING='1'
+          $env:QT_QPA_PLATFORM='windows'
+          ./Veyra-Together/app/check_plugin.exe
+          if ($LASTEXITCODE -ne 0) { throw "Probe failed $LASTEXITCODE" }
+          Remove-Item Veyra-Together/app/check_plugin.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Veyra-Together-NVIDIA-x64
