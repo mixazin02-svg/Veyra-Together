@@ -1,4 +1,4 @@
-Veyra Together 7.0 Alpha · Windows x64 · NVIDIA
+Veyra Together 7.1 Alpha · Windows x64 · NVIDIA
 
 Распакуйте архив полностью на обоих ПК в отдельную папку, запустите Veyra.exe.
 Апдейтер и отдельная установка FFmpeg не нужны. Не запускайте ffmpeg.exe вручную.

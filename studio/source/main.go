@@ -157,6 +157,7 @@ var startOnce sync.Once
 var uiURL, playerPort, playerSecret string
 
 func start() {
+	portableWebView()
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return
