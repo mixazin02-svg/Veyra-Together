@@ -182,8 +182,12 @@ func start() {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' ws://"+addr+" wss://0.peerjs.com https://0.peerjs.com https://*.metered.live; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' ws://"+addr+" wss://0.peerjs.com https://0.peerjs.com https://*.metered.live; media-src 'self' blob:; img-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
 		if r.Host == addr {
+			if r.URL.Path == "/native6" {
+				b.nativeSocket(w, r, origin, secret)
+				return
+			}
 			if r.URL.Path == "/controllers" {
 				localControllers(w, r, origin, secret)
 				return
@@ -205,13 +209,21 @@ func start() {
 				return
 			}
 			if r.Method == "GET" {
-				if r.URL.Path == "/quality.js" || r.URL.Path == "/friends.js" || r.URL.Path == "/pads.js" || r.URL.Path == "/database.js" || r.URL.Path == "/stereo.js" || r.URL.Path == "/panel.js" || r.URL.Path == "/app.js" || r.URL.Path == "/peerjs.min.js" {
+				if r.URL.Path == "/native6.js" || r.URL.Path == "/quality.js" || r.URL.Path == "/friends.js" || r.URL.Path == "/pads.js" || r.URL.Path == "/database.js" || r.URL.Path == "/stereo.js" || r.URL.Path == "/panel.js" || r.URL.Path == "/app.js" || r.URL.Path == "/peerjs.min.js" {
 					w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 				}
 				files.ServeHTTP(w, r)
 				return
 			}
 			if r.Method == "POST" && r.Header.Get("Origin") == origin && r.Header.Get("X-VC") == secret {
+				if r.URL.Path == "/native-windows" {
+					videoWindows(w)
+					return
+				}
+				if r.URL.Path == "/native-preview" {
+					previewNative(w, r)
+					return
+				}
 				if r.URL.Path == "/friends-read" || r.URL.Path == "/friends-write" {
 					contacts(w, r)
 					return
