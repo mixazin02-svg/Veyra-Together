@@ -47,9 +47,9 @@ jobs:
         run: |
           $env:QT_QUICK_BACKEND='software'
           python studio/verify_launch.py verify/Veyra-Together native-check.zip
-      - name: Check packaged native UI and capture limits
+      - name: Check native UI and capture limits
         run: python studio/verify_native.py verify/Veyra-Together
-      - name: Open guest with packaged WebView2 and check renderer path
+      - name: Check bundled WebView2 process and loaded guest page
         run: python studio/verify_runtime.py verify/Veyra-Together
       - name: Publish standalone ZIP
         env:
