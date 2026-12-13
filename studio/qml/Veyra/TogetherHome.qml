@@ -6,6 +6,8 @@ import QtQuick.Layouts
 Rectangle {
     property var vyTogether: null
     id: hub
+    property bool choosing: true
+    onChoosingChanged: scroll.contentY = 0
     color: "#101214"
     signal page(string route)
     signal classic()
@@ -87,7 +89,7 @@ Rectangle {
         ScrollBar.vertical: ScrollBar {}
         ColumnLayout {
             id: body
-            width: Math.min(scroll.width - (hub.slim ? 32 : 88), 1100)
+            width: Math.min(scroll.width - (hub.slim ? 32 : 88), hub.choosing ? 890 : 1100)
             x: Math.round((scroll.width-width)/2)
             y: Math.max(10, Math.round((scroll.height-height)/2)-14)
             spacing: 18
@@ -104,7 +106,8 @@ Rectangle {
                 }
                 LabelText { text: "Veyra Together"; font.pixelSize: 22; font.weight: Font.DemiBold; font.letterSpacing: -0.5 }
                 Item { Layout.fillWidth: true }
-                Btn { text: hub.narrow ? "" : "Настройки"; glyph: "settings"; flat: true; objectName: "settings"; Accessible.name: "Настройки"; onClicked: hub.page("set") }
+                Btn { visible: !hub.choosing; objectName:"backRoles"; text: hub.narrow ? "Роли" : "Сменить роль"; glyph:"layers"; flat:true; onClicked: hub.choosing = true }
+                Btn { visible: !hub.choosing && !hub.narrow; text: hub.narrow ? "" : "Настройки"; glyph: "settings"; flat: true; objectName: "settings"; Accessible.name: "Настройки"; onClicked: hub.page("set") }
             }
             Rectangle {
                 Layout.fillWidth: true
@@ -162,6 +165,17 @@ Rectangle {
                     }
                 }
                 Column {
+                    visible: hub.choosing
+                    x: hub.slim ? 21 : 34
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width * (hub.narrow ? 1 : 0.61) - x*2
+                    spacing: 15
+                    LabelText { text: "СОВМЕСТНАЯ ИГРА"; color: hub.mint; font.pixelSize: 12; font.letterSpacing: 1.8; font.weight: Font.DemiBold }
+                    LabelText { text: "Выбери роль"; font.weight: Font.DemiBold; font.pixelSize: hub.slim ? 30 : 40; font.letterSpacing: -1 }
+                    LabelText { width: parent.width; text: "Если Xbox подключён к этому ПК, выбери владельца. Есть код от друга? Заходи как гость."; color:"#c5d3cf"; wrapMode: Text.Wrap; font.pixelSize: 15; lineHeight: 1.25 }
+                }
+                Column {
+                    visible: !hub.choosing
                     x: hub.slim ? 21 : 34
                     width: parent.width - x*2
                     anchors.verticalCenter: parent.verticalCenter
@@ -182,13 +196,24 @@ Rectangle {
                 }
             }
             GridLayout {
+                visible: hub.choosing
+                Layout.fillWidth: true
+                columns: hub.narrow ? 1 : 2
+                columnSpacing: 14
+                rowSpacing: 12
+                Tile { objectName:"chooseHost"; glyph:"cast"; text:"Я владелец"; hint:"Настроить Xbox и пригласить друга"; onClicked: hub.choosing = false }
+                Tile { objectName:"chooseGuest"; glyph:"gamepad"; tint:"#b8b1ff"; text:"Я гость"; hint:"Ввести код и проверить геймпад"; onClicked: hub.open("join") }
+            }
+            GridLayout {
+                visible: !hub.choosing
                 Layout.fillWidth: true; columns: hub.slim ? 2 : 4; columnSpacing: 12; rowSpacing: 12
                 Tile { objectName:"host"; glyph:"cast"; text:"Пригласить друга"; hint:"Создать комнату"; onClicked: hub.open("host") }
-                Tile { objectName:"join"; glyph:"right"; text:"Подключиться"; hint:"По коду или приглашению"; tint:"#b8b1ff"; onClicked: hub.open("join") }
+                Tile { objectName:"join"; glyph:"right"; text:"Стать гостем"; hint:"Войти по коду друга"; tint:"#b8b1ff"; onClicked: hub.open("join") }
                 Tile { objectName:"pad"; glyph:"gamepad"; text:"Геймпады"; hint:"Кнопки, стики и вибрация"; tint:"#a8c9ff"; onClicked: hub.open("pad") }
                 Tile { objectName:"image"; glyph:"sliders"; text:"Изображение"; hint:"Масштаб, цвет и эффекты"; tint:"#f3ca93"; onClicked: hub.page("pro") }
             }
             Flow {
+                visible: !hub.choosing
                 Layout.fillWidth: true; spacing: 4
                 Btn { glyph:"folder"; text:"Файл"; flat:true; onClicked: veyra.openFileDialog() }
                 Btn { glyph:"monitor"; text:"Захват экрана"; flat:true; onClicked: veyra.openScreenCaptureDialog() }

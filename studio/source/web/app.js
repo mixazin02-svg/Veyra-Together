@@ -268,20 +268,6 @@ $('preview').onclick = async () => {
 $('code').onkeydown = (e) => {
   if (e.key === 'Enter') $('join').click()
 }
-$('copyLink').onclick = async () => {
-  const code = $('room').textContent
-  if (!host || !/^\d{6}$/.test(code) || link || ending) return
-  const url = guestURL + code
-  try {
-    await navigator.clipboard.writeText(url)
-    $('copyLink').textContent = 'Ссылка скопирована'
-  } catch {
-    show('linkText')
-    $('linkText').value = url
-    $('linkText').select()
-    say('Нажми Ctrl+C и отправь ссылку другу в личный чат.')
-  }
-}
 $('copyRoom').onclick = async () => {
   try {
     await navigator.clipboard.writeText($('room').textContent)
@@ -408,11 +394,10 @@ async function start(code) {
     clearTimeout(timeout)
     $('room').textContent = code
     show('copyRoom', host)
-    show('copyLink', host)
     show('manualSwitch', host)
     if (host) {
       say(
-        'Отправь ссылку другу. Он сможет играть в Chrome или Edge без установки Veyra. До подтверждения окно и звук видны только тебе.',
+        'Отправь другу шесть цифр. Пусть он запустит Veyra, выберет «Я гость» и введёт код. До подтверждения показ выключен.',
       )
       deadline(600000, 'Время ожидания истекло.')
     } else
