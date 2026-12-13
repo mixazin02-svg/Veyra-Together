@@ -63,9 +63,24 @@ jobs:
         run: |
           $env:QT_FORCE_STDERR_LOGGING='1'
           $env:QT_QPA_PLATFORM='windows'
+          $env:QT_QUICK_BACKEND='software'
+          $env:QML_DISABLE_DISK_CACHE='1'
+          Move-Item Veyra-Together/app/qml/Together disabled-module
+          ./Veyra-Together/app/check_plugin.exe --missing
+          if ($LASTEXITCODE -ne 0) { throw "Missing module probe failed $LASTEXITCODE" }
+          Move-Item disabled-module Veyra-Together/app/qml/Together
           ./Veyra-Together/app/check_plugin.exe
           if ($LASTEXITCODE -ne 0) { throw "Probe failed $LASTEXITCODE" }
           Remove-Item Veyra-Together/app/check_plugin.exe
+          mkdir Repair
+          Copy-Item stage Repair/app -Recurse
+          Remove-Item Repair/app/check_plugin.exe
+          Copy-Item START-RU.txt Repair
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Together-QML-Repair
+          path: Repair/
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Veyra-Together-NVIDIA-x64
