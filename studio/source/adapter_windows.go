@@ -32,6 +32,12 @@ func installPlayer(port, key string) {
 		return
 	}
 	code := playerCode(port, key)
+	if ecoEnabled() {
+		code = strings.Replace(code, "e.videoBitrate&&h.setVideoBitrate(e.videoBitrate)", "e.controlOnly===true?h.setVideoBitrate(Math.min(1500,e.videoBitrate>0?e.videoBitrate:1500)):e.videoBitrate&&h.setVideoBitrate(e.videoBitrate)", 1)
+		syscall.Setenv("VEYRA_TOGETHER_ECO", "1")
+	} else {
+		syscall.Setenv("VEYRA_TOGETHER_ECO", "0")
+	}
 	_, err = f.WriteString(code)
 	if f.Close() != nil || err != nil {
 		os.Remove(f.Name())

@@ -42,6 +42,7 @@ type vidRequest struct {
 	HWND                  uintptr
 	Rate, Height, FPS     int
 	RTP, Adaptive, Render bool
+	Live, Player8         bool
 	Hardware              bool
 }
 
@@ -204,7 +205,7 @@ func applyDescription(pc *rtc.PeerConnection, offer bool, s string) error {
 	return pc.SetRemoteDescription(rtc.SessionDescription{Type: kind, SDP: s})
 }
 
-const maxQueue = 512 * 1024
+const maxQueue = 192 * 1024
 
 func pumpNative(ctx context.Context, dc *rtc.DataChannel, src io.Reader, count *atomic.Uint64) error {
 	buf := make([]byte, 16*1024)
@@ -301,7 +302,7 @@ func (b *bridge) nativeSocket(w http.ResponseWriter, r *http.Request, origin, ke
 		}
 	}
 	var count atomic.Uint64
-	var buffer = make(chan []byte, 64)
+	var buffer = make(chan []byte, 24)
 	var once sync.Once
 	setup := func(dc *rtc.DataChannel) {
 		if dc.Label() != "vt6-video" {
@@ -387,6 +388,13 @@ func (b *bridge) nativeSocket(w http.ResponseWriter, r *http.Request, origin, ke
 				}(dc)
 			} else {
 				cmd := nativeExe(ctx, "ffplay", playerArgs(req.Hardware)...)
+				if req.Player8 {
+					mode := "cpu"
+					if req.Hardware {
+						mode = "gpu"
+					}
+					cmd = nativeExe(ctx, "VTPlay", mode)
+				}
 				stdin, err := cmd.StdinPipe()
 				if err != nil || cmd.Start() != nil {
 					fail("Не удалось открыть проигрыватель.")

@@ -217,6 +217,10 @@ func start() {
 				return
 			}
 			if r.Method == "POST" && r.Header.Get("Origin") == origin && r.Header.Get("X-VC") == secret {
+				if r.URL.Path == "/xbox-eco" {
+					xboxEco(w, r)
+					return
+				}
 				if r.URL.Path == "/native-windows" {
 					videoWindows(w)
 					return

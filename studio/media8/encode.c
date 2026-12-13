@@ -102,8 +102,7 @@ int main(int argc,char **argv){
             if(av_dict_count(opts)>0){fprintf(stderr,"unused: %s\n",av_dict_iterate(opts,NULL)->key);return 9;}
             av_dict_free(&opts);
         }
-        f->pts=i;f->pict_type=input(c,mb)?AV_PICTURE_TYPE_I:AV_PICTURE_TYPE_NONE;
-        if(test&&i==12)rate(c,8);
+        f->pts=i;f->pict_type=((!test||i>=12)&&input(c,mb))?AV_PICTURE_TYPE_I:AV_PICTURE_TYPE_NONE;
         int64_t start=micros();
         CHECK(avcodec_send_frame(c,f));
         av_frame_unref(f);

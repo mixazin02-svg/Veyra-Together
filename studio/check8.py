@@ -2,7 +2,7 @@ from pathlib import Path
 import subprocess as sp,sys,struct
 root=Path(sys.argv[1]).resolve()
 ffmpeg=Path(sys.argv[2]).resolve()
-encoded=sp.check_output([root/'VTEncode.exe','test','720','60','16','h264'],timeout=25)
+encoded=sp.check_output([root/'VTEncode.exe','test','720','60','16','h264'],input=bytes([8]),timeout=25)
 pos=0
 frames=[]
 rates=[]

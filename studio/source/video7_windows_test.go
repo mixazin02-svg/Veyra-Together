@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -99,5 +100,20 @@ func TestNative6RTP(t *testing.T) {
 				t.Fatal("no RTP")
 			}
 		})
+	}
+}
+
+func TestNative6Live(t *testing.T) {
+	var elapsed atomic.Uint64
+	var got []byte
+	accept := func(b []byte) error { got = append(got, b...); return nil }
+	record := []byte{2, 0, 0, 0, 99, 0, 0, 0, 16, 0, 0, 0, 1, 2}
+	if e := readLive(bytes.NewReader(record), &elapsed, accept); e != io.EOF || elapsed.Load() != 99 || !bytes.Equal(got, []byte{1, 2}) {
+		t.Fatal(e, elapsed.Load(), got)
+	}
+	for _, bad := range [][]byte{record[:13], make([]byte, 12), bytes.Repeat([]byte{255}, 12)} {
+		if e := readLive(bytes.NewReader(bad), &elapsed, accept); e == nil || e == io.EOF {
+			t.Fatal("invalid packet accepted")
+		}
 	}
 }

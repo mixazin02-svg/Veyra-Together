@@ -23,6 +23,10 @@ public:
         QFile in(QStringLiteral(":/studio/player.js"));
         if (!in.open(QIODevice::ReadOnly)) return;
         QByteArray bundle=in.readAll();
+        wchar_t eco[2]{};
+        if (GetEnvironmentVariableW(L"VEYRA_TOGETHER_ECO",eco,2)==1 && eco[0]==L'1')
+            bundle.replace("e.videoBitrate&&h.setVideoBitrate(e.videoBitrate)",
+                "e.controlOnly===true?h.setVideoBitrate(Math.min(1500,e.videoBitrate>0?e.videoBitrate:1500)):e.videoBitrate&&h.setVideoBitrate(e.videoBitrate)");
         bundle.replace("__VEYRA_PORT__",QByteArray::fromStdString(veyra::link::port));
         bundle.replace("__VEYRA_SECRET__",QByteArray::fromStdString(veyra::link::playerKey));
         auto* file = new QTemporaryFile(QDir::tempPath()+QStringLiteral("/Together-XXXXXX.js"),this);

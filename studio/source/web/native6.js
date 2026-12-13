@@ -178,8 +178,15 @@ const nativeVideo = (() => {
     show('sourceNote', !on)
     if (on) {
       $('nativeRate').value = String(
-        Math.max(3, Math.min(40, qualityLab.recommendation().profile[3])),
+        Math.max(
+          3,
+          Math.min(rtp ? 18 : 40, qualityLab.recommendation().profile[3]),
+        ),
       )
+      if (rtp) {
+        $('nativeSize').value = String(qualityLab.recommendation().profile[1])
+        $('nativeFPS').value = '60'
+      }
       refresh()
     }
   }
@@ -193,10 +200,18 @@ const nativeVideo = (() => {
     'nativeWindow',
     'nativeSize',
     'renderFeed',
+    'live8',
     'nativeFPS',
     'nativeAdaptive',
   ])
     $(id).onchange = invalidate
+  $('renderFeed').onchange = () => {
+    invalidate()
+    $('live8').disabled = $('renderFeed').checked
+    $('liveHint').textContent = $('renderFeed').checked
+      ? 'Виртуальная камера использует обычный кодировщик без Live.'
+      : 'Live · D3D11 и адаптивное квантование. При проблемах отключи Live.'
+  }
   async function preview() {
     clear()
     const generation = epoch
@@ -214,6 +229,10 @@ const nativeVideo = (() => {
           : $('nativeCodec').value,
       RTP: $('engine').value === 'rtp',
       Render: $('engine').value === 'rtp' && $('renderFeed').checked,
+      Live:
+        $('engine').value === 'rtp' &&
+        $('live8').checked &&
+        !$('renderFeed').checked,
       Adaptive: $('nativeAdaptive').checked,
       FPS: Number($('nativeFPS').value),
     }
@@ -292,7 +311,12 @@ const nativeVideo = (() => {
           'Native · ' +
             (m.bytes ? m.rate.toFixed(1) + ' Мбит/с' : 'Ожидание кадров') +
             (host
-              ? ' · очередь ' + Math.round(m.queue / 1024) + ' КиБ'
+              ? ' · очередь ' +
+                Math.round(m.queue / 1024) +
+                ' КиБ' +
+                (m.rate > 0
+                  ? ' ≈ ' + Math.round((m.queue * 0.008) / m.rate) + ' мс'
+                  : '')
               : ' · F в плеере — полный экран, Q — выход'),
         )
         if (m.bytes && phase === 'waiting') {
@@ -324,6 +348,7 @@ const nativeVideo = (() => {
       integrated = m.rtp === true
       remoteCodec = m.codec
       $('nativeHw').parentElement.hidden = integrated
+      $('player8').parentElement.hidden = integrated
       phase = 'asked'
       $('askText').textContent =
         'Открыть прямой поток ' +
@@ -387,7 +412,12 @@ const nativeVideo = (() => {
         })
         return
       }
-      start({ Op: 'guest', SDP: m.sdp, Hardware: $('nativeHw').checked })
+      start({
+        Op: 'guest',
+        SDP: m.sdp,
+        Hardware: $('nativeHw').checked,
+        Player8: $('player8').checked,
+      })
     } else if (
       host &&
       m.vt6 === 'answer' &&

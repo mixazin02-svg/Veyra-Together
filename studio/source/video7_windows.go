@@ -135,6 +135,30 @@ func (s *rateState) feedback(loss uint8) bool {
 	s.bad = 0
 	return true
 }
+
+// Read complete encoded access units with a strict size bound. The sender
+// never queues an extra GOP or scans for a following slice to delimit one.
+func readLive(src io.Reader, elapsed *atomic.Uint64, write frameWriter) error {
+	var header [12]byte
+	for {
+		if _, e := io.ReadFull(src, header[:]); e != nil {
+			return e
+		}
+		n := binary.LittleEndian.Uint32(header[:4])
+		if n == 0 || n > 16<<20 {
+			return errors.New("invalid VT8 frame size")
+		}
+		data := make([]byte, n)
+		if _, e := io.ReadFull(src, data); e != nil {
+			return e
+		}
+		elapsed.Add(uint64(binary.LittleEndian.Uint32(header[4:8])))
+		if e := write(data); e != nil {
+			return e
+		}
+	}
+}
+
 func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidRequest, emit func(any) bool, fail func(string)) {
 	if r.FPS == 0 {
 		r.FPS = 60
@@ -166,6 +190,12 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		}
 	}
 	reports := make(chan uint8, 4)
+	refresh := make(chan struct{}, 1)
+	live := r.Live && !r.Render
+	var controls io.WriteCloser
+	var encodeTime atomic.Uint64
+	var priorTime uint64
+	var lastKey time.Time
 	go func() {
 		for {
 			pkts, _, err := sender.ReadRTCP()
@@ -173,6 +203,12 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				return
 			}
 			for _, pkt := range pkts {
+				if _, ok := pkt.(*rtcp.PictureLossIndication); ok && live {
+					select {
+					case refresh <- struct{}{}:
+					default:
+					}
+				}
 				if rr, ok := pkt.(*rtcp.ReceiverReport); ok && len(rr.Reports) > 0 {
 					select {
 					case reports <- rr.Reports[0].FractionLost:
@@ -205,6 +241,14 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		}
 		sub, kill := context.WithCancel(ctx)
 		cmd := nativeExe(sub, "ffmpeg", args...)
+		if live {
+			cmd = nativeExe(sub, "VTEncode", fmt.Sprint(r.HWND), fmt.Sprint(r.Height), fmt.Sprint(r.FPS), fmt.Sprint(rate.limit), r.Codec)
+			controls, e = cmd.StdinPipe()
+			if e != nil {
+				kill()
+				return e
+			}
+		}
 		var feed *renderReader
 		if r.Render {
 			feed, e = openFrames(sub, r.FPS)
@@ -230,7 +274,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				defer feed.close()
 			}
 			last := time.Now()
-			err := readFrames(pipe, r.Codec, func(data []byte) error {
+			write := func(data []byte) error {
 				now := time.Now()
 				d := now.Sub(last)
 				last = now
@@ -243,14 +287,21 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				total.Add(uint64(len(data)))
 				frames.Add(1)
 				return nil
-			})
+			}
+			var err error
+			if live {
+				err = readLive(pipe, &encodeTime, write)
+				controls.Close()
+			} else {
+				err = readFrames(pipe, r.Codec, write)
+			}
 			kill()
 			cmd.Wait()
 			done <- err
 		}()
 		return nil
 	}
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	last := time.Now()
 	changed := last
@@ -263,15 +314,30 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			return
 		case <-done:
 			stop = nil
-			fail("Захват RTP остановлен. Проверь NVENC или выбери WebView2.")
+			fail("Захват RTP остановлен. Отключи Live или выбери WebView2.")
 			return
+		case <-refresh:
+			if controls != nil && time.Since(lastKey) > 400*time.Millisecond {
+				if _, err := controls.Write([]byte{0}); err != nil {
+					fail("NVENC недоступен. Отключи режим Live.")
+					return
+				}
+				lastKey = time.Now()
+			}
 		case l := <-reports:
 			loss = l
 			if r.Adaptive && stop != nil && time.Since(changed) > 5*time.Second && rate.feedback(l) {
-				halt()
-				if e := launch(); e != nil {
-					fail(e.Error())
-					return
+				if live {
+					if _, err := controls.Write([]byte{byte(rate.rate)}); err != nil {
+						fail("Ошибка настройки NVENC")
+						return
+					}
+				} else {
+					halt()
+					if e := launch(); e != nil {
+						fail(e.Error())
+						return
+					}
 				}
 				changed = time.Now()
 			}
@@ -290,6 +356,9 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				}
 			}
 			n, f := total.Load(), frames.Load()
+			if now.Sub(last) < time.Second {
+				continue
+			}
 			if n == sent {
 				silent++
 			} else {
@@ -300,7 +369,13 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				return
 			}
 			sec := now.Sub(last).Seconds()
-			if !emit(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), float64(f-num)/sec, rate.rate, float64(loss)*100/256)}) {
+			timing := ""
+			if live && f > num {
+				us := encodeTime.Load()
+				timing = fmt.Sprintf(" · NVENC %.1f мс", float64(us-priorTime)/1000/float64(f-num))
+				priorTime = us
+			}
+			if !emit(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), float64(f-num)/sec, rate.rate, float64(loss)*100/256) + timing}) {
 				return
 			}
 			last = now

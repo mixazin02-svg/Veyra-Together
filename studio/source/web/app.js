@@ -93,7 +93,22 @@ async function beat() {
   }
   setTimeout(beat, 900)
 }
-if (!browserGuest) beat()
+if (!browserGuest) {
+  beat()
+  const eco=$('xboxEco')
+  api('xbox-eco').then(value=>{
+    eco.checked=value==='true'
+    eco.disabled=false
+  }).catch(()=>{})
+  eco.onchange=async()=>{
+    eco.disabled=true
+    try{
+      eco.checked=(await api('xbox-eco',eco.checked?'on':'off'))==='true'
+      $('ecoNote').textContent='Выбор сохранён. Полностью перезапусти Veyra. При сбоях подключения сними отметку и перезапусти ещё раз.'
+    }catch(e){eco.checked=!eco.checked;error(e.message)}
+    finally{eco.disabled=false}
+  }
+}
 function role(value) {
   host = value && !browserGuest
   document.body.classList.toggle('guest', !value)
@@ -223,7 +238,7 @@ $('preview').onclick = async () => {
     'programRefresh',
     'devices',
     'sound',
-    'quality', 'codec', 'adaptive', 'priority', 'engine', 'nativeWindow','nativeRate','nativeCodec','nativeSize','nativeFPS','renderFeed','nativeAdaptive','nativeRefresh',
+    'quality', 'codec', 'adaptive', 'priority', 'engine', 'nativeWindow','nativeRate','nativeCodec','nativeSize','nativeFPS','live8','renderFeed','nativeAdaptive','nativeRefresh',
   ]
   controls.forEach((id) => ($(id).disabled = true))
   const mode = $('sound').value
@@ -328,6 +343,7 @@ $('preview').onclick = async () => {
     )
   } finally {
     controls.forEach((id) => ($(id).disabled = false))
+    $('live8').disabled=$('renderFeed').checked
   }
 }
 $('code').onkeydown = (e) => {
@@ -524,7 +540,18 @@ function attach(c) {
       })
       fast.binaryType = 'arraybuffer'
       try {qualityLab.connect()} catch { /* Older guests still support manual settings. */ }
-      if (host) fast.onmessage = ({ data }) => readPad(data)
+      if (host) fast.onmessage = ({ data }) => {
+        readPad(data)
+        if(armed && data instanceof ArrayBuffer && data.byteLength===16 && performance.now()-echoAt>500 && fast.bufferedAmount===0){
+          echoAt=performance.now()
+          fast.send(data.slice(0,4))
+        }
+      }
+      else fast.onmessage=({data})=>{
+        if(!armed||!(data instanceof ArrayBuffer)||data.byteLength!==4)return
+        const n=new DataView(data).getUint32(0), stamp=padTimes[n%256]
+        if(stamp?.seq===n){padRTT=Math.round(performance.now()-stamp.at);echoAt=performance.now()}
+      }
       fast.onclose = () => finish('Канал управления закрыт.')
       const fingerprints = [pc.localDescription, pc.remoteDescription]
         .map((d) => d.sdp.match(/a=fingerprint:sha-256 ([0-9A-F:]+)/i)[1])
@@ -829,6 +856,8 @@ window.addEventListener('blur', () => {
   keys.clear()
   transmit(true)
 })
+let echoAt=0,padRTT=null,repeatAt=0
+const padTimes=new Array(256)
 let sentAt = 0,
   lastReport
 function transmit(reset = false) {
@@ -875,13 +904,11 @@ function transmit(reset = false) {
   }
   const current = new Uint8Array(buffer, 4)
   const now = performance.now()
-  if (
-    !reset &&
-    lastReport &&
-    now - sentAt < 22 &&
-    current.every((v, i) => v === lastReport[i])
-  )
-    return
+  const unchanged=lastReport&&current.every((v,i)=>v===lastReport[i])
+  if(!reset&&unchanged&&now-sentAt<22&&(!repeatAt||now<repeatAt))return
+  // One fresh state shortly after a button edge, never retransmit stale input.
+  repeatAt=lastReport&&(current[0]!==lastReport[0]||current[1]!==lastReport[1])?now+6:0
+  padTimes[seq%256]={seq,at:now}
   lastReport = current
   sentAt = now
   fast.send(buffer)
@@ -1280,6 +1307,7 @@ async function stats() {
   const a = all.get(pair?.localCandidateId),
     b = all.get(pair?.remoteCandidateId)
   const lines = []
+  if(!host&&armed&&padRTT!==null&&performance.now()-echoAt<3000)lines.push('Ввод RTT '+padRTT+' мс')
   if (a && b)
     lines.push(
       [a, b].some((x) => x.candidateType === 'relay')

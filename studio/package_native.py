@@ -13,6 +13,10 @@ for name in ['VeyraLink.dll','Native6/ffmpeg.exe','Native6/ffplay.exe','Native6/
     if name.endswith(('.dll','.exe')):
         assert data[:2]==b'MZ'
     updates['app/'+name]=data
+if (stage/'Native6/VTEncode.exe').is_file():
+    for path in (stage/'Native6').iterdir():
+        if path.suffix=='.dll' or path.name in ['VTEncode.exe','VTPlay.exe','LICENSE-shared.txt']:
+            updates['app/Native6/'+path.name]=path.read_bytes()
 if Path('out/TogetherPlugin.dll').is_file():
     updates['app/qml/Together/TogetherPlugin.dll']=Path('out/TogetherPlugin.dll').read_bytes()
 updates['app/package-manifest.json']=merge(original,updates)
