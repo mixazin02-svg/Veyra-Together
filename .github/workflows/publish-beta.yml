@@ -1,0 +1,21 @@
+name: Publish Together 4 beta
+on:
+  push:
+    branches: ['release/v4.0.0-beta.1']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          unzip -p Veyra-Together-4-beta.zip | cmp - Together-4-Update.exe
+          gh release create v4.0.0-beta.1 -R "$GITHUB_REPOSITORY" --target 9eb3a16f6557877a5a6066a243dda9357c4d2569 --prerelease --title "Veyra Together 4.0 Beta · Windows x64" --notes-file release40.md Together-4-Update.exe Veyra-Together-4-beta.zip SHA256SUMS
