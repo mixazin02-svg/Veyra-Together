@@ -1,0 +1,25 @@
+name: Native prerequisites
+on:
+  push:
+    branches: ['release/native6']
+    paths: ['.github/workflows/check6.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 2 https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip -o ff.zip
+          if((Get-FileHash ff.zip).Hash -ne 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'){throw 'checksum'}
+          7z x -bso0 ff.zip -off -y
+          cd (Get-ChildItem ff -Filter ffmpeg.exe -Recurse)[0].Directory.FullName
+          ./ffmpeg.exe -hide_banner -h filter=gfxcapture
+          ./ffmpeg.exe -hide_banner -encoders | Select-String nvenc
+          ./ffplay.exe -hide_banner -h | Select-String 'hwaccel|framedrop|infbuf|video_size'
+          gcc --version
+          go version
+          go mod init example.test/vid
+          go get github.com/pion/webrtc/v4@v4.2.30
