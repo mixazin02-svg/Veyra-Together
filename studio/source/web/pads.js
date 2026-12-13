@@ -211,7 +211,7 @@ function stopNative() {
   old?.close()
 }
 window.addEventListener('pagehide', stopNative)
-connectNative()
+if (!browserGuest) connectNative()
 let pinned = '',
   rosterKey = '',
   activePad = null,

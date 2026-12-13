@@ -3,8 +3,14 @@ const $ = (id) => document.getElementById(id)
 const show = (id, on = true) => ($(id).hidden = !on)
 const say = (s) => ($('info').textContent = s)
 const error = (s) => ($('error').textContent = s)
-const key = location.hash.slice(1)
-let host = true,
+const browserGuest = document.body.hasAttribute('data-guest')
+const guestURL = 'https://veyra-together-play.neonosprey4.chatgpt.site/#'
+const key = browserGuest ? '' : location.hash.slice(1)
+function roomCode(value) {
+  const clean = value.replace(/\s/g,'')
+  return clean.startsWith(guestURL) ? clean.slice(guestURL.length) : clean
+}
+let host = !browserGuest,
   peer,
   link,
   pc,
@@ -27,6 +33,10 @@ function stopTracks() {
   stream?.getTracks().forEach((t) => t.stop())
 }
 async function api(path, body = null) {
+  if (browserGuest) {
+    if (path === 'stop') return
+    throw Error('Эта функция доступна владельцу в Veyra.')
+  }
   const r = await fetch('/' + path, {
     method: 'POST',
     headers: { 'X-VC': key },
@@ -66,6 +76,7 @@ async function finish(reason = '') {
 window.addEventListener('pagehide', () => {
   stopTracks()
   peer?.destroy()
+  if (browserGuest) return
   fetch('/stop', {
     method: 'POST',
     headers: { 'X-VC': key },
@@ -81,9 +92,9 @@ async function beat() {
   }
   setTimeout(beat, 900)
 }
-beat()
+if (!browserGuest) beat()
 function role(value) {
-  host = value
+  host = value && !browserGuest
   document.body.classList.toggle('guest', !value)
   error('')
   show('hostMode', host)
@@ -94,7 +105,13 @@ function role(value) {
   $('owner').classList.toggle('selected', host)
   $('friend').classList.toggle('selected', !host)
 }
-$('owner').onclick = () => role(true)
+$('owner').onclick = (event) => {
+  if (browserGuest) return
+  role(true)
+  // The Qt invitation tile already expresses intent to create a room.
+  if (!event.isTrusted && !peer && !link && !ending && !$('setup').hidden)
+    $('create').click()
+}
 $('friend').onclick = () => role(false)
 $('devices').onclick = async () => {
   resetPreview()
@@ -251,6 +268,20 @@ $('preview').onclick = async () => {
 $('code').onkeydown = (e) => {
   if (e.key === 'Enter') $('join').click()
 }
+$('copyLink').onclick = async () => {
+  const code = $('room').textContent
+  if (!host || !/^\d{6}$/.test(code) || link || ending) return
+  const url = guestURL + code
+  try {
+    await navigator.clipboard.writeText(url)
+    $('copyLink').textContent = 'Ссылка скопирована'
+  } catch {
+    show('linkText')
+    $('linkText').value = url
+    $('linkText').select()
+    say('Нажми Ctrl+C и отправь ссылку другу в личный чат.')
+  }
+}
 $('copyRoom').onclick = async () => {
   try {
     await navigator.clipboard.writeText($('room').textContent)
@@ -261,7 +292,7 @@ $('copyRoom').onclick = async () => {
 }
 $('join').onclick = async () => {
   if (host || peer || ending || busy || $('join').disabled) return
-  const code = $('code').value.replace(/\s/g, '')
+  const code = roomCode($('code').value)
   const manual = code.startsWith('VC3.')
   if (!manual && !/^\d{6}$/.test(code))
     return error('Введи шесть цифр или вставь приглашение VC3.')
@@ -314,6 +345,14 @@ async function start(code) {
   const roomID = 'vc10-' + code
   peer = new Peer(host ? roomID : 'vcg10-' + crypto.randomUUID(), { config })
   const originalPeer = peer
+  let retries = 0
+  originalPeer.on('disconnected', () => {
+    if (ending || link || peer !== originalPeer || originalPeer.destroyed || retries >= 2) return
+    setTimeout(() => {
+      if (!ending && !link && peer === originalPeer && originalPeer.disconnected && !originalPeer.destroyed)
+        originalPeer.reconnect()
+    }, 750 * ++retries)
+  })
   peer.on('call', (call) => call.close())
   peer.on('connection', (c) => {
     if (
@@ -365,14 +404,15 @@ async function start(code) {
     )
   })
   peer.on('open', () => {
-    if (peer !== originalPeer) return
+    if (peer !== originalPeer || link || ending) return
     clearTimeout(timeout)
     $('room').textContent = code
     show('copyRoom', host)
+    show('copyLink', host)
     show('manualSwitch', host)
     if (host) {
       say(
-        'Отправь другу код комнаты. До подтверждения окно и звук видны только тебе.',
+        'Отправь ссылку другу. Он сможет играть в Chrome или Edge без установки Veyra. До подтверждения окно и звук видны только тебе.',
       )
       deadline(600000, 'Время ожидания истекло.')
     } else
@@ -1545,3 +1585,16 @@ async function tuneVideo() {
 }
 $('cap').onchange = () =>
   tuneVideo().catch(() => error('Не удалось изменить лимит.'))
+
+if (browserGuest) {
+  role(false)
+  const code = location.hash.slice(1)
+  if (/^\d{6}$/.test(code)) {
+    $('code').value = code
+    $('join').focus({preventScroll:true})
+  }
+  $('code').addEventListener('input', () => {
+    const short = roomCode($('code').value)
+    if (/^\d{6}$/.test(short)) $('code').value = short
+  })
+}
