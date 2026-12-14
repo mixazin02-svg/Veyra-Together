@@ -40,7 +40,7 @@
               d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"
             /></svg
           ><strong>Veyra <span>Together</span></strong
-          ><small>9.2 α · Veyra 2.2.5</small>
+          ><small>9.3 α · Veyra 2.2.5</small>
         </div>
         <output id="ping">В ожидании</output>
         <button id="padOpen" hidden>
@@ -337,6 +337,7 @@
                   <div class="row">
                     <select id="provider" aria-label="Ретранслятор">
                       <option value="auto">Прямое соединение</option>
+                      <option value="lan">Локальная сеть · без STUN/TURN</option>
                       <option value="metered">Через TURN · Metered</option>
                       <option value="custom">Через TURN · свой сервер</option>
                     </select>
@@ -593,6 +594,7 @@
               </div>
             </article>
             <div id="hostTools" hidden>
+              <h2 class="toolHead"><svg aria-hidden="true" class="lucide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/></svg>Показ и управление</h2>
               <div id="audioCheck" hidden>
                 <label id="audioTitle"></label
                 ><progress id="volume" max="1" value="0"></progress
@@ -656,6 +658,20 @@
                   <option value="1000">1000 Гц · 1 мс · эксперимент</option>
                 </select></label>
               <small id="inputPath"></small>
+              <fieldset id="deadZone" class="zone">
+                <legend>Мёртвые зоны</legend>
+                <label title="Отклонение стика, которое считается нулём. 10 % по осям — как в 8.x.">Стики
+                  <input id="stickZone" type="range" min="0" max="30" step="1" value="10"><b id="stickZoneValue">10 %</b></label>
+                <label title="По осям — как раньше. Радиальная не обрезает диагонали и почти прямые движения. С масштабом — движение начинается плавно от края зоны.">Форма
+                  <select id="zoneShape">
+                    <option value="axial">По осям · как в 8.x</option>
+                    <option value="radial">Радиальная</option>
+                    <option value="scaled">Радиальная с масштабом</option>
+                  </select></label>
+                <label title="Лёгкое нажатие курка ниже этого значения не передаётся">Курки
+                  <input id="triggerZone" type="range" min="0" max="30" step="1" value="0"><b id="triggerZoneValue">0 %</b></label>
+                <button type="button" id="zoneReset">По умолчанию</button>
+              </fieldset>
               <label
                 class="allow"
                 title="Вибрация выбранного контроллера от игры"

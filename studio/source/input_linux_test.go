@@ -237,7 +237,7 @@ func TestSDLMapping(t *testing.T) {
 	var st sdlState
 	st.Buttons = 1 | 1<<12 | 1<<9 // A, DPadUp, Menu
 	st.Axes = [6]int16{32767, -32768, 1000, 0, 32767, 16384}
-	r := sdlReport(st)
+	r := sdlReport(st, defaultZone)
 	if buttonsOf(r) != 4096|1|16 || r[2] != 255 || r[3] != 128 {
 		t.Fatal("buttons/triggers", r)
 	}

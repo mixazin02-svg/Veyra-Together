@@ -214,7 +214,7 @@ const nativeVideo = (() => {
   async function preview() {
     clear()
     const generation = epoch
-    if (route() !== 'auto')
+    if (!['auto', 'lan'].includes(route()))
       throw Error(
         'Native использует прямое соединение. Для TURN выбери WebView2.',
       )
@@ -339,7 +339,7 @@ const nativeVideo = (() => {
       m.rate >= 3 &&
       m.rate <= 150
     ) {
-      if (route() !== 'auto') {
+      if (!['auto', 'lan'].includes(route())) {
         send({ vt6: 'failed' })
         return
       }

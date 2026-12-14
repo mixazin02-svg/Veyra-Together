@@ -37,9 +37,11 @@ type fastRequest struct {
 	Slot  int64           `json:"slot"`
 	Rate  int             `json:"rate"`
 	Reset bool            `json:"reset"`
+	Zone  *deadZone       `json:"zone"`
+	LAN   bool            `json:"lan"` // LAN mode: host candidates only, no STUN
 }
 
-func fastPC(servers []rtc.ICEServer) (*rtc.PeerConnection, error) {
+func fastPC(servers []rtc.ICEServer, lan bool) (*rtc.PeerConnection, error) {
 	var ice []rtc.ICEServer
 	for _, s := range servers {
 		if len(ice) == 8 {
@@ -55,7 +57,9 @@ func fastPC(servers []rtc.ICEServer) (*rtc.PeerConnection, error) {
 			ice = append(ice, rtc.ICEServer{URLs: urls, Username: s.Username, Credential: s.Credential})
 		}
 	}
-	if len(ice) == 0 && !fastLoopback {
+	if lan {
+		ice = nil
+	} else if len(ice) == 0 && !fastLoopback {
 		ice = []rtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}
 	}
 	se := rtc.SettingEngine{}
@@ -141,7 +145,7 @@ func (b *bridge) fastSocket(w http.ResponseWriter, r *http.Request, origin, secr
 		return ws.WriteJSON(v) == nil
 	}
 	host := req.Op == "host"
-	pc, err := fastPC(req.ICE)
+	pc, err := fastPC(req.ICE, req.LAN)
 	if err != nil {
 		emit(map[string]string{"state": "failed"})
 		return
@@ -281,7 +285,7 @@ func (b *bridge) fastSocket(w http.ResponseWriter, r *http.Request, origin, secr
 				}
 				answered = true
 			case !host && m.Op == "gate":
-				sender.setGate(m.On, m.Slot, m.Rate)
+				sender.setGate(m.On, m.Slot, m.Rate, m.Zone)
 			case m.Op == "close":
 				return
 			}
@@ -306,6 +310,7 @@ type padSender struct {
 	slot     int64
 	overlay  report
 	interval time.Duration
+	zone     zoneConfig
 	seq      uint32
 	last     report
 	lastSent time.Time
@@ -321,7 +326,7 @@ type sentEdge struct {
 	at time.Time
 }
 
-var sender = &padSender{slot: -1, interval: 4 * time.Millisecond}
+var sender = &padSender{slot: -1, interval: 4 * time.Millisecond, zone: defaultZone}
 
 func (s *padSender) attach(dc *rtc.DataChannel) {
 	s.mu.Lock()
@@ -340,10 +345,10 @@ func (s *padSender) active() bool {
 	defer s.mu.Unlock()
 	return s.dc != nil
 }
-func (s *padSender) setGate(on bool, slot int64, rate int) {
+func (s *padSender) setGate(on bool, slot int64, rate int, zone *deadZone) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.gate, s.slot = on, slot
+	s.gate, s.slot, s.zone = on, slot, zone.config()
 	switch rate {
 	case 1000:
 		s.interval = time.Millisecond
@@ -380,7 +385,7 @@ func (s *padSender) echoed(seq uint32, now time.Time) {
 var padMask = [16]uint16{4096, 8192, 16384, 32768, 256, 512, 0, 0, 32, 16, 64, 128, 1, 2, 4, 8}
 
 // sdlReport maps one SDL3 sample exactly like the panel's JavaScript does.
-func sdlReport(st sdlState) report {
+func sdlReport(st sdlState, z zoneConfig) report {
 	var r report
 	var bits uint16
 	for i, m := range padMask {
@@ -389,20 +394,24 @@ func sdlReport(st sdlState) report {
 		}
 	}
 	binary.LittleEndian.PutUint16(r[:2], bits)
-	trigger := func(v int16) uint8 { return uint8(roundHalf(255 * max(0, float64(v)/32767))) }
+	trigger := func(v int16) uint8 {
+		return uint8(roundHalf(255 * z.triggerValue(max(0, float64(v)/32767))))
+	}
 	r[2], r[3] = trigger(st.Axes[4]), trigger(st.Axes[5])
+	var a [4]float64
 	for i := range 4 {
-		a := float64(st.Axes[i]) / 32767
+		a[i] = float64(st.Axes[i]) / 32767
 		if st.Axes[i] < 0 {
-			a = float64(st.Axes[i]) / 32768
+			a[i] = float64(st.Axes[i]) / 32768
 		}
 		if i%2 == 1 {
-			a = -a
+			a[i] = -a[i]
 		}
-		if a > -0.1 && a < 0.1 {
-			a = 0
-		}
-		binary.LittleEndian.PutUint16(r[4+2*i:], uint16(int16(roundHalf(32767*a))))
+	}
+	a[0], a[1] = z.stickXY(a[0], a[1])
+	a[2], a[3] = z.stickXY(a[2], a[3])
+	for i := range 4 {
+		binary.LittleEndian.PutUint16(r[4+2*i:], uint16(int16(roundHalf(32767*a[i]))))
 	}
 	return r
 }
@@ -439,7 +448,7 @@ func (s *padSender) build(states []sdlState, active bool, now time.Time, send fu
 	if s.gate && active {
 		for _, st := range states {
 			if int64(st.Slot) == s.slot {
-				r = sdlReport(st)
+				r = sdlReport(st, s.zone)
 			}
 		}
 		r = merge(r, s.overlay)

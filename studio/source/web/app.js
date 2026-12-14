@@ -910,17 +910,15 @@ function transmit(reset = false) {
         i,
         keys.has(buttons[i])
           ? 255
-          : Math.round(255 * (g?.buttons[i]?.value || 0)),
+          : Math.round(255 * input8.trigger(g?.buttons[i]?.value || 0)),
       )
+    // Dead zones apply to the gamepad only; keyboard keys are full deflection.
+    const a = [0, 1, 2, 3].map((i) => (g?.axes[i] || 0) * (i % 2 ? -1 : 1))
+    const z = [...input8.stick(a[0], a[1]), ...input8.stick(a[2], a[3])]
     for (let i = 0; i < 4; i++) {
       const k =
         Number(keys.has(axes[2 * i + 1])) - Number(keys.has(axes[2 * i]))
-      const a = (g?.axes[i] || 0) * (i % 2 ? -1 : 1)
-      v.setInt16(
-        8 + 2 * i,
-        Math.round(32767 * (k || (Math.abs(a) < 0.1 ? 0 : a))),
-        true,
-      )
+      v.setInt16(8 + 2 * i, Math.round(32767 * (k || z[i])), true)
     }
     const msg = shown
       ? 'Геймпад · ' + shown.id
@@ -1114,7 +1112,9 @@ $('provider').onchange = () => {
   diag(
     route() === 'auto'
       ? 'Проверка покажет, нашёл ли WebRTC внешний адрес.'
-      : 'Проверка запросит адрес на сервере TURN. Ключи не включаются в приглашение.',
+      : route() === 'lan'
+        ? 'Только адреса этой сети, без внешних серверов. Оба ПК должны быть в одной локальной сети. Без Интернета выбери «Приглашение».'
+        : 'Проверка запросит адрес на сервере TURN. Ключи не включаются в приглашение.',
   )
 }
 function checkSettings() {
@@ -1136,6 +1136,8 @@ function checkSettings() {
 }
 async function rtcOptions() {
   const name = checkSettings()
+  // LAN mode: host candidates only, no STUN/TURN request leaves the local network.
+  if (route() === 'lan') return { iceServers: [] }
   if (route() === 'auto')
     return {
       iceServers: [
@@ -1281,10 +1283,14 @@ $('probe').onclick = async () => {
         '. ' +
         (t.relay
           ? 'Можно создавать сеанс. Сетевой трафик учитывается провайдером TURN.'
-          : t.stun
+          : route() === 'lan'
+            ? t.local
+              ? 'Можно создавать сеанс в локальной сети.'
+              : 'Нет локальных адресов. Проверь подключение к сети.'
+            : t.stun
             ? 'Прямая связь всё ещё зависит от обоих роутеров.'
             : 'Если друг в другой сети, выбери TURN.'),
-      !(t.relay || t.stun),
+      route() === 'lan' ? !t.local : !(t.relay || t.stun),
     )
   } catch (e) {
     diag(e.message, true)

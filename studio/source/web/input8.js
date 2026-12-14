@@ -9,6 +9,28 @@ const input8 = (() => {
     ownerInput = 1
   const jsRTT = []
   let jsSent = 0
+  // 9.3 dead zones, same rules as zone.go. Defaults are the fixed 8.x values.
+  const zone = { stick: 0.1, trigger: 0, shape: 'axial' }
+  function setZone(z) {
+    const ok = (v) => typeof v === 'number' && v >= 0 && v <= 0.3
+    zone.stick = ok(z.stick) ? z.stick : 0.1
+    zone.trigger = ok(z.trigger) ? z.trigger : 0
+    zone.shape = ['axial', 'radial', 'scaled'].includes(z.shape) ? z.shape : 'axial'
+  }
+  function stick(x, y) {
+    const d = zone.stick
+    if (zone.shape !== 'axial') {
+      const m = Math.hypot(x, y)
+      if (m < d || m === 0) return [0, 0]
+      if (zone.shape === 'scaled' && d > 0) {
+        const k = Math.min(1, (m - d) / (1 - d)) / m
+        return [x * k, y * k]
+      }
+      return [x, y]
+    }
+    return [x > -d && x < d ? 0 : x, y > -d && y < d ? 0 : y]
+  }
+  const trigger = (v) => (v < zone.trigger ? 0 : v)
   function digitalOf(v, o) {
     return (
       v.getUint16(o, true) |
@@ -114,7 +136,7 @@ const input8 = (() => {
     const sock = (ws = new WebSocket('ws://' + location.host + '/fastpad'))
     sock.onopen = () => {
       sock.send(key)
-      sock.send(JSON.stringify({ ...request, ice: iceServers() }))
+      sock.send(JSON.stringify({ ...request, ice: iceServers(), lan: route() === 'lan' }))
     }
     sock.onmessage = (e) => {
       if (sock !== ws || typeof e.data !== 'string') return
@@ -170,10 +192,10 @@ const input8 = (() => {
       ((document.hasFocus() && !document.hidden) || nativeVideo.viewer())
     const slot = activePad?.origin === 'SDL' ? Number(activePad.index.slice(1)) : -1
     const rate = Number($('padRate')?.value) || 250
-    const k = [on, slot, rate].join()
+    const k = [on, slot, rate, zone.stick, zone.trigger, zone.shape].join()
     if (!force && k === gateKey) return
     gateKey = k
-    ws.send(JSON.stringify({ op: 'gate', on, slot, rate }))
+    ws.send(JSON.stringify({ op: 'gate', on, slot, rate, zone: { ...zone } }))
   }
   function overlay(buffer) {
     if (state !== 'open' || ws?.readyState !== 1) return
@@ -213,6 +235,7 @@ const input8 = (() => {
       Object.assign(report, {
         ownerAcceptsEdges: ownerInput >= 2,
         pollHz: Number($('padRate')?.value) || 250,
+        deadZone: { ...zone },
         panel: { sentPackets: jsSent, rttMs: summary(jsRTT) },
       })
     if (!browserGuest) {
@@ -252,6 +275,9 @@ const input8 = (() => {
     hud,
     label,
     outage,
+    setZone,
+    stick,
+    trigger,
     native: () => state === 'open',
   }
 })()
@@ -266,6 +292,37 @@ $('nativeInput').onchange = () => {
 $('padRate').onchange = () => {
   localStorage.setItem('vt8PadRate', $('padRate').value)
   input8.gate()
+}
+function loadZone() {
+  const n = (id, d) => {
+    const v = Number($(id)?.value)
+    return Number.isFinite(v) ? v / 100 : d
+  }
+  input8.setZone({ stick: n('stickZone', 0.1), trigger: n('triggerZone', 0), shape: $('zoneShape')?.value })
+  $('stickZoneValue').textContent = $('stickZone').value + ' %'
+  $('triggerZoneValue').textContent = $('triggerZone').value + ' %'
+}
+{
+  const saved = JSON.parse(localStorage.getItem('vt9DeadZone') || '{}')
+  if (saved.stick >= 0 && saved.stick <= 30) $('stickZone').value = saved.stick
+  if (saved.trigger >= 0 && saved.trigger <= 30) $('triggerZone').value = saved.trigger
+  if (['axial', 'radial', 'scaled'].includes(saved.shape)) $('zoneShape').value = saved.shape
+  loadZone()
+  for (const id of ['stickZone', 'triggerZone', 'zoneShape'])
+    $(id).oninput = $(id).onchange = () => {
+      loadZone()
+      localStorage.setItem(
+        'vt9DeadZone',
+        JSON.stringify({ stick: Number($('stickZone').value), trigger: Number($('triggerZone').value), shape: $('zoneShape').value }),
+      )
+      input8.gate()
+    }
+  $('zoneReset').onclick = () => {
+    $('stickZone').value = 10
+    $('triggerZone').value = 0
+    $('zoneShape').value = 'axial'
+    $('zoneShape').onchange()
+  }
 }
 $('diagRefresh').onclick = async () => {
   $('diagText').textContent = JSON.stringify(await input8.diagnostics(), null, 1)
