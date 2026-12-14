@@ -44,6 +44,7 @@ type vidRequest struct {
 	RTP, Adaptive, Render bool
 	Live, Player8         bool
 	Hardware              bool
+	GPU9                  bool
 }
 
 func ownedWindow(h uintptr) bool {
@@ -302,6 +303,7 @@ func (b *bridge) nativeSocket(w http.ResponseWriter, r *http.Request, origin, ke
 		}
 	}
 	var count atomic.Uint64
+	var playerLine atomic.Value
 	var buffer = make(chan []byte, 24)
 	var once sync.Once
 	setup := func(dc *rtc.DataChannel) {
@@ -390,10 +392,15 @@ func (b *bridge) nativeSocket(w http.ResponseWriter, r *http.Request, origin, ke
 				cmd := nativeExe(ctx, "ffplay", playerArgs(req.Hardware)...)
 				if req.Player8 {
 					mode := "cpu"
-					if req.Hardware {
-						mode = "gpu"
+					if req.GPU9 {
+						mode = "gpu" // D3D11VA decode presented on the GPU, CPU copy as fallback
+					} else if req.Hardware {
+						mode = "gdi"
 					}
 					cmd = nativeExe(ctx, "VTPlay", mode)
+					if errs, err := cmd.StderrPipe(); err == nil {
+						go watchPlayer(errs, &playerLine)
+					}
 				}
 				stdin, err := cmd.StdinPipe()
 				if err != nil || cmd.Start() != nil {
@@ -446,7 +453,8 @@ func (b *bridge) nativeSocket(w http.ResponseWriter, r *http.Request, origin, ke
 			}
 			if now.Sub(last) >= time.Second {
 				n := count.Load()
-				if !emit(map[string]any{"rate": float64(n-total) * 8e-6 / now.Sub(last).Seconds(), "bytes": n, "queue": dc.BufferedAmount(), "focus": !host && foregroundPID() == nativeViewer.Load()}) {
+				player, _ := playerLine.Load().(string)
+				if !emit(map[string]any{"rate": float64(n-total) * 8e-6 / now.Sub(last).Seconds(), "bytes": n, "queue": dc.BufferedAmount(), "focus": !host && foregroundPID() == nativeViewer.Load(), "player": player}) {
 					return
 				}
 				last = now
@@ -455,3 +463,4 @@ func (b *bridge) nativeSocket(w http.ResponseWriter, r *http.Request, origin, ke
 		}
 	}
 }
+

@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // One AVPacket per pipe record. Control bytes are target Mbps; 0 requests IDR.
+// Sources: "test" (testsrc2 + libx264), a window handle (gfxcapture, WGC), or
+// "vcam:<pid>" — the Veyra engine frame published by its virtual camera
+// (NV12, after the engine's own processing, without panels or window chrome).
+// In vcam mode the second header field is the time from the producer
+// finishing the frame to the packet being ready, in microseconds.
 #include <windows.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <fcntl.h>
 #include <io.h>
 #include <libavfilter/avfilter.h>
 #include <libavfilter/buffersink.h>
+#include <libavfilter/buffersrc.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/opt.h>
 #include <libavcodec/avcodec.h>
@@ -36,18 +43,260 @@ static int64_t micros(void){
     QueryPerformanceCounter(&ticks);QueryPerformanceFrequency(&hz);
     return (int64_t)(ticks.QuadPart*(1000000.0/hz.QuadPart));
 }
+/* The producer's clock: QueryPerformanceCounter in 100 ns units. */
+static uint64_t now100(void){
+    LARGE_INTEGER c,f;QueryPerformanceCounter(&c);QueryPerformanceFrequency(&f);
+    const uint64_t a=(uint64_t)c.QuadPart,u=(uint64_t)f.QuadPart;
+    return a/u*10000000ull+a%u*10000000ull/u;
+}
+
+/* ---- Veyra virtual camera queue (protocol 2), read only ----
+   Header (216 bytes): state@8, offsets[6]@12, cx@40, cy@44, interval@48,
+   magic@56, version@60, owner@64, alive_tick@68, dirty@72, sequence@80.
+   Each slot: timestamp, sequence, written (u64) + 8 reserved, then NV12 with
+   pitch = width. */
+typedef struct {
+    HANDLE map,lock;
+    const uint8_t *base;
+    uint32_t w,h,size,stride;
+    DWORD owner;
+    uint64_t seq;
+} Cam;
+static uint32_t u32(const uint8_t *p){uint32_t x;memcpy(&x,p,4);return x;}
+static uint64_t u64(const uint8_t *p){uint64_t x;memcpy(&x,p,8);return x;}
+static int camAlive(const Cam *s,const uint8_t *p){
+    return u32(p+56)==0x56595241u&&u32(p+60)==2&&u32(p+64)==s->owner&&u32(p+8)==2&&
+        GetTickCount()-u32(p+68)<=2000;
+}
+static void camClose(Cam *s){
+    if(s->base)UnmapViewOfFile(s->base);
+    if(s->map)CloseHandle(s->map);
+    if(s->lock)CloseHandle(s->lock);
+    DWORD owner=s->owner;memset(s,0,sizeof(*s));s->owner=owner;
+}
+static int camOpen(Cam *s){
+    s->map=OpenFileMappingW(FILE_MAP_READ,FALSE,L"Local\\VeyraVirtualCameraVideoV2");
+    s->lock=OpenMutexW(SYNCHRONIZE|MUTEX_MODIFY_STATE,FALSE,L"Local\\VeyraVirtualCameraFrameMutexV2");
+    if(!s->map||!s->lock)goto bad;
+    s->base=MapViewOfFile(s->map,FILE_MAP_READ,0,0,216);
+    if(!s->base||!camAlive(s,s->base))goto bad;
+    s->w=u32(s->base+40);s->h=u32(s->base+44);
+    if(s->w<2||s->h<2||s->w>8192||s->h>8192||((s->w|s->h)&1)||(uint64_t)s->w*s->h>33554432u)goto bad;
+    s->size=s->w*s->h*3/2;s->stride=(s->size+63)&~31u;
+    UnmapViewOfFile(s->base);
+    s->base=MapViewOfFile(s->map,FILE_MAP_READ,0,0,224+6*(SIZE_T)s->stride);
+    if(s->base)return 1;
+bad:
+    camClose(s);return 0;
+}
+/* 1: a newer frame was copied into f; 0: nothing new yet; -1: the queue is gone or changed. */
+static int camRead(Cam *s,AVFrame *f,uint64_t *ts,uint64_t *written){
+    DWORD r=WaitForSingleObject(s->lock,4);
+    if(r==WAIT_TIMEOUT)return 0;
+    if(r!=WAIT_OBJECT_0){if(r==WAIT_ABANDONED)ReleaseMutex(s->lock);return -1;}
+    const uint8_t *p=s->base;
+    int ok=-1;
+    if(camAlive(s,p)&&u32(p+40)==s->w&&u32(p+44)==s->h){
+        const uint64_t n=u64(p+80);const unsigned i=(unsigned)(n%6);
+        const unsigned off=224+i*s->stride;
+        if(u32(p+72)||!n||n==s->seq)ok=0;
+        else if(u32(p+12+4*i)==off&&u64(p+off+8)==n){
+            const uint8_t *src=p+off+32;
+            for(uint32_t y=0;y<s->h;y++)memcpy(f->data[0]+(size_t)y*f->linesize[0],src+(size_t)y*s->w,s->w);
+            src+=(size_t)s->w*s->h;
+            for(uint32_t y=0;y<s->h/2;y++)memcpy(f->data[1]+(size_t)y*f->linesize[1],src+(size_t)y*s->w,s->w);
+            *ts=u64(p+off);*written=u64(p+off+16);s->seq=n;ok=1;
+        }else ok=0;
+    }
+    ReleaseMutex(s->lock);return ok;
+}
+/* Fit the engine frame into the requested 16:9 box, never upscaling. */
+static void fit(uint32_t w,uint32_t h,int box,int *tw,int *th){
+    const int bw=box*16/9,bh=box;
+    if((int)w<=bw&&(int)h<=bh){*tw=(int)w;*th=(int)h;return;}
+    double s=(double)bw/w;if((double)bh/h<s)s=(double)bh/h;
+    *tw=((int)(w*s))&~1;*th=((int)(h*s))&~1;
+    if(*tw<2)*tw=2;if(*th<2)*th=2;
+}
+/* buffersrc(nv12) -> [hwupload -> scale_d3d11] on the NVIDIA device, or the
+   same on the CPU when D3D11 filters are unavailable. */
+static AVFilterGraph *camGraph(AVBufferRef *dev,const Cam *s,int tw,int th,int fps,AVFilterContext **src,AVFilterContext **sink){
+    AVFilterGraph *g=avfilter_graph_alloc();
+    if(!g)return NULL;
+    g->nb_threads=1;
+    char args[256];
+    snprintf(args,sizeof(args),"video_size=%ux%u:pix_fmt=nv12:time_base=1/%d:frame_rate=%d/1:pixel_aspect=1/1",s->w,s->h,fps,fps);
+    if(avfilter_graph_create_filter(src,avfilter_get_by_name("buffer"),"camera",args,NULL,g)<0)goto bad;
+    AVFilterContext *last=*src;
+    const int scaled=tw!=(int)s->w||th!=(int)s->h;
+    if(dev){
+        AVFilterContext *up=avfilter_graph_alloc_filter(g,avfilter_get_by_name("hwupload"),"upload");
+        if(!up)goto bad;
+        up->hw_device_ctx=av_buffer_ref(dev);
+        if(avfilter_init_str(up,NULL)<0||avfilter_link(last,0,up,0)<0)goto bad;
+        last=up;
+        if(scaled){
+            AVFilterContext *sc=avfilter_graph_alloc_filter(g,avfilter_get_by_name("scale_d3d11"),"scale");
+            if(!sc)goto bad;
+            sc->hw_device_ctx=av_buffer_ref(dev);
+            snprintf(args,sizeof(args),"width=%d:height=%d",tw,th);
+            if(avfilter_init_str(sc,args)<0||avfilter_link(last,0,sc,0)<0)goto bad;
+            last=sc;
+        }
+    }else if(scaled){
+        AVFilterContext *sc=NULL;
+        snprintf(args,sizeof(args),"w=%d:h=%d:flags=bilinear",tw,th);
+        if(avfilter_graph_create_filter(&sc,avfilter_get_by_name("scale"),"scale",args,NULL,g)<0||avfilter_link(last,0,sc,0)<0)goto bad;
+        last=sc;
+    }
+    if(avfilter_graph_create_filter(sink,avfilter_get_by_name("buffersink"),"frames",NULL,NULL,g)<0||avfilter_link(last,0,*sink,0)<0)goto bad;
+    if(avfilter_graph_config(g,NULL)<0)goto bad;
+    return g;
+bad:
+    avfilter_graph_free(&g);return NULL;
+}
+
+static int openEncoder(AVCodecContext *c,const AVCodec *codec,AVFrame *f,int test,int av1){
+    c->width=f->width;c->height=f->height;c->pix_fmt=f->format;
+    if(f->hw_frames_ctx){
+        if(f->format!=AV_PIX_FMT_D3D11)return 7;
+        c->hw_frames_ctx=av_buffer_ref(f->hw_frames_ctx);
+        if(!c->hw_frames_ctx)return 8;
+    }
+    AVDictionary *opts=NULL;
+    av_dict_set(&opts,"preset",test?"ultrafast":"p4",0);
+    av_dict_set(&opts,"tune",test?"zerolatency":"ull",0);
+    if(!test){
+        av_dict_set(&opts,"rc","cbr",0);
+        av_dict_set(&opts,"spatial-aq","1",0);
+        av_dict_set(&opts,"aq-strength","7",0);
+        av_dict_set(&opts,"zerolatency","1",0);
+        av_dict_set(&opts,"delay","0",0);
+        av_dict_set(&opts,"rc-lookahead","0",0);
+        if(!av1)av_dict_set(&opts,"profile","baseline",0);
+    }
+    CHECK(avcodec_open2(c,codec,&opts));
+    if(av_dict_count(opts)>0){fprintf(stderr,"unused: %s\n",av_dict_iterate(opts,NULL)->key);return 9;}
+    av_dict_free(&opts);
+    return 0;
+}
+/* Send one frame and write every packet; age is subtracted from the measured
+   time when the caller knows when the frame came into existence. */
+static int encodeOne(AVCodecContext *c,AVFrame *f,AVPacket *pkt,int64_t start){
+    CHECK(avcodec_send_frame(c,f));
+    av_frame_unref(f);
+    int ret;
+    while((ret=avcodec_receive_packet(c,pkt))>=0){
+        uint32_t header[3]={(uint32_t)pkt->size,(uint32_t)(micros()-start),(uint32_t)(c->bit_rate/1000000)};
+        if(fwrite(header,sizeof(header),1,stdout)!=1||fwrite(pkt->data,1,pkt->size,stdout)!=(size_t)pkt->size||fflush(stdout))return 10;
+        av_packet_unref(pkt);
+    }
+    return ret==AVERROR(EAGAIN)?0:11;
+}
+
+static int camera(DWORD owner,int h,int fps,int mb,int av1){
+    Cam cam={0};cam.owner=owner;
+    const DWORD begin=GetTickCount();
+    while(!camOpen(&cam)){
+        if(GetTickCount()-begin>3000){fprintf(stderr,"virtual camera: no frames\n");return 20;}
+        Sleep(20);
+    }
+    int tw,th;fit(cam.w,cam.h,h,&tw,&th);
+    AVBufferRef *dev=NULL;
+    AVDictionary *opts=NULL;
+    av_dict_set(&opts,"vendor_id","0x10de",0);
+    if(av_hwdevice_ctx_create(&dev,AV_HWDEVICE_TYPE_D3D11VA,NULL,opts,0)<0)dev=NULL;
+    av_dict_free(&opts);
+    AVFilterContext *src=NULL,*sink=NULL;
+    AVFilterGraph *g=dev?camGraph(dev,&cam,tw,th,fps,&src,&sink):NULL;
+    const char *path="d3d11";
+    if(!g){path="cpu";g=camGraph(NULL,&cam,tw,th,fps,&src,&sink);}
+    if(!g){camClose(&cam);return 21;}
+    fprintf(stderr,"virtual camera %ux%u -> %dx%d via %s\n",cam.w,cam.h,tw,th,path);
+    const AVCodec *codec=avcodec_find_encoder_by_name(av1?"av1_nvenc":"h264_nvenc");
+    AVCodecContext *c=NULL;
+    AVFrame *in=NULL,*out=av_frame_alloc();
+    AVPacket *pkt=av_packet_alloc();
+    if(!codec||!out||!pkt)return 6;
+#define NEW_CONTEXT() do{avcodec_free_context(&c);c=avcodec_alloc_context3(codec);if(!c)return 6; \
+    c->time_base=(AVRational){1,fps};c->framerate=(AVRational){fps,1}; \
+    c->max_b_frames=0;c->gop_size=fps;c->flags|=AV_CODEC_FLAG_LOW_DELAY;rate(c,mb);}while(0)
+    NEW_CONTEXT();
+    const uint64_t interval=10000000ull/(uint64_t)fps;
+    uint64_t first=0,lastTs=0,idle=GetTickCount();
+    int64_t lastPts=-1;
+    int opened=0;
+    for(;;){
+        if(!in){
+            in=av_frame_alloc();
+            if(!in)return 6;
+            in->format=AV_PIX_FMT_NV12;in->width=(int)cam.w;in->height=(int)cam.h;
+            if(av_frame_get_buffer(in,32)<0)return 6;
+        }
+        uint64_t ts=0,written=0;
+        const int got=camRead(&cam,in,&ts,&written);
+        if(got<0){fprintf(stderr,"virtual camera stopped\n");return 22;}
+        if(!got){
+            if(GetTickCount()-idle>3000){fprintf(stderr,"virtual camera: no new frames\n");return 23;}
+            Sleep(1);continue;
+        }
+        idle=GetTickCount();
+        /* Newer than the encoder's rate: keep the pace, the next copy takes the newest frame. */
+        if(lastPts>=0&&ts-lastTs<interval*3/4)continue;
+        if(!first)first=ts;
+        int64_t pts=(int64_t)((ts-first+interval/2)/interval);
+        if(pts<=lastPts)pts=lastPts+1;
+        lastPts=pts;lastTs=ts;
+        in->pts=pts;
+        const uint64_t age=now100()-written;
+        const int64_t start=micros()-(int64_t)(age<10000000ull?age/10:0);
+        if(av_buffersrc_add_frame_flags(src,in,AV_BUFFERSRC_FLAG_PUSH)<0)return 24;
+        av_frame_free(&in);
+        int ret;
+        while((ret=av_buffersink_get_frame(sink,out))>=0){
+            if(!opened){
+                int e=openEncoder(c,codec,out,0,av1);
+                if(e&&out->hw_frames_ctx){
+                    /* NVENC refused D3D11 input: scale on the CPU and let NVENC upload. */
+                    fprintf(stderr,"NVENC D3D11 input failed (%d), using CPU frames\n",e);
+                    av_frame_unref(out);
+                    avfilter_graph_free(&g);
+                    g=camGraph(NULL,&cam,tw,th,fps,&src,&sink);
+                    if(!g)return 21;
+                    NEW_CONTEXT();
+                    break;
+                }
+                if(e)return e;
+                opened=1;
+            }
+            out->pict_type=input(c,mb)?AV_PICTURE_TYPE_I:AV_PICTURE_TYPE_NONE;
+            int e=encodeOne(c,out,pkt,start);
+            if(e)return e;
+        }
+        if(ret<0&&ret!=AVERROR(EAGAIN))return 25;
+    }
+}
+
 int main(int argc,char **argv){
     if(argc!=6)return 2;
     const int test=!strcmp(argv[1],"test");
+    const int vcam=!strncmp(argv[1],"vcam:",5);
     int h=atoi(argv[2]),fps=atoi(argv[3]),mb=atoi(argv[4]);
     int av1=!strcmp(argv[5],"av1");
     if((h!=1080&&h!=720)||(fps!=60&&fps!=120)||mb<3||mb>150)return 2;
     int w=h*16/9;
     _setmode(_fileno(stdout),_O_BINARY);
+    if(!avcodec_find_encoder_by_name("av1_nvenc")||!avcodec_find_encoder_by_name("h264_nvenc"))return 3;
+    if(vcam){
+        const DWORD owner=(DWORD)strtoul(argv[1]+5,NULL,10);
+        if(!owner)return 2;
+        timeBeginPeriod(1);
+        return camera(owner,h,fps,mb,av1);
+    }
     AVFilterGraph *g=avfilter_graph_alloc();
     g->nb_threads=1;
     const AVFilter *gfx=avfilter_get_by_name("gfxcapture");
-    if(!gfx||!avcodec_find_encoder_by_name("av1_nvenc")||!avcodec_find_encoder_by_name("h264_nvenc"))return 3;
+    if(!gfx)return 3;
     AVFilterContext *src=avfilter_graph_alloc_filter(g,test?avfilter_get_by_name("testsrc2"):gfx,"capture");
     AVFilterContext *sink=NULL;
     char args[256];
@@ -80,38 +329,13 @@ int main(int argc,char **argv){
         if(ret==AVERROR(EAGAIN)){Sleep(1);i--;continue;}
         CHECK(ret);
         if(!i){
-            c->width=f->width;c->height=f->height;c->pix_fmt=f->format;
-            if(!test){
-                if(!f->hw_frames_ctx||f->format!=AV_PIX_FMT_D3D11)return 7;
-                c->hw_frames_ctx=av_buffer_ref(f->hw_frames_ctx);
-                if(!c->hw_frames_ctx)return 8;
-            }
-            AVDictionary *opts=NULL;
-            av_dict_set(&opts,"preset",test?"ultrafast":"p4",0);
-            av_dict_set(&opts,"tune",test?"zerolatency":"ull",0);
-            if(!test){
-                av_dict_set(&opts,"rc","cbr",0);
-                av_dict_set(&opts,"spatial-aq","1",0);
-                av_dict_set(&opts,"aq-strength","7",0);
-                av_dict_set(&opts,"zerolatency","1",0);
-                av_dict_set(&opts,"delay","0",0);
-                av_dict_set(&opts,"rc-lookahead","0",0);
-                if(!av1)av_dict_set(&opts,"profile","baseline",0);
-            }
-            CHECK(avcodec_open2(c,codec,&opts));
-            if(av_dict_count(opts)>0){fprintf(stderr,"unused: %s\n",av_dict_iterate(opts,NULL)->key);return 9;}
-            av_dict_free(&opts);
+            if(!test&&(!f->hw_frames_ctx||f->format!=AV_PIX_FMT_D3D11))return 7;
+            int e=openEncoder(c,codec,f,test,av1);
+            if(e)return e;
         }
         f->pts=i;f->pict_type=((!test||i>=12)&&input(c,mb))?AV_PICTURE_TYPE_I:AV_PICTURE_TYPE_NONE;
-        int64_t start=micros();
-        CHECK(avcodec_send_frame(c,f));
-        av_frame_unref(f);
-        while((ret=avcodec_receive_packet(c,pkt))>=0){
-            uint32_t header[3]={(uint32_t)pkt->size,(uint32_t)(micros()-start),(uint32_t)(c->bit_rate/1000000)};
-            if(fwrite(header,sizeof(header),1,stdout)!=1||fwrite(pkt->data,1,pkt->size,stdout)!=(size_t)pkt->size||fflush(stdout))return 10;
-            av_packet_unref(pkt);
-        }
-        if(ret!=AVERROR(EAGAIN))return 11;
+        int e=encodeOne(c,f,pkt,micros());
+        if(e)return e;
     }
     av_packet_free(&pkt);av_frame_free(&f);avcodec_free_context(&c);avfilter_graph_free(&g);
     return 0;

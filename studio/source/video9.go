@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+// watchPlayer keeps the newest "VT9 ..." statistics line of VTPlay as a short
+// status: path, frames shown and decode->present percentiles in ms.
+func watchPlayer(r io.Reader, latest *atomic.Value) {
+	s := bufio.NewScanner(r)
+	for s.Scan() {
+		if line, ok := playerStatus(s.Text()); ok {
+			latest.Store(line)
+		}
+	}
+}
+
+func playerStatus(line string) (string, bool) {
+	if !strings.HasPrefix(line, "VT9 ") {
+		return "", false
+	}
+	v := map[string]string{}
+	for _, f := range strings.Fields(line[4:]) {
+		if k, x, ok := strings.Cut(f, "="); ok {
+			v[k] = x
+		}
+	}
+	if v["path"] == "" {
+		return "", false
+	}
+	out := "плеер " + strings.ToUpper(v["path"]) + " · вывод P50/P95/P99 " + v["p50"] + "/" + v["p95"] + "/" + v["p99"] + " мс · пропущено " + v["superseded"]
+	if v["fallbacks"] != "" && v["fallbacks"] != "0" {
+		out += " · откат на CPU"
+	}
+	return out, true
+}
+
+// netSample is one receiver report from the guest for the RTP video stream.
+type netSample struct {
+	loss   uint8         // fraction lost, 1/256
+	rtt    time.Duration // 0 when the report carries no sender report reference
+	jitter time.Duration
+}
+
+// netControl adapts the target bitrate to loss and to queueing delay: a round
+// trip that stays well above the lowest one seen recently means a buffer on
+// the path is filling, which comes before loss. Increases wait for a quiet
+// network (low loss, no queueing, low jitter).
+type netControl struct {
+	rate, limit       int
+	bad, good, queued int
+	base, rtt, jitter time.Duration
+	curMin, prevMin   time.Duration
+	baseAt            time.Time
+}
+
+const (
+	queueMargin = 30 * time.Millisecond
+	jitterQuiet = 30 * time.Millisecond
+)
+
+// note records a report for the monitor and the round-trip baseline without
+// moving the rate (adaptation off or paused).
+func (n *netControl) note(s netSample, now time.Time) {
+	n.jitter = s.jitter
+	if s.rtt <= 0 {
+		return
+	}
+	n.rtt = s.rtt
+	// Baseline = the lowest round trip of the current and the previous
+	// 20-second window, so a queue that persists is not taken for the path.
+	if n.baseAt.IsZero() || now.Sub(n.baseAt) > 20*time.Second {
+		n.prevMin, n.curMin, n.baseAt = n.curMin, 0, now
+	}
+	if n.curMin == 0 || s.rtt < n.curMin {
+		n.curMin = s.rtt
+	}
+	n.base = n.curMin
+	if n.prevMin > 0 && n.prevMin < n.base {
+		n.base = n.prevMin
+	}
+}
+
+func (n *netControl) feedback(s netSample, now time.Time) bool {
+	n.note(s, now)
+	margin := max(queueMargin, n.base/2)
+	if s.rtt > 0 && s.rtt > n.base+margin {
+		n.queued++
+	} else {
+		n.queued = 0
+	}
+	switch {
+	case s.loss >= 5:
+		n.bad++
+		n.good = 0
+	case s.loss <= 1 && n.queued == 0 && s.jitter < jitterQuiet:
+		n.good++
+		n.bad = 0
+	default:
+		n.good = 0
+		n.bad = 0
+	}
+	next := n.rate
+	switch {
+	case n.bad >= 2:
+		next = max(3, n.rate*3/4)
+	case n.queued >= 2 || n.queued == 1 && s.rtt > n.base+3*margin:
+		next = max(3, n.rate*85/100)
+	case n.good >= 15:
+		next = min(n.limit, n.rate+max(1, n.rate/5))
+	}
+	if next == n.rate {
+		return false
+	}
+	n.rate = next
+	n.good, n.bad, n.queued = 0, 0, 0
+	return true
+}
+
+// roundTrip follows RFC 3550 6.4.1: now - LSR - DLSR in NTP 16.16 units.
+func roundTrip(now time.Time, lsr, dlsr uint32) time.Duration {
+	if lsr == 0 {
+		return 0
+	}
+	v := compactNTP(now) - lsr - dlsr
+	if v > 10<<16 { // more than 10 s: clock trouble or a stale report
+		return 0
+	}
+	return time.Duration(uint64(v) * uint64(time.Second) >> 16)
+}
+
+func compactNTP(t time.Time) uint32 {
+	const offset = 2208988800 // 1900 to 1970
+	sec := uint64(t.Unix()) + offset
+	frac := uint64(t.Nanosecond()) << 32 / uint64(time.Second)
+	return uint32((sec<<32 | frac) >> 16)
+}
+
+func (n *netControl) summary() string {
+	out := ""
+	if n.rtt > 0 {
+		out += " · RTT " + millis(n.rtt)
+	}
+	if n.jitter > 0 {
+		out += " · джиттер " + millis(n.jitter)
+	}
+	if n.queued > 0 {
+		out += " · очередь в сети"
+	}
+	return out
+}
+
+func millis(d time.Duration) string {
+	return fmt.Sprintf("%.0f мс", float64(d)/float64(time.Millisecond))
+}

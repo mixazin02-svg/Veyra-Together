@@ -1,19 +1,225 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Only a local TS pipe is accepted. No demuxer probing or external URLs.
+// Modes: "cpu" software decode; "gpu" D3D11VA decode presented on the GPU
+// (D3D11 video processor NV12/P010 -> BGRA into a flip-model swapchain with
+// one queued frame, the newest decoded frame wins); "gdi" D3D11VA decode with
+// the earlier CPU copy and GDI painting; "check"/"checkgpu" are self-tests.
+// Any GPU presentation failure falls back to the CPU copy and GDI painting.
+// Once a second a line "VT9 ..." with counters and decode->present latency
+// percentiles is written to stderr.
+#define COBJMACROS
+#define INITGUID
 #include <windows.h>
+#include <initguid.h>
+#include <d3d11.h>
+#include <dxgi1_3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext.h>
+#include <libavutil/hwcontext_d3d11va.h>
 #include <libswscale/swscale.h>
 
 static HWND win;
 static SRWLOCK lock=SRWLOCK_INIT;
 static uint8_t *front;
-static int width,height,hw,verify;
-static LONG pending,received,skipped,painted;
+static int width,height,hw,gpu,verify;
+static LONG pending,received,skipped,painted,presented,fallbacks;
+
+/* ---- GPU presentation ---- */
+static AVBufferRef *device;            /* D3D11VA device shared by decoder and presenter */
+static AVD3D11VADeviceContext *dx;
+static IDXGISwapChain1 *chain;
+static HANDLE waitable,fresh,quit;
+static ID3D11VideoProcessor *proc;
+static ID3D11VideoProcessorEnumerator *procEnum;
+static int procW,procH,procFmt,outW,outH;
+static volatile LONG resized,gpuDead;
+static SRWLOCK latestLock=SRWLOCK_INIT;
+static AVFrame *latest;                /* newest decoded D3D11 frame not yet presented */
+static int64_t latestAt;
+
+static int64_t micros(void){
+    LARGE_INTEGER t,f;QueryPerformanceCounter(&t);QueryPerformanceFrequency(&f);
+    return (int64_t)(t.QuadPart*(1000000.0/f.QuadPart));
+}
+/* decode -> present latency (µs) of the last second, for percentiles */
+#define SAMPLES 1024
+static int64_t samples[SAMPLES];
+static LONG sampleCount;
+static SRWLOCK sampleLock=SRWLOCK_INIT;
+static void sample(int64_t us){
+    AcquireSRWLockExclusive(&sampleLock);
+    if(sampleCount<SAMPLES)samples[sampleCount++]=us;
+    ReleaseSRWLockExclusive(&sampleLock);
+}
+static int cmp64(const void *a,const void *b){int64_t x=*(const int64_t*)a,y=*(const int64_t*)b;return x<y?-1:x>y;}
+static void report(const char *tag){
+    int64_t copy[SAMPLES];int n;
+    AcquireSRWLockExclusive(&sampleLock);
+    n=sampleCount;memcpy(copy,samples,n*sizeof(int64_t));sampleCount=0;
+    ReleaseSRWLockExclusive(&sampleLock);
+    double p50=0,p95=0,p99=0;
+    if(n){
+        qsort(copy,n,sizeof(int64_t),cmp64);
+        p50=copy[n*50/100]/1000.0;p95=copy[n*95/100]/1000.0;p99=copy[n*99/100]/1000.0;
+    }
+    fprintf(stderr,"VT9 %s path=%s decoded=%ld shown=%ld superseded=%ld fallbacks=%ld p50=%.2f p95=%.2f p99=%.2f\n",
+        tag,gpu&&!gpuDead?"gpu":"cpu",received,gpu&&!gpuDead?presented:painted,skipped,fallbacks,p50,p95,p99);
+    fflush(stderr);
+}
+
+static void dxLock(void){dx->lock(dx->lock_ctx);}
+static void dxUnlock(void){dx->unlock(dx->lock_ctx);}
+static void releaseProcessor(void){
+    if(proc){ID3D11VideoProcessor_Release(proc);proc=NULL;}
+    if(procEnum){ID3D11VideoProcessorEnumerator_Release(procEnum);procEnum=NULL;}
+}
+static void releaseChain(void){
+    releaseProcessor();
+    if(waitable){CloseHandle(waitable);waitable=NULL;}
+    if(chain){IDXGISwapChain1_Release(chain);chain=NULL;}
+}
+static int createChain(void){
+    IDXGIDevice *dev=NULL;IDXGIAdapter *adapter=NULL;IDXGIFactory2 *factory=NULL;
+    HRESULT r=ID3D11Device_QueryInterface(dx->device,&IID_IDXGIDevice,(void**)&dev);
+    if(SUCCEEDED(r))r=IDXGIDevice_GetAdapter(dev,&adapter);
+    if(SUCCEEDED(r))r=IDXGIAdapter_GetParent(adapter,&IID_IDXGIFactory2,(void**)&factory);
+    if(SUCCEEDED(r)){
+        DXGI_SWAP_CHAIN_DESC1 d={0};
+        d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.SampleDesc.Count=1;
+        d.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;d.BufferCount=2;
+        d.Scaling=DXGI_SCALING_STRETCH;d.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        d.AlphaMode=DXGI_ALPHA_MODE_IGNORE;d.Flags=DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        dxLock();
+        r=IDXGIFactory2_CreateSwapChainForHwnd(factory,(IUnknown*)dx->device,win,&d,NULL,NULL,&chain);
+        dxUnlock();
+        if(SUCCEEDED(r))IDXGIFactory2_MakeWindowAssociation(factory,win,DXGI_MWA_NO_ALT_ENTER);
+    }
+    if(factory)IDXGIFactory2_Release(factory);
+    if(adapter)IDXGIAdapter_Release(adapter);
+    if(dev)IDXGIDevice_Release(dev);
+    if(FAILED(r)||!chain)return 0;
+    IDXGISwapChain2 *two=NULL;
+    if(SUCCEEDED(IDXGISwapChain1_QueryInterface(chain,&IID_IDXGISwapChain2,(void**)&two))){
+        IDXGISwapChain2_SetMaximumFrameLatency(two,1);
+        waitable=IDXGISwapChain2_GetFrameLatencyWaitableObject(two);
+        IDXGISwapChain2_Release(two);
+    }
+    return 1;
+}
+static int backbufferSize(int *w,int *h){
+    DXGI_SWAP_CHAIN_DESC1 d;
+    if(FAILED(IDXGISwapChain1_GetDesc1(chain,&d)))return 0;
+    *w=(int)d.Width;*h=(int)d.Height;return *w>0&&*h>0;
+}
+static int ensureProcessor(int w,int h,int fmt){
+    int bw,bh;
+    if(!backbufferSize(&bw,&bh))return 0;
+    if(proc&&procW==w&&procH==h&&procFmt==fmt&&outW==bw&&outH==bh)return 1;
+    releaseProcessor();
+    D3D11_VIDEO_PROCESSOR_CONTENT_DESC c={0};
+    c.InputFrameFormat=D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
+    c.InputWidth=w;c.InputHeight=h;c.OutputWidth=bw;c.OutputHeight=bh;
+    c.InputFrameRate.Numerator=60;c.InputFrameRate.Denominator=1;
+    c.OutputFrameRate=c.InputFrameRate;
+    c.Usage=D3D11_VIDEO_USAGE_OPTIMAL_SPEED;
+    if(FAILED(ID3D11VideoDevice_CreateVideoProcessorEnumerator(dx->video_device,&c,&procEnum)))return 0;
+    if(FAILED(ID3D11VideoDevice_CreateVideoProcessor(dx->video_device,procEnum,0,&proc))){releaseProcessor();return 0;}
+    procW=w;procH=h;procFmt=fmt;outW=bw;outH=bh;
+    return 1;
+}
+/* Convert and scale one decoded texture slice into the back buffer and present it. */
+static int present(AVFrame *f){
+    if(InterlockedExchange(&resized,0)&&chain){
+        releaseProcessor();
+        dxLock();
+        HRESULT r=IDXGISwapChain1_ResizeBuffers(chain,0,0,0,DXGI_FORMAT_UNKNOWN,DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT);
+        dxUnlock();
+        if(FAILED(r))return 0;
+    }
+    ID3D11Texture2D *tex=(ID3D11Texture2D*)f->data[0];
+    const UINT slice=(UINT)(intptr_t)f->data[1];
+    D3D11_TEXTURE2D_DESC td;ID3D11Texture2D_GetDesc(tex,&td);
+    int ok=0;
+    ID3D11Texture2D *back=NULL;
+    ID3D11VideoProcessorInputView *iv=NULL;
+    ID3D11VideoProcessorOutputView *ov=NULL;
+    dxLock();
+    if(!ensureProcessor(f->width,f->height,(int)td.Format))goto done;
+    if(FAILED(IDXGISwapChain1_GetBuffer(chain,0,&IID_ID3D11Texture2D,(void**)&back)))goto done;
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC id={0};
+    id.ViewDimension=D3D11_VPIV_DIMENSION_TEXTURE2D;id.Texture2D.ArraySlice=slice;
+    if(FAILED(ID3D11VideoDevice_CreateVideoProcessorInputView(dx->video_device,(ID3D11Resource*)tex,procEnum,&id,&iv)))goto done;
+    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC od={0};
+    od.ViewDimension=D3D11_VPOV_DIMENSION_TEXTURE2D;
+    if(FAILED(ID3D11VideoDevice_CreateVideoProcessorOutputView(dx->video_device,(ID3D11Resource*)back,procEnum,&od,&ov)))goto done;
+    /* Letterbox: keep the stream's aspect inside the window. */
+    int x=outW,y=outH;
+    if((int64_t)x*f->height>(int64_t)y*f->width)x=(int)((int64_t)y*f->width/f->height);else y=(int)((int64_t)x*f->height/f->width);
+    RECT dst={(outW-x)/2,(outH-y)/2,(outW-x)/2+x,(outH-y)/2+y},src={0,0,f->width,f->height},all={0,0,outW,outH};
+    D3D11_VIDEO_COLOR black={0};black.RGBA.A=1.0f;
+    D3D11_VIDEO_PROCESSOR_COLOR_SPACE in={0},out={0};
+    in.YCbCr_Matrix=f->colorspace!=AVCOL_SPC_BT470BG&&f->colorspace!=AVCOL_SPC_SMPTE170M; /* 1 = BT.709 */
+    in.Nominal_Range=f->color_range==AVCOL_RANGE_JPEG?D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255:D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+    out.RGB_Range=0;out.Nominal_Range=D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255;
+    ID3D11VideoContext *vc=dx->video_context;
+    ID3D11VideoContext_VideoProcessorSetStreamColorSpace(vc,proc,0,&in);
+    ID3D11VideoContext_VideoProcessorSetOutputColorSpace(vc,proc,&out);
+    ID3D11VideoContext_VideoProcessorSetStreamFrameFormat(vc,proc,0,D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+    ID3D11VideoContext_VideoProcessorSetStreamSourceRect(vc,proc,0,TRUE,&src);
+    ID3D11VideoContext_VideoProcessorSetStreamDestRect(vc,proc,0,TRUE,&dst);
+    ID3D11VideoContext_VideoProcessorSetOutputTargetRect(vc,proc,TRUE,&all);
+    ID3D11VideoContext_VideoProcessorSetOutputBackgroundColor(vc,proc,FALSE,&black);
+    ID3D11VideoContext_VideoProcessorSetStreamAutoProcessingMode(vc,proc,0,FALSE);
+    D3D11_VIDEO_PROCESSOR_STREAM stream={0};
+    stream.Enable=TRUE;stream.pInputSurface=iv;
+    if(FAILED(ID3D11VideoContext_VideoProcessorBlt(vc,proc,ov,0,1,&stream)))goto done;
+    HRESULT r=IDXGISwapChain1_Present(chain,0,0);
+    ok=SUCCEEDED(r)||r==DXGI_STATUS_OCCLUDED;
+done:
+    if(ov)ID3D11VideoProcessorOutputView_Release(ov);
+    if(iv)ID3D11VideoProcessorInputView_Release(iv);
+    if(back)ID3D11Texture2D_Release(back);
+    dxUnlock();
+    return ok;
+}
+/* Waits for the swapchain, then shows the newest frame: a frame decoded while
+   the previous one was still queued replaces it instead of adding latency. */
+static DWORD WINAPI render(void *unused){
+    HANDLE events[2]={quit,fresh};
+    for(;;){
+        if(WaitForMultipleObjects(2,events,FALSE,INFINITE)!=WAIT_OBJECT_0+1)return 0;
+        if(gpuDead)continue;
+        if(!chain&&!createChain()){InterlockedExchange(&gpuDead,1);InterlockedIncrement(&fallbacks);continue;}
+        if(waitable)WaitForSingleObject(waitable,100);
+        AcquireSRWLockExclusive(&latestLock);
+        AVFrame *f=latest;latest=NULL;int64_t at=latestAt;
+        ReleaseSRWLockExclusive(&latestLock);
+        if(!f)continue;
+        if(present(f)){InterlockedIncrement(&presented);sample(micros()-at);}
+        else{
+            fprintf(stderr,"GPU presentation failed, continuing with CPU copy\n");
+            InterlockedIncrement(&fallbacks);
+            dxLock();releaseChain();dxUnlock();
+            InterlockedExchange(&gpuDead,1);
+            InvalidateRect(win,NULL,TRUE);
+        }
+        av_frame_free(&f);
+    }
+}
+static void handOver(AVFrame *f){
+    AVFrame *ref=av_frame_alloc();
+    if(!ref||av_frame_ref(ref,f)<0){av_frame_free(&ref);return;}
+    AcquireSRWLockExclusive(&latestLock);
+    AVFrame *old=latest;latest=ref;latestAt=micros();
+    ReleaseSRWLockExclusive(&latestLock);
+    if(old){av_frame_free(&old);InterlockedIncrement(&skipped);}
+    SetEvent(fresh);
+}
+
 static int input(void *unused,uint8_t *data,int size){
     DWORD n=0;
     return ReadFile(GetStdHandle(STD_INPUT_HANDLE),data,size,&n,NULL)&&n?(int)n:AVERROR_EOF;
@@ -36,6 +242,7 @@ static DWORD WINAPI decode(void *unused){
     struct SwsContext *scale=NULL;
     int stream=-1;
     uint8_t *back=NULL;
+    int64_t lastReport=micros();
     while(av_read_frame(fmt,pkt)>=0){
         if(!c){
             AVCodecParameters *par=fmt->streams[pkt->stream_index]->codecpar;
@@ -45,7 +252,11 @@ static DWORD WINAPI decode(void *unused){
             c=avcodec_alloc_context3(codec);
             if(!c||avcodec_parameters_to_context(c,par)<0)return 4;
             c->max_pixels=2048*1152;c->thread_count=4;c->thread_type=FF_THREAD_SLICE;c->flags|=AV_CODEC_FLAG_LOW_DELAY;
-            if(hw&&av_hwdevice_ctx_create(&c->hw_device_ctx,AV_HWDEVICE_TYPE_D3D11VA,NULL,NULL,0)>=0)c->get_format=choose;
+            if(hw){
+                if(device)c->hw_device_ctx=av_buffer_ref(device);
+                else av_hwdevice_ctx_create(&c->hw_device_ctx,AV_HWDEVICE_TYPE_D3D11VA,NULL,NULL,0);
+                if(c->hw_device_ctx){c->get_format=choose;c->extra_hw_frames=3;}
+            }
             if(avcodec_open2(c,codec,NULL)<0)return 5;
             stream=pkt->stream_index;
         }
@@ -53,14 +264,23 @@ static DWORD WINAPI decode(void *unused){
         av_packet_unref(pkt);
         if(sent<0)continue;
         while(avcodec_receive_frame(c,f)==0){
+            InterlockedIncrement(&received);
+            if(micros()-lastReport>=1000000){report("stat");lastReport=micros();}
+            if(f->width<2||f->height<2||f->width>2048||f->height>1152)return 7;
+            if(gpu&&!gpuDead&&f->format==AV_PIX_FMT_D3D11){
+                handOver(f);
+                av_frame_unref(f);
+                continue;
+            }
             AVFrame *v=f;
             if(f->format==AV_PIX_FMT_D3D11){
                 av_frame_unref(cpu);
                 if(av_hwframe_transfer_data(cpu,f,0)<0)return 6;
                 v=cpu;
             }
+            const int64_t start=micros();
             int w=v->width,h=v->height;
-            if(w<2||h<2||w>1920||h>1080)return 7;
+            if(w>1920||h>1080)return 7;
             scale=sws_getCachedContext(scale,w,h,v->format,w,h,AV_PIX_FMT_BGRA,SWS_FAST_BILINEAR,NULL,NULL,NULL);
             if(!back)back=av_malloc(1920*1080*4+64);
             if(!scale||!back)return 8;
@@ -71,7 +291,7 @@ static DWORD WINAPI decode(void *unused){
             AcquireSRWLockExclusive(&lock);
             uint8_t *old=front;front=back;back=old;width=w;height=h;
             ReleaseSRWLockExclusive(&lock);
-            InterlockedIncrement(&received);
+            sample(micros()-start);
             if(!InterlockedExchange(&pending,1))PostMessageW(win,WM_APP+1,0,0);
             else InterlockedIncrement(&skipped);
         }
@@ -98,9 +318,16 @@ static LRESULT CALLBACK windowProc(HWND w,UINT m,WPARAM key,LPARAM lp){
             SetWindowPos(w,HWND_TOP,prev.left,prev.top,prev.right-prev.left,prev.bottom-prev.top,SWP_FRAMECHANGED);
         }
         full=!full;return 0;
+    case WM_SIZE:
+        InterlockedExchange(&resized,1);
+        break;
+    case WM_ERASEBKGND:
+        if(gpu&&!gpuDead)return 1;
+        break;
     case WM_APP+1: InvalidateRect(w,NULL,FALSE);return 0;
     case WM_PAINT:{
         PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);
+        if(gpu&&!gpuDead){EndPaint(w,&ps);return 0;}
         RECT r;GetClientRect(w,&r);
         AcquireSRWLockShared(&lock);
         if(front&&r.right&&r.bottom){
@@ -121,15 +348,33 @@ static LRESULT CALLBACK windowProc(HWND w,UINT m,WPARAM key,LPARAM lp){
     }
     return DefWindowProcW(w,m,key,lp);
 }
+/* The decoder and the presenter share one D3D11 device, so decoded textures
+   are presented without leaving the GPU. */
+static int startGPU(void){
+    if(av_hwdevice_ctx_create(&device,AV_HWDEVICE_TYPE_D3D11VA,NULL,NULL,0)<0)return 0;
+    dx=((AVHWDeviceContext*)device->data)->hwctx;
+    if(!dx->video_device||!dx->video_context){av_buffer_unref(&device);dx=NULL;return 0;}
+    fresh=CreateEventW(NULL,FALSE,FALSE,NULL);
+    quit=CreateEventW(NULL,TRUE,FALSE,NULL);
+    if(!fresh||!quit||!CreateThread(NULL,0,render,NULL,0,NULL)){av_buffer_unref(&device);dx=NULL;return 0;}
+    return 1;
+}
 int main(int argc,char **argv){
-    hw=argc>1&&!strcmp(argv[1],"gpu");
-    verify=argc>1&&!strcmp(argv[1],"check");
+    const char *mode=argc>1?argv[1]:"cpu";
+    verify=!strcmp(mode,"check")||!strcmp(mode,"checkgpu");
+    gpu=!strcmp(mode,"gpu")||!strcmp(mode,"checkgpu");
+    hw=gpu||!strcmp(mode,"gdi");
     SetProcessDPIAware();
     WNDCLASSW wc={0};wc.lpfnWndProc=windowProc;wc.hInstance=GetModuleHandleW(NULL);
     wc.hCursor=LoadCursor(NULL,IDC_ARROW);wc.lpszClassName=L"TogetherVideo8";
     if(!RegisterClassW(&wc))return 11;
-    win=CreateWindowW(wc.lpszClassName,L"Veyra Together 8   |   F - Fullscreen    Q - Exit",WS_OVERLAPPEDWINDOW|WS_VISIBLE,CW_USEDEFAULT,CW_USEDEFAULT,1280,760,NULL,NULL,wc.hInstance,NULL);
+    win=CreateWindowW(wc.lpszClassName,gpu?L"Veyra Together 9 · GPU   |   F - Fullscreen    Q - Exit":L"Veyra Together 8   |   F - Fullscreen    Q - Exit",
+        WS_OVERLAPPEDWINDOW|WS_VISIBLE,CW_USEDEFAULT,CW_USEDEFAULT,1280,760,NULL,NULL,wc.hInstance,NULL);
     if(!win)return 12;
+    if(gpu&&!startGPU()){
+        fprintf(stderr,"GPU presentation unavailable, using CPU copy\n");
+        InterlockedExchange(&gpuDead,1);InterlockedIncrement(&fallbacks);
+    }
     HANDLE t=CreateThread(NULL,0,decode,NULL,0,NULL);
     if(!t)return 13;
     for(;;){
@@ -137,8 +382,12 @@ int main(int argc,char **argv){
         if(res==WAIT_OBJECT_0){
             DWORD code=1;GetExitCodeThread(t,&code);
             InvalidateRect(win,NULL,FALSE);UpdateWindow(win);
-            if(verify)fprintf(stderr,"decoded=%ld painted=%ld superseded=%ld\n",received,painted,skipped);
-            return verify&&(!painted||received<10)?14:(int)code;
+            if(gpu&&!gpuDead)Sleep(200); /* let the presenter show the last frame */
+            if(quit)SetEvent(quit);
+            report("final");
+            if(verify)fprintf(stderr,"decoded=%ld painted=%ld presented=%ld superseded=%ld\n",received,painted,presented,skipped);
+            const LONG shown=gpu&&!gpuDead?presented:painted;
+            return verify&&(!shown||received<10||(!strcmp(mode,"checkgpu")&&gpuDead))?14:(int)code;
         }
         if(res==WAIT_FAILED)return 15;
         MSG msg;

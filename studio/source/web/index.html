@@ -427,6 +427,7 @@
           <h2>Veyra Native · эксперимент</h2><p id="askText"></p>
           <label class="allow"><input type="checkbox" checked id="player8">Плеер Together 8 · показывать последний кадр (сними отметку для FFplay)</label>
           <label class="allow"><input type="checkbox" id="nativeHw">D3D11VA · экспериментальное аппаратное декодирование</label>
+          <label class="allow"><input type="checkbox" id="gpu9">GPU-вывод 9.1 · D3D11VA без копии в память, только последний кадр (плеер Together)</label>
           <div class="row"><button id="nativeYes" class="primary">Открыть видео</button><button id="nativeNo">Выбрать WebView2</button></div>
         </article>
         <p id="nativeStatus" hidden role="status"></p>
@@ -509,7 +510,7 @@
                 <div class="row"><select id="nativeCodec" aria-label="Кодек NVENC"><option value="auto" hidden>Авто · по ПК гостя</option><option value="h264" selected>H.264</option><option value="hevc">HEVC</option><option value="av1">AV1</option></select>
                 <select id="nativeSize" aria-label="Разрешение"><option value="1080">1080p</option><option value="720">720p</option></select><select id="nativeFPS" aria-label="Лимит FPS"><option value="60">60 FPS</option><option value="120">120 FPS</option></select></div>
 <div id="rtpSource" hidden>
-<label class="allow"><input type="checkbox" checked id="live8">NVENC Live · захват окна через D3D11</label>
+<label class="allow"><input type="checkbox" checked id="live8">NVENC Live · D3D11, битрейт без перезапуска</label>
 <p class="note" id="liveHint">Адаптивное квантование и смена битрейта в процессе кодирования. При проблемах отключи Live.</p><label class="allow"><input type="checkbox" id="renderFeed">Кадры виртуальной камеры Veyra · NV12</label><p class="note">Сначала включи виртуальную камеру в Veyra. При выборе этого источника передаётся её содержимое. Оставь выбранное окно Veyra открытым.</p></div>
 <label id="rtpAuto" hidden><input type="checkbox" checked id="nativeAdaptive"> Подстраивать битрейт по потерям · без Live возможны паузы</label>
                 <label>Мбит/с · 3–150 <input id="nativeRate" type="number" min="3" max="150" step="1" value="16"></label>

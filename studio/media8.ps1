@@ -8,6 +8,6 @@ $stage='stage6/Native6'
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item "$dir/bin/*.dll" $stage
 Copy-Item "$dir/LICENSE" "$stage/LICENSE-shared.txt"
-gcc -std=gnu11 -O2 "-I$dir/include" studio/media8/encode.c "-L$dir/lib" -lavfilter -lavcodec -lavutil -o "$stage/VTEncode.exe"
-gcc -std=gnu11 -O2 "-I$dir/include" studio/media8/player.c "-L$dir/lib" -lavformat -lavcodec -lswscale -lavutil -lgdi32 -luser32 -o "$stage/VTPlay.exe"
+gcc -std=gnu11 -O2 "-I$dir/include" studio/media8/encode.c "-L$dir/lib" -lavfilter -lavcodec -lavutil -lwinmm -o "$stage/VTEncode.exe"
+gcc -std=gnu11 -O2 "-I$dir/include" studio/media8/player.c "-L$dir/lib" -lavformat -lavcodec -lswscale -lavutil -lgdi32 -luser32 -ld3d11 -ldxgi -luuid -o "$stage/VTPlay.exe"
 python studio/check8.py $stage "$dir/bin/ffmpeg.exe"

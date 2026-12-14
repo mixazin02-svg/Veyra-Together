@@ -344,7 +344,6 @@ $('preview').onclick = async () => {
     )
   } finally {
     controls.forEach((id) => ($(id).disabled = false))
-    $('live8').disabled=$('renderFeed').checked
   }
 }
 $('code').onkeydown = (e) => {
@@ -555,6 +554,23 @@ function attach(c) {
         if(stamp?.seq===n){padRTT=Math.round(performance.now()-stamp.at);echoAt=performance.now();input8.rttSample(padRTT)}
       }
       fast.onclose = () => finish('Канал управления закрыт.')
+      // 9.2: a short network outage keeps the session. Browsers bring ICE back
+      // by themselves while the route exists; input is released meanwhile (the
+      // owner's module lets go after 300 ms without packets).
+      let outage = 0
+      pc.addEventListener('connectionstatechange', () => {
+        if (ending) return
+        if (pc.connectionState === 'disconnected') {
+          if (!outage) outage = performance.now()
+          $('padState').textContent = 'Связь прервалась · кнопки отпущены · восстанавливаем…'
+          input8.outage?.(true)
+        } else if (pc.connectionState === 'connected' && outage) {
+          const lost = Math.round((performance.now() - outage) / 100) / 10
+          outage = 0
+          $('padState').textContent = 'Связь восстановлена через ' + lost + ' с'
+          input8.outage?.(false)
+        }
+      })
       const fingerprints = [pc.localDescription, pc.remoteDescription]
         .map((d) => d.sdp.match(/a=fingerprint:sha-256 ([0-9A-F:]+)/i)[1])
         .sort()

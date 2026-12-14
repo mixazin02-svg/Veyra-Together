@@ -187,11 +187,27 @@ const input8 = (() => {
     if (!host && state !== 'off') send({ ni: { stop: true } })
     close()
   }
+  // 9.2: short outages of the session connection (ICE disconnected -> connected).
+  const outages = { count: 0, lastMs: 0, maxMs: 0, since: 0 }
+  function outage(on) {
+    if (on) {
+      if (!outages.since) outages.since = performance.now()
+      return
+    }
+    if (!outages.since) return
+    const d = Math.round(performance.now() - outages.since)
+    outages.since = 0
+    outages.count++
+    outages.lastMs = d
+    outages.maxMs = Math.max(outages.maxMs, d)
+    if (!host) resetEdges?.()
+  }
   async function diagnostics() {
     const report = {
       at: new Date().toISOString(),
       role: host ? 'owner' : 'guest',
       path: state === 'open' ? 'native' : 'panel',
+      outages: { count: outages.count, lastMs: outages.lastMs, maxMs: outages.maxMs, now: !!outages.since },
     }
     if (!host)
       Object.assign(report, {
@@ -235,6 +251,7 @@ const input8 = (() => {
     resetStats,
     hud,
     label,
+    outage,
     native: () => state === 'open',
   }
 })()

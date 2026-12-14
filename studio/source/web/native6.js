@@ -207,9 +207,8 @@ const nativeVideo = (() => {
     $(id).onchange = invalidate
   $('renderFeed').onchange = () => {
     invalidate()
-    $('live8').disabled = $('renderFeed').checked
     $('liveHint').textContent = $('renderFeed').checked
-      ? 'Виртуальная камера использует обычный кодировщик без Live.'
+      ? 'Live читает кадр движка Veyra напрямую, без захвата окна. Если камера недоступна, Live продолжит с захватом окна. Без Live камера идёт через обычный кодировщик.'
       : 'Live · D3D11 и адаптивное квантование. При проблемах отключи Live.'
   }
   async function preview() {
@@ -229,10 +228,7 @@ const nativeVideo = (() => {
           : $('nativeCodec').value,
       RTP: $('engine').value === 'rtp',
       Render: $('engine').value === 'rtp' && $('renderFeed').checked,
-      Live:
-        $('engine').value === 'rtp' &&
-        $('live8').checked &&
-        !$('renderFeed').checked,
+      Live: $('engine').value === 'rtp' && $('live8').checked,
       Adaptive: $('nativeAdaptive').checked,
       FPS: Number($('nativeFPS').value),
     }
@@ -317,7 +313,9 @@ const nativeVideo = (() => {
                 (m.rate > 0
                   ? ' ≈ ' + Math.round((m.queue * 0.008) / m.rate) + ' мс'
                   : '')
-              : ' · F в плеере — полный экран, Q — выход'),
+              : (typeof m.player === 'string' && m.player
+                  ? ' · ' + m.player.slice(0, 120)
+                  : '') + ' · F в плеере — полный экран, Q — выход'),
         )
         if (m.bytes && phase === 'waiting') {
           phase = 'playing'
@@ -349,6 +347,7 @@ const nativeVideo = (() => {
       remoteCodec = m.codec
       $('nativeHw').parentElement.hidden = integrated
       $('player8').parentElement.hidden = integrated
+      $('gpu9').parentElement.hidden = integrated
       phase = 'asked'
       $('askText').textContent =
         'Открыть прямой поток ' +
@@ -417,6 +416,7 @@ const nativeVideo = (() => {
         SDP: m.sdp,
         Hardware: $('nativeHw').checked,
         Player8: $('player8').checked,
+        GPU9: $('gpu9').checked && $('player8').checked,
       })
     } else if (
       host &&
