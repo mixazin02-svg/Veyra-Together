@@ -173,7 +173,7 @@ const padArt = (() => {
       ctx.fill()
     }
     const g = ctx.createRadialGradient(cx - 8, cy - 10, 4, cx, cy, 28)
-    g.addColorStop(0, pressed ? '#9af4c0' : '#575a64')
+    g.addColorStop(0, pressed ? onHi : '#575a64')
     g.addColorStop(1, pressed ? ink.on : '#2b2d34')
     circle(cx, cy, 27)
     ctx.fillStyle = g
@@ -287,7 +287,25 @@ const padArt = (() => {
       label(names[4 + side], bx, by + bh / 2, bw - 20, 13, pressed ? ink.onGlyph : ink.glyph)
     }
   }
+  // 9.3.2: pressed parts follow the panel's accent colour
+  let accentKey = '',
+    onHi = '#9af4c0'
+  function followAccent() {
+    const root = document.documentElement
+    const key = (root.dataset.accent || '') + (root.dataset.theme || '')
+    if (key === accentKey) return
+    accentKey = key
+    const hex = getComputedStyle(root).getPropertyValue('--accent').trim()
+    if (!/^#[0-9a-f]{6}$/i.test(hex)) return
+    const n = parseInt(hex.slice(1), 16)
+    const r = n >> 16, g = (n >> 8) & 255, b = n & 255
+    const dark = (v) => Math.round(v * 0.84).toString(16).padStart(2, '0')
+    onHi = hex
+    ink.on = '#' + dark(r) + dark(g) + dark(b)
+    ink.onGlow = `rgba(${r},${g},${b},.35)`
+  }
   function draw(context, canvas, id, layout, names, axes, amount) {
+    followAccent()
     ctx = context
     const m = models[id] || models.classic
     const on = (i) => amount(i) > 0.1

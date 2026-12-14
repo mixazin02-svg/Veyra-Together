@@ -17,6 +17,13 @@ if (stage/'Native6/VTEncode.exe').is_file():
     for path in (stage/'Native6').iterdir():
         if path.suffix=='.dll' or path.name in ['VTEncode.exe','VTPlay.exe','LICENSE-shared.txt']:
             updates['app/Native6/'+path.name]=path.read_bytes()
+# 9.3.2: the Qt screens come from this repository (TogetherHome.qml is inlined
+# into HomePage.qml by studio/qml/sync_home.py), not from the old patch.
+import subprocess, sys
+subprocess.run([sys.executable,'studio/qml/sync_home.py','--check'],check=True)
+subprocess.run([sys.executable,'studio/i18n/build.py','--check'],check=True)
+for name in ['HomePage.qml','Main.qml']:
+    updates['app/qml/Veyra/'+name]=Path('studio/qml/Veyra/'+name).read_bytes()
 if Path('out/TogetherPlugin.dll').is_file():
     updates['app/qml/Together/TogetherPlugin.dll']=Path('out/TogetherPlugin.dll').read_bytes()
 updates['app/package-manifest.json']=merge(original,updates)
@@ -28,3 +35,17 @@ with ZipFile('native-check.zip','w',ZIP_STORED) as out:
         out.writestr(name,data)
 copyfile('studio/source/go.sum',root/'Together-licenses'/'Native-go.sum')
 copyfile('studio/source/go.mod',root/'Together-licenses'/'Native-go.mod')
+
+# Update pack: only the files Together adds or replaces, for people who already
+# unpacked a 9.3.x build. Unzip over the old folder with replacement.
+from zipfile import ZIP_DEFLATED
+with ZipFile('update-pack.zip','w',ZIP_DEFLATED,compresslevel=9) as pack:
+    for name in sorted(updates):
+        pack.write(root/name,'Veyra-Together/'+name)
+    for path in sorted(root.glob('*')):
+        if path.is_file() and path.suffix in ('.txt','.md'):
+            pack.write(path,'Veyra-Together/'+path.name)
+    for path in sorted((root/'Together-licenses').rglob('*')):
+        if path.is_file():
+            pack.write(path,'Veyra-Together/'+path.relative_to(root).as_posix())
+    pack.write('studio/UPDATE-RU.txt','Veyra-Together/UPDATE-RU.txt')

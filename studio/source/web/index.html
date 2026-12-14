@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Veyra Together</title>
     <link rel="stylesheet" href="style.css" />
+    <script defer src="i18n.js"></script>
     <script defer src="peerjs.min.js"></script>
     <script defer src="app.js"></script>
     <script defer src="database.js"></script>
@@ -16,6 +17,8 @@
     <script defer src="friends.js"></script>
     <script defer src="input8.js"></script>
     <script defer src="ui93.js"></script>
+    <script defer src="voice.js"></script>
+    <script defer src="assist.js"></script>
   </head>
   <body>
     <main>
@@ -443,7 +446,7 @@
           <div class="left">
             <div hidden id="screen">
               <img id="still" hidden alt="Снимок выбранного окна Veyra"><video playsinline id="video" muted autoplay></video
-              ><output hidden id="hud"></output><span id="placeholder"><svg aria-hidden="true" viewBox="0 0 160 110" class="wait"><defs><linearGradient id="waitGlow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9af4c0" stop-opacity=".22"/><stop offset="1" stop-color="#9af4c0" stop-opacity="0"/></linearGradient></defs><rect x="20" y="14" width="120" height="70" rx="9" fill="url(#waitGlow)" stroke="#9af4c066" stroke-width="2"/><path d="M62 98h36M80 84v14" stroke="#9af4c066" stroke-width="2" stroke-linecap="round"/><path class="tri" d="M72 36v26l22-13z" fill="#9af4c0"/><circle class="ring r1" cx="80" cy="49" r="22" fill="none" stroke="#9af4c0"/><circle class="ring r2" cx="80" cy="49" r="22" fill="none" stroke="#9af4c0"/></svg><b>Ожидание трансляции</b><small>Видео появится, когда владелец подтвердит показ</small></span>
+              ><output hidden id="hud"></output><span id="placeholder"><svg aria-hidden="true" viewBox="0 0 160 110"  class="wait"><defs><linearGradient id="waitGlow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><rect x="20" y="14" width="120" height="70" rx="9" fill="url(#waitGlow)" stroke="currentColor" stroke-opacity=".4" stroke-width="2"/><path d="M62 98h36M80 84v14" stroke="currentColor" stroke-opacity=".4" stroke-width="2" stroke-linecap="round"/><path class="tri" d="M72 36v26l22-13z" fill="currentColor"/><circle class="ring r1" cx="80" cy="49" r="22" fill="none" stroke="currentColor"/><circle class="ring r2" cx="80" cy="49" r="22" fill="none" stroke="currentColor"/></svg><b>Ожидание трансляции</b><small>Видео появится, когда владелец подтвердит показ</small></span>
             </div>
             <p id="info" role="status"></p>
             <article id="exchange" hidden>

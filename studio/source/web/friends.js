@@ -407,6 +407,31 @@
       hint(e.message)
     }
   }
+  // 9.3.2: recent sessions read and use the friend list through this.
+  window.vtFriends = {
+    id: () => (profile?.enabled !== false ? my || '' : ''),
+    known: (id) => !!profile && known(id),
+    name: (id) => profile?.list.find((f) => f.id === id)?.name || '',
+    online: (id) => {
+      const d = channels.get(id)
+      return !!(d?.verified && d.c.open)
+    },
+    async add(id, name) {
+      if (!profile || !/^[a-f0-9]{20}$/.test(id) || id === my || known(id) || profile.list.length >= 16) return false
+      await save({ ...profile, list: [...profile.list, { id, name: (name || '').trim().slice(0, 40) || pretty(id) }] })
+      paint()
+      scan()
+      return true
+    },
+    invite(id) {
+      const d = channels.get(id)
+      if (!free() || invitation || !d?.verified || !d.c.open) return false
+      const nonce = crypto.randomUUID()
+      waitInvite(id, nonce, false)
+      d.c.send({ type: 'invite', nonce })
+      return true
+    },
+  }
   $('saveFriend').onclick = async () => {
     const id = $('friendID').value.toLowerCase().replace(/[-\s]/g, '')
     if (!/^[a-f0-9]{20}$/.test(id) || id === my || known(id))

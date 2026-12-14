@@ -5,15 +5,25 @@ import QtQuick.Layouts
 
 Rectangle {
     property var vyTogether: null
+    property var vyView: null
     id: hub
     property bool choosing: true
     onChoosingChanged: scroll.contentY = 0
-    color: "#101214"
+    color: bg
     signal page(string route)
     signal classic()
-    readonly property color ink: "#f6f7fa"
-    readonly property color dim: "#acb4bf"
-    readonly property color mint: "#9af4c0"
+    // 9.3.2: theme and accent follow the panel (view.json through TogetherBridge)
+    readonly property bool light: !!vyView && vyView.light === true
+    readonly property color accent: vyView && /^#[0-9a-f]{6}$/i.test(vyView.accent || "") ? vyView.accent : "#9af4c0"
+    readonly property color bg: light ? "#f4f6f8" : "#101214"
+    readonly property color ink: light ? "#16191d" : "#f6f7fa"
+    readonly property color dim: light ? "#59616c" : "#acb4bf"
+    readonly property color sub: light ? "#3d4a46" : "#c5d3cf"
+    readonly property color line: light ? "#dde1e6" : "#2a2e33"
+    readonly property color mint: accent
+    // accent as text: darker on the light theme to stay readable
+    readonly property color mintInk: light ? Qt.darker(accent, 2.1) : accent
+    function tone(c) { return light ? Qt.darker(c, 1.9) : c }
     readonly property bool slim: width < 820
     readonly property bool narrow: width < 640
     function open(mode) {
@@ -37,7 +47,7 @@ Rectangle {
         hoverEnabled: true
         background: Rectangle {
             radius: 11
-            color: b.highlight ? (b.hovered ? "#c1ffdb" : hub.mint) : b.hovered ? "#343a42" : b.flat ? "transparent" : "#282c32"
+            color: b.highlight ? (b.hovered ? Qt.lighter(hub.mint, 1.12) : hub.mint) : b.hovered ? (hub.light ? "#e7eaee" : "#343a42") : b.flat ? "transparent" : (hub.light ? "#ffffff" : "#282c32")
             border.width: b.visualFocus ? 2 : 0
             border.color: "#95aaff"
             opacity: b.down ? 0.7 : 1
@@ -60,20 +70,21 @@ Rectangle {
         property color tint: hub.mint
         property bool primary: false
         property string art: ""
+        readonly property color ink: hub.tone(tint)
         Layout.fillWidth: true
         Layout.preferredWidth: 1
         Layout.preferredHeight: hub.slim ? 112 : 140
         hoverEnabled: true
         background: Rectangle {
-            color: t.down ? "#202a29" : t.hovered ? "#22272c" : "#181b1f"
+            color: hub.light ? (t.down ? "#e6ebe9" : t.hovered ? "#f7f9fa" : "#ffffff") : (t.down ? "#202a29" : t.hovered ? "#22272c" : "#181b1f")
             radius: 16
-            border.color: t.hovered || t.visualFocus ? t.tint : t.primary ? "#4a7a66" : "#2a2e33"
+            border.color: t.hovered || t.visualFocus ? t.ink : t.primary ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.45) : hub.line
             gradient: t.primary ? primaryFill : null
             Gradient {
                 id: primaryFill
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: t.hovered ? "#21443a" : "#1c3a31" }
-                GradientStop { position: 1; color: t.hovered ? "#1d2a27" : "#181f1e" }
+                GradientStop { position: 0; color: Qt.tint(hub.light ? "#ffffff" : "#181b1f", Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, t.hovered ? 0.24 : 0.17)) }
+                GradientStop { position: 1; color: Qt.tint(hub.light ? "#ffffff" : "#181b1f", Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.04)) }
             }
         }
         contentItem: Item {
@@ -87,7 +98,7 @@ Rectangle {
                 anchors.top: parent.top; anchors.topMargin: 10
                 opacity: t.hovered ? 0.7 : 0.42
                 Behavior on opacity { NumberAnimation { duration: 140 } }
-                property color c: t.tint
+                property color c: t.ink
                 onCChanged: requestPaint()
                 onWidthChanged: requestPaint()
                 onHeightChanged: requestPaint()
@@ -148,8 +159,8 @@ Rectangle {
                     }
                 }
             }
-            VIcon { x: 18; y: 17; size: 23; name: t.glyph; color: t.tint }
-            VIcon { anchors.right: parent.right; anchors.rightMargin: 15; y: 19; size: 17; name: "right"; color: t.hovered ? t.tint : "#888f99" }
+            VIcon { x: 18; y: 17; size: 23; name: t.glyph; color: t.ink }
+            VIcon { anchors.right: parent.right; anchors.rightMargin: 15; y: 19; size: 17; name: "right"; color: t.hovered ? t.ink : "#888f99" }
             Column {
                 x: 18; width: parent.width - 30; anchors.bottom: parent.bottom; anchors.bottomMargin: 17; spacing: 5
                 LabelText { width: parent.width; text: t.text; font.weight: Font.DemiBold; font.pixelSize: 17 }
@@ -161,13 +172,15 @@ Rectangle {
     Canvas {
         // Same soft glow as the Together panel (style.css, body background).
         anchors.fill: parent
+        property color glow: Qt.tint(hub.bg, Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.22 : 0.12))
+        onGlowChanged: requestPaint()
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         onPaint: {
             const c = getContext("2d")
             c.reset()
             const g = c.createRadialGradient(width*0.12, -120, 0, width*0.12, -120, Math.max(700, width*0.8))
-            g.addColorStop(0, "#1b2e27"); g.addColorStop(0.7, "#101214"); g.addColorStop(1, "#101214")
+            g.addColorStop(0, glow); g.addColorStop(0.7, hub.bg); g.addColorStop(1, hub.bg)
             c.fillStyle = g; c.fillRect(0, 0, width, height)
         }
     }
@@ -199,8 +212,8 @@ Rectangle {
                 }
                 LabelText { text: "Veyra Together"; font.pixelSize: 22; font.weight: Font.DemiBold; font.letterSpacing: -0.5 }
                 Rectangle {
-                    implicitWidth: ver.implicitWidth + 14; implicitHeight: 21; radius: 6; color: "#2a2f35"
-                    LabelText { id: ver; anchors.centerIn: parent; text: "9.3.2 α"; font.pixelSize: 11; color: "#ceced4" }
+                    implicitWidth: ver.implicitWidth + 14; implicitHeight: 21; radius: 6; color: hub.light ? "#e3e7ec" : "#2a2f35"
+                    LabelText { id: ver; anchors.centerIn: parent; text: "9.3.2 α"; font.pixelSize: 11; color: hub.dim }
                 }
                 Item { Layout.fillWidth: true }
                 Btn { visible: !hub.choosing; objectName:"backRoles"; text: hub.narrow ? "Роли" : "Сменить роль"; glyph:"layers"; flat:true; onClicked: hub.choosing = true }
@@ -212,10 +225,10 @@ Rectangle {
                 radius: 21
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: "#192523" }
-                    GradientStop { position: 1; color: "#213b36" }
+                    GradientStop { position: 0; color: Qt.tint(hub.light ? "#ffffff" : "#16191c", Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.08)) }
+                    GradientStop { position: 1; color: Qt.tint(hub.light ? "#ffffff" : "#16191c", Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.2)) }
                 }
-                border.color: "#344944"
+                border.color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.5 : 0.28)
                 Canvas {
                     visible: !hub.narrow
                     width: Math.min(parent.width*0.43,448); height: parent.height
@@ -268,9 +281,9 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width * (hub.narrow ? 1 : 0.61) - x*2
                     spacing: 15
-                    LabelText { text: "СОВМЕСТНАЯ ИГРА"; color: hub.mint; font.pixelSize: 12; font.letterSpacing: 1.8; font.weight: Font.DemiBold }
+                    LabelText { text: "СОВМЕСТНАЯ ИГРА"; color: hub.mintInk; font.pixelSize: 12; font.letterSpacing: 1.8; font.weight: Font.DemiBold }
                     LabelText { text: "Выбери роль"; font.weight: Font.DemiBold; font.pixelSize: hub.slim ? 30 : 40; font.letterSpacing: -1 }
-                    LabelText { width: parent.width; text: "Если Xbox подключён к этому ПК, выбери владельца. Есть код от друга? Заходи как гость."; color:"#c5d3cf"; wrapMode: Text.Wrap; font.pixelSize: 15; lineHeight: 1.25 }
+                    LabelText { width: parent.width; text: "Если Xbox подключён к этому ПК, выбери владельца. Есть код от друга? Заходи как гость."; color: hub.sub; wrapMode: Text.Wrap; font.pixelSize: 15; lineHeight: 1.25 }
                 }
                 Column {
                     id: ownerText
@@ -282,10 +295,10 @@ Rectangle {
                     Row {
                         spacing: 8
                         Rectangle { width:8; height:8; radius:4; anchors.verticalCenter: parent.verticalCenter; color: veyra.running ? hub.mint : "#a8b8b4" }
-                        LabelText { color:"#c5dbd4"; font.pixelSize:13; text: veyra.running ? "Идёт воспроизведение" : veyra.hasSource ? "Источник выбран" : "Источник не выбран" }
+                        LabelText { color: hub.sub; font.pixelSize:13; text: veyra.running ? "Идёт воспроизведение" : veyra.hasSource ? "Источник выбран" : "Источник не выбран" }
                     }
                     LabelText { text: veyra.hasSource ? "Вернуться к видео" : "Играть с консоли"; font.pixelSize: hub.slim ? 27 : 36; font.weight: Font.DemiBold; font.letterSpacing: -0.7 }
-                    LabelText { width: parent.width*(hub.narrow ? 1 : 0.61); color: "#c5d3cf"; text: veyra.hasCaptureSession ? veyra.captureSessionSummary : "Видео с карты захвата и управление через Xbox V2" ; wrapMode: Text.Wrap; maximumLineCount: 2 }
+                    LabelText { width: parent.width*(hub.narrow ? 1 : 0.61); color: hub.sub; text: veyra.hasCaptureSession ? veyra.captureSessionSummary : "Видео с карты захвата и управление через Xbox V2" ; wrapMode: Text.Wrap; maximumLineCount: 2 }
                     Flow {
                         // The order of work for the owner; the first step reflects the real source state.
                         width: parent.width
@@ -303,9 +316,9 @@ Rectangle {
                                     color: modelData.done ? hub.mint : "transparent"
                                     border.color: modelData.done ? hub.mint : "#6f8a82"
                                     anchors.verticalCenter: parent.verticalCenter
-                                    LabelText { anchors.centerIn: parent; text: modelData.done ? "✓" : modelData.n; font.pixelSize: 11; font.weight: Font.DemiBold; color: modelData.done ? "#0e2b1d" : "#c5d3cf" }
+                                    LabelText { anchors.centerIn: parent; text: modelData.done ? "✓" : modelData.n; font.pixelSize: 11; font.weight: Font.DemiBold; color: modelData.done ? "#0e2b1d" : hub.sub }
                                 }
-                                LabelText { text: modelData.t; font.pixelSize: 13; color: modelData.done ? hub.mint : "#c5d3cf"; anchors.verticalCenter: parent.verticalCenter }
+                                LabelText { text: modelData.t; font.pixelSize: 13; color: modelData.done ? hub.mintInk : hub.sub; anchors.verticalCenter: parent.verticalCenter }
                                 LabelText { visible: index < 2; text: "—"; color: "#5d6f69"; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter; leftPadding: 2; rightPadding: 2 }
                             }
                         }

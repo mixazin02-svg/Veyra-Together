@@ -41,9 +41,29 @@ window.ui93 = (() => {
     root.classList.toggle('calm', !!prefs.calm)
     localStorage.setItem(prefKey, JSON.stringify(prefs))
     lastPad = ''
+    pushView()
     syncMenu()
   }
   let syncMenu = () => {}
+  // The Qt screen and VTPlay follow the panel's look through the bridge.
+  const accentHex = { mint: '9af4c0', blue: '9cc3ff', violet: 'c4b2ff', amber: 'ffcf86' }
+  let viewTimer = 0
+  function pushView() {
+    clearTimeout(viewTimer)
+    viewTimer = setTimeout(() => {
+      if (typeof browserGuest === 'undefined' || browserGuest || typeof key === 'undefined') return
+      fetch('/view', {
+        method: 'POST',
+        headers: { 'X-VC': key },
+        body: JSON.stringify({
+          theme: prefs.theme === 'light' ? 'light' : 'dark',
+          accent: accentHex[prefs.accent] ? prefs.accent : 'mint',
+          color: accentHex[prefs.accent] || accentHex.mint,
+          lang: localStorage.getItem('vt932Lang') === 'en' ? 'en' : 'ru',
+        }),
+      }).catch(() => {})
+    }, 300)
+  }
   function view(patch) {
     Object.assign(prefs, patch || {})
     apply()
@@ -69,6 +89,8 @@ window.ui93 = (() => {
       const group = el('div', 'segGroup')
       group.setAttribute('role', 'radiogroup')
       group.setAttribute('aria-label', label)
+      group.dataset.key = key
+      if (key === 'lang') group.dataset.i18nSkip = ''
       for (const [value, title] of Object.entries(options)) {
         const b = el('button', 'segItem', title)
         b.type = 'button'
@@ -76,8 +98,13 @@ window.ui93 = (() => {
         if (key === 'accent') b.dataset.swatch = value
         b.setAttribute('role', 'radio')
         b.onclick = () => {
-          prefs[key] = value
-          apply()
+          if (key === 'lang') {
+            window.vtI18n?.set(value)
+            pushView()
+          } else {
+            prefs[key] = value
+            apply()
+          }
           sync()
         }
         group.append(b)
@@ -100,13 +127,15 @@ window.ui93 = (() => {
     }
     seg('Тема', { dark: 'Тёмная', light: 'Светлая' }, 'theme')
     seg('Цвет акцента', accents, 'accent')
+    seg('Язык · Language', { ru: 'Русский', en: 'English' }, 'lang')
     flag('Крупный текст', 'large', 'Увеличивает всю панель на 15 %')
     flag('Высокий контраст', 'contrast', 'Яркие границы и текст, заметная рамка фокуса')
     flag('Без анимаций', 'calm', 'Останавливает движение на схемах и переходы')
     function sync() {
       for (const b of menu.querySelectorAll('.segItem')) {
-        const key = b.parentElement.getAttribute('aria-label') === 'Тема' ? 'theme' : 'accent'
-        b.setAttribute('aria-checked', String(prefs[key] === b.dataset.value))
+        const key = b.parentElement.dataset.key
+        const now = key === 'lang' ? (localStorage.getItem('vt932Lang') === 'en' ? 'en' : 'ru') : prefs[key]
+        b.setAttribute('aria-checked', String(now === b.dataset.value))
       }
       for (const box of menu.querySelectorAll('input[data-key]')) box.checked = !!prefs[box.dataset.key]
     }
@@ -147,7 +176,7 @@ window.ui93 = (() => {
     [/Xbox V2|Xbox/i, 'Проверь, что в Veyra открыт плеер Xbox V2 и консоль в сети.'],
   ]
   let lastToast = ''
-  function toast(kind, text, help) {
+  function toast(kind, text, help, opts = {}) {
     if (!text || text === lastToast) return
     lastToast = text
     setTimeout(() => {
@@ -160,6 +189,20 @@ window.ui93 = (() => {
     const body = el('div', 'toastBody')
     body.append(el('b', '', text))
     if (help) body.append(el('small', '', help))
+    const actions = opts.actions || (kind === 'error' && window.assist ? [['Сохранить отчёт', () => window.assist.report(text)]] : [])
+    if (actions.length) {
+      const row = el('div', 'toastActions')
+      for (const [label, fn] of actions) {
+        const b = el('button', 'toastAction', label)
+        b.type = 'button'
+        b.onclick = () => {
+          fn()
+          close()
+        }
+        row.append(b)
+      }
+      body.append(row)
+    }
     const x = el('button', 'toastClose')
     x.type = 'button'
     x.setAttribute('aria-label', 'Закрыть')
@@ -172,7 +215,8 @@ window.ui93 = (() => {
     card.append(icon, body, x)
     tray.append(card)
     while (tray.children.length > 3) tray.firstElementChild.remove()
-    setTimeout(close, kind === 'error' ? 12000 : 5000)
+    if (!opts.sticky) setTimeout(close, opts.ms || (kind === 'error' ? 12000 : 5000))
+    return card
   }
   const watch = (id, fn) => {
     const node = $(id)
@@ -311,7 +355,7 @@ window.ui93 = (() => {
   const series = { rtt: [], rate: [] }
   let graph
   function telemetry(lines) {
-    const rtt = parseInt(($('ping').textContent.match(/(\d+)\s*мс/) || [])[1])
+    const rtt = parseInt(($('ping').textContent.match(/(\d+)\s*(?:мс|ms)/) || [])[1])
     const find = (re) => lines.find((l) => re.test(l))
     const fps = find(/ FPS$/),
       rate = find(/Мбит\/с$/),
@@ -321,8 +365,10 @@ window.ui93 = (() => {
     const mbps = rate && parseFloat(rate.replace(',', '.').match(/[\d.]+/)?.[0])
     if (Number.isFinite(mbps)) series.rate.push(mbps)
     for (const k in series) while (series[k].length > 38) series[k].shift()
+    const level = health(rtt, fps && parseFloat(fps), loss && parseFloat(loss.slice(7)), route)
     if (chips) {
-      const list = []
+      const list = [chip(level.title, 'health ' + level.kind)]
+      list[0].title = level.why
       if (Number.isFinite(rtt)) list.push(chip(rtt + ' мс', rtt > 80 ? 'warn' : 'good'))
       if (fps) list.push(chip(fps))
       if (rate) list.push(chip(rate))
@@ -331,6 +377,38 @@ window.ui93 = (() => {
       chips.replaceChildren(...list)
     }
     drawGraph()
+  }
+  // ---- one word about the connection, with the reason and advice ------------
+  const healthWords = { good: 'Связь: отлично', fair: 'Связь: терпимо', bad: 'Связь: плохо' }
+  let badRun = 0,
+    adviceAt = 0,
+    lastHealth = { kind: 'good', title: healthWords.good, why: '' }
+  function health(rtt, fps, loss, route) {
+    const bad = [],
+      fair = []
+    if (Number.isFinite(rtt)) (rtt > 120 ? bad : rtt > 60 ? fair : []).push('задержка ' + rtt + ' мс')
+    if (Number.isFinite(loss)) (loss > 3 ? bad : loss > 1 ? fair : []).push('потери ' + loss + ' %')
+    if (Number.isFinite(fps) && fps > 0) (fps < 25 ? bad : fps < 50 ? fair : []).push(fps + ' кадров/с')
+    if (route === 'Через TURN') fair.push('идёт через TURN-сервер')
+    const kind = bad.length ? 'bad' : fair.length ? 'fair' : 'good'
+    const why = [...bad, ...fair].join(', ')
+    lastHealth = { kind, title: healthWords[kind], why: why ? 'Причина: ' + why : 'Задержка и потери в норме' }
+    const pill = $('health')
+    if (pill) {
+      pill.className = 'health ' + kind
+      pill.textContent = healthWords[kind]
+      pill.title = lastHealth.why
+      pill.hidden = false
+    }
+    badRun = kind === 'bad' ? badRun + 1 : 0
+    if (badRun >= 3 && Date.now() - adviceAt > 90000) {
+      adviceAt = Date.now()
+      const fix = typeof host !== 'undefined' && host
+        ? 'Выберите пресет «Слабый интернет» перед следующим показом или подключите ПК кабелем.'
+        : 'Попросите владельца выбрать пресет «Слабый интернет». Помогает и кабель вместо Wi-Fi.'
+      toast('info', 'Связь плохая: ' + why, fix, { ms: 10000 })
+    }
+    return lastHealth
   }
   function drawGraph() {
     if (!graph || graph.hidden) return
@@ -346,7 +424,8 @@ window.ui93 = (() => {
       g.font = '600 12px "Segoe UI",system-ui,sans-serif'
       g.textBaseline = 'top'
       const last = data[data.length - 1]
-      g.fillText(label + (last != null ? ' · ' + (Math.round(last * 10) / 10) + ' ' + unit : ''), 10, y0)
+      const line = label + (last != null ? ' · ' + (Math.round(last * 10) / 10) + ' ' + unit : '')
+      g.fillText(window.vtI18n ? window.vtI18n.tr(line) : line, 10, y0)
       if (data.length < 2) return
       const max = Math.max(...data) * 1.15 || 1
       const top = y0 + 18,
@@ -373,6 +452,15 @@ window.ui93 = (() => {
     plot(series.rate, 78, 70, accent.length === 7 ? accent : '#9af4c0', 'Битрейт', 'Мбит/с')
   }
 
+  function healthPill() {
+    const end = $('end')
+    if (!end || $('health')) return
+    const pill = el('span', 'health good', healthWords.good)
+    pill.id = 'health'
+    pill.hidden = true
+    pill.setAttribute('role', 'status')
+    end.before(pill)
+  }
   // ---- player settings drawer for the guest -------------------------------
   let backdrop
   function drawer(open) {
@@ -459,6 +547,7 @@ window.ui93 = (() => {
   checkDigits()
   steps()
   overlay()
+  healthPill()
   makeDrawer()
   friendPad()
   setInterval(() => {
@@ -466,5 +555,5 @@ window.ui93 = (() => {
     if (friendState && performance.now() - friendState.at > 1500) paintFriend()
   }, 400)
   stepState()
-  return { telemetry, friendInput, toast, drawer, view }
+  return { telemetry, friendInput, toast, drawer, view, health: () => ({ ...lastHealth }), series: () => ({ rtt: [...series.rtt], rate: [...series.rate] }) }
 })()

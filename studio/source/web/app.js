@@ -50,6 +50,8 @@ async function api(path, body = null) {
 }
 async function finish(reason = '', resume = false) {
   if (ending) return
+  window.assist?.ended(reason, resume)
+  window.vtVoice?.close()
   ending = true
   clearTimeout(resumeTimer)
   nativeVideo.stop()
@@ -699,6 +701,12 @@ async function sendApprovedStream(){
 async function receive(m) {
   if (!m || typeof m !== 'object' || ending) return
   if(m.vt6){nativeVideo.handle(m);return}
+  // 9.3.2: voice and session details (assist.js, voice.js)
+  if (m.vx && typeof m.vx === 'object') {
+    window.vtVoice?.message(m.vx)
+    window.assist?.message(m.vx)
+    return
+  }
   if (m.bye === true) {
     farewell = true
     return
@@ -756,6 +764,7 @@ async function receive(m) {
     $('session').classList.add('live')
     send({ answer: pc.localDescription.sdp })
     ready = true
+    window.assist?.started()
     resumeSettled()
     closeTest()
     show('hudButton')
@@ -776,6 +785,7 @@ async function receive(m) {
     tuneVideo().catch(() => {})
     clearTimeout(timeout)
     ready = true
+    window.assist?.started()
     closeTest()
     say(
       (stream.getAudioTracks().length
@@ -956,6 +966,8 @@ function transmit(reset = false) {
   if (!reset && !nativeVideo.suspended() && ((document.hasFocus() && !document.hidden)||nativeVideo.viewer())) {
     const currentPad = controller()
     let g = document.hasFocus()||currentPad?.origin==='SDL'?currentPad:null
+    // 9.3.2: the pad drives the session menu while it is open, not the Xbox
+    if (window.assist?.padBlocked) g = null
     // Native: Go reads the SDL pad itself on the SDL thread; only the keyboard or a browser pad come from here.
     const shown = g
     if (native && g?.origin === 'SDL') g = null

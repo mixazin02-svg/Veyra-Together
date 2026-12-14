@@ -7,6 +7,10 @@
 #include <QTemporaryFile>
 #include <QDir>
 #include <QCoreApplication>
+#include <QFileSystemWatcher>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
 #include <windows.h>
 #include "Panel.hpp"
 #include "Connect.hpp"
@@ -15,10 +19,46 @@
 class TogetherBridge : public QObject {
     Q_OBJECT
     Q_PROPERTY(QObject* action READ action CONSTANT)
+    // 9.3.2: the Together panel's look, written by VeyraLink to view.json
+    Q_PROPERTY(QString accent READ accent NOTIFY viewChanged)
+    Q_PROPERTY(bool light READ light NOTIFY viewChanged)
+    Q_PROPERTY(QString lang READ lang NOTIFY viewChanged)
     QAction* handle;
+    QFileSystemWatcher watcher;
+    QString accentValue{QStringLiteral("#9af4c0")}, langValue{QStringLiteral("ru")};
+    bool lightValue=false;
+    QString viewDir() const { return qEnvironmentVariable("LOCALAPPDATA")+QStringLiteral("/VeyraTogether"); }
+    void readView() {
+        QFile f(viewDir()+QStringLiteral("/view.json"));
+        if (!f.open(QIODevice::ReadOnly)) return;
+        const auto o=QJsonDocument::fromJson(f.read(4096)).object();
+        const auto color=o.value(QStringLiteral("color")).toString();
+        const QString accent=QRegularExpression(QStringLiteral("^[0-9a-f]{6}$")).match(color).hasMatch() ? QStringLiteral("#")+color : accentValue;
+        const bool light=o.value(QStringLiteral("theme")).toString()==QStringLiteral("light");
+        const QString lang=o.value(QStringLiteral("lang")).toString()==QStringLiteral("en") ? QStringLiteral("en") : QStringLiteral("ru");
+        if (accent==accentValue && light==lightValue && lang==langValue) return;
+        accentValue=accent; lightValue=light; langValue=lang;
+        emit viewChanged();
+    }
+    void watchView() {
+        QDir().mkpath(viewDir());
+        if (!watcher.directories().contains(viewDir())) watcher.addPath(viewDir());
+        const QString file=viewDir()+QStringLiteral("/view.json");
+        if (QFile::exists(file) && !watcher.files().contains(file)) watcher.addPath(file);
+    }
+signals:
+    void viewChanged();
 public:
     QObject* action() const { return handle; }
+    QString accent() const { return accentValue; }
+    bool light() const { return lightValue; }
+    QString lang() const { return langValue; }
     TogetherBridge() : handle(veyra::link::createAction(this)) {
+        // The bridge renames view.json into place: watch the folder and the file.
+        connect(&watcher,&QFileSystemWatcher::directoryChanged,this,[this]{ watchView(); readView(); });
+        connect(&watcher,&QFileSystemWatcher::fileChanged,this,[this]{ watchView(); readView(); });
+        watchView();
+        readView();
         if (veyra::link::playerKey.empty()) return;
         QFile in(QStringLiteral(":/studio/player.js"));
         if (!in.open(QIODevice::ReadOnly)) return;

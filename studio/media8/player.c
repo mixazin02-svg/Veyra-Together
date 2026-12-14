@@ -313,6 +313,41 @@ static DWORD WINAPI decode(void *unused){
 /* Window look: the panel's dark background, a dark title bar and a short
    note until the first frame arrives. */
 static int waitDone;
+/* accent colour of the panel, handed over by the bridge as VT_ACCENT=rrggbb */
+static COLORREF accent(void){
+    static COLORREF c=RGB(154,244,192);static int read;
+    if(!read){
+        char v[16];read=1;
+        if(GetEnvironmentVariableA("VT_ACCENT",v,sizeof v)==6){
+            unsigned x=(unsigned)strtoul(v,NULL,16);
+            c=RGB((x>>16)&255,(x>>8)&255,x&255);
+        }
+    }
+    return c;
+}
+/* A crash leaves a minidump for the problem report of the panel. */
+static LONG WINAPI crashDump(EXCEPTION_POINTERS *e){
+    typedef struct{DWORD ThreadId;EXCEPTION_POINTERS *ExceptionPointers;BOOL ClientPointers;}DumpInfo;
+    typedef BOOL (WINAPI *WriteDump)(HANDLE,DWORD,HANDLE,int,DumpInfo*,void*,void*);
+    HMODULE dbg=LoadLibraryW(L"dbghelp.dll");
+    WriteDump write=dbg?(WriteDump)(void*)GetProcAddress(dbg,"MiniDumpWriteDump"):NULL;
+    wchar_t dir[MAX_PATH],path[MAX_PATH+64];
+    DWORD n=GetEnvironmentVariableW(L"LOCALAPPDATA",dir,MAX_PATH);
+    if(write&&n&&n<MAX_PATH){
+        SYSTEMTIME t;GetLocalTime(&t);
+        swprintf(path,MAX_PATH+64,L"%ls\\VeyraTogether",dir);
+        CreateDirectoryW(path,NULL);
+        swprintf(path,MAX_PATH+64,L"%ls\\VeyraTogether\\crash-%04d%02d%02d-%02d%02d%02d-vtplay.dmp",dir,t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
+        HANDLE f=CreateFileW(path,GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+        if(f!=INVALID_HANDLE_VALUE){
+            DumpInfo info={GetCurrentThreadId(),e,FALSE};
+            write(GetCurrentProcess(),GetCurrentProcessId(),f,0 /* MiniDumpNormal */,&info,NULL,NULL);
+            CloseHandle(f);
+        }
+    }
+    fprintf(stderr,"VTPlay crashed: exception 0x%08lx\n",e&&e->ExceptionRecord?e->ExceptionRecord->ExceptionCode:0);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 static HBRUSH backBrush(void){
     static HBRUSH b;
     if(!b)b=CreateSolidBrush(RGB(14,15,18));
@@ -325,16 +360,16 @@ static void waiting(HDC dc,const RECT *r){
     HFONT big=CreateFontW(-size,0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
     HFONT small=CreateFontW(-(size*2/3),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
     /* a small screen glyph in the accent colour */
-    HPEN pen=CreatePen(PS_SOLID,size/6<2?2:size/6,RGB(154,244,192));
+    HPEN pen=CreatePen(PS_SOLID,size/6<2?2:size/6,accent());
     HGDIOBJ oldPen=SelectObject(dc,pen),oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
     int gw=size*3,gh=size*2,gy=cy-size*3;
     RoundRect(dc,cx-gw/2,gy-gh/2,cx+gw/2,gy+gh/2,size/2,size/2);
     MoveToEx(dc,cx,gy+gh/2,NULL);LineTo(dc,cx,gy+gh/2+size/2);
     MoveToEx(dc,cx-size/2,gy+gh/2+size/2,NULL);LineTo(dc,cx+size/2,gy+gh/2+size/2);
     POINT tri[3]={{cx-size/4,gy-size/3},{cx-size/4,gy+size/3},{cx+size/3,gy}};
-    HBRUSH accent=CreateSolidBrush(RGB(154,244,192));
-    SelectObject(dc,accent);Polygon(dc,tri,3);
-    SelectObject(dc,oldPen);SelectObject(dc,oldBrush);DeleteObject(pen);DeleteObject(accent);
+    HBRUSH fill=CreateSolidBrush(accent());
+    SelectObject(dc,fill);Polygon(dc,tri,3);
+    SelectObject(dc,oldPen);SelectObject(dc,oldBrush);DeleteObject(pen);DeleteObject(fill);
     SetBkMode(dc,TRANSPARENT);
     RECT t={r->left,cy-size/2,r->right,cy+size};
     HGDIOBJ oldFont=SelectObject(dc,big);SetTextColor(dc,RGB(238,239,242));
@@ -433,6 +468,7 @@ int main(int argc,char **argv){
     verify=!strcmp(mode,"check")||!strcmp(mode,"checkgpu");
     gpu=!strcmp(mode,"gpu")||!strcmp(mode,"checkgpu");
     hw=gpu||!strcmp(mode,"gdi");
+    SetUnhandledExceptionFilter(crashDump);
     SetProcessDPIAware();
     WNDCLASSW wc={0};wc.lpfnWndProc=windowProc;wc.hInstance=GetModuleHandleW(NULL);
     wc.hCursor=LoadCursor(NULL,IDC_ARROW);wc.lpszClassName=L"TogetherVideo8";

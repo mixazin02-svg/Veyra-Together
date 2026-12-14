@@ -21,6 +21,8 @@ import "Keyboard.js" as K
 Window {
     id: root
     readonly property var studioAction: studioBridge.item ? studioBridge.item.action : null
+    // 9.3.2: theme and accent of the Together panel
+    readonly property var studioView: studioBridge.item && studioBridge.item.accent !== undefined ? studioBridge.item : null
     Loader {
         id: studioBridge
         objectName: "studio-loader"
@@ -494,6 +496,7 @@ Window {
         // takes no input (.page.leave { pointer-events: none }).
         HomePage {
             vyTogether: root.studioAction
+            vyView: root.studioView
             id: homePage
             pageId: "home"
             home: pages

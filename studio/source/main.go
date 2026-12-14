@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -272,7 +273,8 @@ func start() {
 				return
 			}
 			if r.Method == "GET" {
-				if r.URL.Path == "/native6.js" || r.URL.Path == "/input8.js" || r.URL.Path == "/quality.js" || r.URL.Path == "/friends.js" || r.URL.Path == "/pads.js" || r.URL.Path == "/database.js" || r.URL.Path == "/stereo.js" || r.URL.Path == "/panel.js" || r.URL.Path == "/app.js" || r.URL.Path == "/peerjs.min.js" {
+				// The Windows registry may map .js to anything; every script is JavaScript.
+				if strings.HasSuffix(r.URL.Path, ".js") {
 					w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 				}
 				files.ServeHTTP(w, r)
@@ -303,6 +305,9 @@ func start() {
 					soundList(w)
 					return
 				}
+				if b.assistRoutes(w, r) {
+					return
+				}
 				b.api(w, r)
 				return
 			}
@@ -310,6 +315,7 @@ func start() {
 		http.Error(w, "Forbidden", 403)
 	})}
 	go func() {
+		defer guard("tick")
 		for now := range time.Tick(40 * time.Millisecond) {
 			b.tick(now)
 		}

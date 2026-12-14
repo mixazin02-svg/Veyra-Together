@@ -13,8 +13,13 @@ import (
 // watchPlayer keeps the newest "VT9 ..." statistics line of VTPlay as a short
 // status: path, frames shown and decode->present percentiles in ms.
 func watchPlayer(r io.Reader, latest *atomic.Value) {
+	defer guard("player-log")
 	s := bufio.NewScanner(r)
-	for s.Scan() {
+	for n := 0; s.Scan(); n++ {
+		// statistics once every 10 s, everything else as it comes
+		if text := s.Text(); !strings.HasPrefix(text, "VT9 stat") || n%10 == 0 {
+			logEvent("VTPlay: %s", text)
+		}
 		if line, ok := playerStatus(s.Text()); ok {
 			latest.Store(line)
 		}

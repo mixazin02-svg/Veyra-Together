@@ -295,6 +295,8 @@ function drawController(pad) {
   const stamp = [
     id,
     model.layout,
+    document.documentElement.dataset.accent,
+    document.documentElement.dataset.theme,
     ...axes.map((x) => Math.round(x * 80)),
     ...Array.from({ length: 16 }, (_, i) => Math.round(amount(i) * 30)),
   ].join(':')

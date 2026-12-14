@@ -86,6 +86,9 @@ func nativeExe(ctx context.Context, file string, args ...string) *exec.Cmd {
 	path := filepath.Join(filepath.Dir(exe), "Native6", file+".exe")
 	c := exec.CommandContext(ctx, path, args...)
 	c.Dir = filepath.Dir(path)
+	if file == "VTPlay" {
+		c.Env = playerEnv()
+	}
 	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
 	c.WaitDelay = 2 * time.Second
 	return c
