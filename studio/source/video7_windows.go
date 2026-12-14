@@ -205,7 +205,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	refresh := make(chan struct{}, 1)
 	live := r.Live
 	// Live with the engine frame: VTEncode reads the virtual camera queue
-	// itself. If that fails it falls back once to window capture (WGC).
+	// itself. If that fails stop rather than sharing a different source.
 	vcam := r.Live && r.Render
 	source := "окно (WGC)"
 	if vcam {
@@ -338,15 +338,8 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		case <-done:
 			stop = nil
 			if vcam {
-				// The engine frame is gone (camera off, size change, old Veyra):
-				// continue with window capture instead of ending the stream.
-				vcam = false
-				source = "окно (WGC), камера Veyra недоступна"
-				if e := launch(); e != nil {
-					fail(e.Error())
-					return
-				}
-				continue
+				fail("Поток камеры Veyra остановлен. Проверь камеру и NVENC. Для смены источника открой новый предпросмотр.")
+				return
 			}
 			fail("Захват RTP остановлен. Отключи Live или выбери WebView2.")
 			return

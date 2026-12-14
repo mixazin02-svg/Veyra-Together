@@ -1,4 +1,4 @@
-# Veyra Together · Studio 3.0 beta
+# Veyra Together · 9.2 Alpha
 
 ![Главная](studio/home.png)
 

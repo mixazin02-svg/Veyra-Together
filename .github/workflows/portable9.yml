@@ -1,7 +1,7 @@
-name: Portable Together 9.0 Video Alpha
+name: Portable Together 9.2 Video Alpha
 on:
   push:
-    branches: ['claude/video-9x']
+    branches: ['release/video9']
     paths: ['.github/workflows/portable9.yml','portable9-notes.md']
   workflow_dispatch:
 permissions:
@@ -85,20 +85,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          $file='Veyra-Together-9.0-Alpha-NVIDIA-win64-portable.zip'
-          $tag='v9.0.0-alpha.1'
+          $file='Veyra-Together-9.2-Alpha-NVIDIA-win64-portable.zip'
+          $tag='v9.2.0-alpha.1'
           Move-Item portable.zip $file
           $hash=(Get-FileHash $file).Hash.ToLower()
           Add-Content portable9-notes.md "`nSHA-256 полной сборки · $hash"
-          # The release may already exist (created by hand with the update package): add the full build to it.
-          $PSNativeCommandUseErrorActionPreference=$false
-          gh release view $tag *> $null
-          $exists = $LASTEXITCODE -eq 0
-          $PSNativeCommandUseErrorActionPreference=$true
-          if ($exists) {
-            gh release upload $tag $file --clobber
-            "SHA-256 · $hash" | Set-Content sha.txt
-            gh release upload $tag sha.txt#Veyra-Together-9.0-Alpha-NVIDIA-win64-portable.sha256.txt --clobber
-          } else {
-            gh release create $tag $file --target $env:GITHUB_SHA --prerelease --title "Veyra Together 9.0 Video Alpha · Полная версия · NVIDIA x64" --notes-file portable9-notes.md
-          }
+          gh release create $tag $file --target $env:GITHUB_SHA --prerelease --title "Veyra Together 9.2 Video Alpha · Полная версия · NVIDIA x64" --notes-file portable9-notes.md
