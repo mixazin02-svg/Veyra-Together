@@ -90,7 +90,20 @@ class Panel final : public QWidget {
     }
     void fail() {
         shutdown();
-        label->setText(QStringLiteral("Не удалось открыть панель. Проверь папку WebView2 рядом с Veyra.exe и журнал logs/together-webview.log."));
+        label->setText(QFileInfo::exists(runtimePath()+QStringLiteral("/msedgewebview2.exe"))
+            ? QStringLiteral("Не удалось открыть панель. Проверь папку WebView2 рядом с Veyra.exe и журнал logs/together-webview.log.")
+            : QStringLiteral("Не удалось открыть панель через системный WebView2. Обнови его с сайта Microsoft "
+                             "(<a href=\"https://go.microsoft.com/fwlink/p/?LinkId=2124703\">установщик WebView2 Runtime</a>) "
+                             "и перезапусти Veyra. Подробности в logs/together-webview.log."));
+        label->show();
+    }
+    // 9.3.1: the portable ZIP no longer bundles WebView2; Windows provides the Evergreen runtime.
+    void missingRuntime() {
+        shutdown();
+        label->setText(QStringLiteral("Для панели Together и плеера Xbox V2 нужен Microsoft WebView2 Runtime. "
+                                      "В Windows 11 он уже есть, в Windows 10 обычно ставится вместе с Edge.<br><br>"
+                                      "<a href=\"https://go.microsoft.com/fwlink/p/?LinkId=2124703\">Скачать установщик WebView2 Runtime</a> "
+                                      "(Microsoft, около 2 МБ), установить и перезапустить Veyra."));
         label->show();
     }
     void bounds() {
@@ -155,6 +168,9 @@ public:
         setStyleSheet(QStringLiteral("#VeyraShare {background:#101115} QLabel {color:#eeeeef}"));
         label->setAlignment(Qt::AlignCenter);
         label->setWordWrap(true);
+        label->setTextFormat(Qt::RichText);
+        label->setOpenExternalLinks(true);
+        label->setContentsMargins(40, 0, 40, 0);
         resize(1100, 770);
         setMinimumSize(580,510);
     }
@@ -168,6 +184,16 @@ public:
             + QStringLiteral("/share-webview");
         const auto path = QDir::toNativeSeparators(dir).toStdWString();
         if (!QDir().mkpath(dir)) return fail();
+        if (!fixed) {
+            LPWSTR version = nullptr;
+            const auto found = GetAvailableCoreWebView2BrowserVersionString(nullptr, &version);
+            runtimeStatus(SUCCEEDED(found) && version
+                ? QStringLiteral("system runtime %1").arg(QString::fromWCharArray(version))
+                : QStringLiteral("system runtime missing %1").arg(quint32(found),0,16));
+            const bool present = SUCCEEDED(found) && version;
+            if (version) CoTaskMemFree(version);
+            if (!present) return missingRuntime();
+        }
         auto done = Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
             [self=QPointer<Panel>(this)](HRESULT hr, ICoreWebView2Environment* env)->HRESULT {
                 if (!self || self->stopped) return S_OK;

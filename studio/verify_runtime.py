@@ -24,8 +24,8 @@ probe=b'''
     }
 '''
 modified=source.replace(needle,probe+needle)
-runtime=root/'WebView2/msedgewebview2.exe'
-assert runtime.is_file()
+# 9.3.1+: the ZIP relies on the system (Evergreen) WebView2; a WebView2 folder next to Veyra.exe still wins.
+bundled=(root/'WebView2/msedgewebview2.exe').is_file()
 try:
     main.write_bytes(modified)
     manifest.write_bytes(merge(inventory,{'app/qml/Veyra/Main.qml':modified}))
@@ -39,7 +39,8 @@ try:
         if any(s in line for s in ['Guest probe','Main.qml:', 'StudioEntry','StudioLocal','stage=qml','TogetherPlugin','[ERROR]']):
             print(line[:200].encode("ascii","replace").decode())
     assert proc.returncode==0,proc.returncode
-    assert 'page-loaded bundled' in runtimeLog, 'Guest page did not load from the bundled runtime'
+    expected='page-loaded bundled' if bundled else 'page-loaded system'
+    assert expected in runtimeLog, 'Guest page did not load: expected '+expected
 finally:
     main.write_bytes(source)
     manifest.write_bytes(inventory)
