@@ -1,4 +1,4 @@
-# Veyra Together · 9.3 Alpha
+# Veyra Together · 9.3.1 Alpha
 
 ![Главная](studio/home.png)
 
@@ -15,3 +15,5 @@
 Видео 9.x (этапы 9.0–9.2, всё включается отдельно): NVENC Live из кадра движка через виртуальную камеру Veyra с откатом на захват окна, GPU-вывод в плеере гостя (D3D11 Video Processor + flip-model), NACK и адаптивный битрейт по RTT/джиттеру для RTP. Подробности в [studio/VIDEO9-RU.md](studio/VIDEO9-RU.md).
 
 9.3: настраиваемые мёртвые зоны стиков и курков, режим «Локальная сеть · без STUN/TURN», новая компоновка панели и экрана Together. Статус всех пунктов технического задания: [studio/TZ-STATUS-RU.md](studio/TZ-STATUS-RU.md).
+
+9.3.1: ZIP без встроенного WebView2. Используется системный Microsoft WebView2 Runtime, при его отсутствии панель показывает ссылку на установщик. Двойная копия FFmpeg убрана, архив сжат сильнее.
