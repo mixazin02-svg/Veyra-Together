@@ -798,3 +798,187 @@ summary {
 #deadZone input[type=range]{width:110px;vertical-align:middle;accent-color:var(--ok)}
 #deadZone b{display:inline-block;min-width:3.2em;font-weight:500;font-variant-numeric:tabular-nums;color:var(--dim)}
 #deadZone button{padding:4px 10px;font-size:12px}
+
+/* ── 9.3 layout and look ─────────────────────────────────────────────
+   Same IDs and logic; the connection column comes first, the gamepad
+   check is secondary. Overrides only, earlier rules stay as fallbacks. */
+:root {
+  --accent: #9af4c0;
+  --accent-soft: #9af4c01f;
+  --accent-line: #9af4c040;
+  --card: #171a1e;
+  --raised: #1f2328;
+  --hover: #2a2f35;
+  --line: #ffffff14;
+  --radius: 14px;
+  --shadow: 0 1px 0 #ffffff08 inset, 0 8px 24px #0000002e;
+}
+body {
+  background:
+    radial-gradient(1100px 420px at 12% -120px, #1b2e27 0%, transparent 70%),
+    #0e1012;
+  background-attachment: fixed;
+}
+article,
+#hostTools,
+#guestTools,
+dialog {
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+h2 { font-size: 15.5px; }
+h2 .lucide { color: var(--accent); }
+
+/* Header: status as a pill */
+header { border-bottom-color: transparent; margin-bottom: 8px; }
+#ping {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+}
+#ping.live { background: var(--accent-soft); border-color: var(--accent-line); }
+.badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--raised);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.badge.ok { background: var(--accent-soft); }
+
+/* Buttons */
+button { border-radius: 9px; transition: background .12s, border-color .12s, color .12s; }
+.primary, #launchVeyra { box-shadow: 0 4px 16px #9af4c022; }
+.primary:disabled { box-shadow: none; }
+#create, #join { min-height: 44px; font-size: 15px; }
+
+/* Toggle switches for every option checkbox */
+.allow input[type='checkbox'], #deadZone input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: #3a4047;
+  border: 1px solid #ffffff1a;
+  cursor: pointer;
+  transition: background .15s;
+}
+.allow input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #d9dde2;
+  transition: transform .15s;
+}
+.allow input[type='checkbox']:checked { background: var(--accent); }
+.allow input[type='checkbox']:checked::before { transform: translateX(14px); background: #10201a; }
+.allow input[type='checkbox']:disabled { opacity: .45; cursor: default; }
+.allow { gap: 10px; min-height: 26px; color: #d7d9de; }
+input[type='range'] { accent-color: var(--accent); }
+
+/* Setup: connection first, gamepad check second */
+.setupGrid { grid-template-columns: minmax(400px, 0.92fr) minmax(0, 1.08fr); gap: 16px; }
+#settings { order: -1; gap: 14px; }
+#settings nav { padding: 5px; border-radius: 12px; box-shadow: var(--shadow); }
+nav button { min-height: 40px; }
+nav button.selected {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-line);
+  box-shadow: none;
+}
+
+/* Console card */
+#v2Setup { display: grid; gap: 10px; }
+#v2Setup p { margin: 0; }
+#v2Setup .allow {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+}
+#ecoNote { font-size: 12.5px; padding: 0 2px; }
+#launchStatus {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border-left: 3px solid var(--accent);
+  background: #9af4c00d;
+  color: #c9d3cf;
+}
+
+/* Join card for the guest: the main action */
+#guestSetup {
+  background: linear-gradient(135deg, #172a23, var(--card) 70%);
+  border-color: var(--accent-line);
+}
+#guestSetup h2 { font-size: 18px; }
+#guestSetup .row { gap: 10px; }
+#code { min-height: 44px; margin: 0; font-size: 16px; }
+
+/* Connection card: action first, network settings below */
+article.connection { display: flex; flex-direction: column; }
+article.connection > h2 { order: -2; }
+#hostSetup { order: -1; border-top: 0; margin-top: 4px; }
+#hostSetup .note { margin: 6px 0 2px; }
+article.connection .route { margin-top: 14px; padding-bottom: 0; }
+.route summary { color: #c3c7cd; }
+.route[open] summary { color: var(--ink); }
+
+/* Gamepad check: visually secondary */
+#tester { box-shadow: none; background: #15181b; }
+.padStage { background: radial-gradient(420px 220px at 50% 55%, #1a1e22, #0c0e10); }
+#buttons span { border-radius: 7px; }
+
+/* Friends */
+#social { margin: 8px 0 16px; box-shadow: var(--shadow); }
+
+/* Session bar */
+#session .bar {
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  margin-bottom: 12px;
+}
+#session .bar small { letter-spacing: .8px; font-size: 11px; }
+#room, #check { font-variant-numeric: tabular-nums; }
+#hudButton { border-radius: 999px; }
+
+/* Guest controls under the video: tidy grid instead of a long wrap */
+.guest #guestTools {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px 18px;
+  align-items: center;
+  padding: 14px 16px;
+}
+.guest #guestTools > #deadZone,
+.guest #guestTools > #input,
+.guest #guestTools > svg { grid-column: 1 / -1; }
+.guest #guestTools > svg { display: none; }
+.guest #guestTools .row { grid-column: 1 / -1; justify-content: flex-end; margin: 0; }
+#guestTools > label:not(.allow) { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #d7d9de; }
+#guestTools > label:not(.allow) select { flex: 1; }
+#deadZone { margin: 0; background: var(--raised); }
+#deadZone label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+#deadZone select { width: auto; }
+#deadZone button { margin-left: auto; }
+#input:empty, #inputPath:empty { display: none; }
+
+@media (max-width: 900px) {
+  .setupGrid { grid-template-columns: 1fr; }
+}
+#code::placeholder { font-family: 'Segoe UI', sans-serif; letter-spacing: 0; color: #80858d; }
+.guest #guestTools > small:empty { display: none; }
+.guest #guestTools > small { align-self: center; }
+.toolHead { margin-bottom: 12px; }
+#padState { font-size: 13px; font-weight: 550; }

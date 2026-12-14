@@ -58,14 +58,22 @@ Rectangle {
         property string glyph
         property string hint
         property color tint: hub.mint
+        property bool primary: false
         Layout.fillWidth: true
         Layout.preferredWidth: 1
         Layout.preferredHeight: hub.slim ? 112 : 140
         hoverEnabled: true
         background: Rectangle {
-            color: t.down ? "#202a29" : t.hovered ? "#24282d" : "#191c20"
+            color: t.down ? "#202a29" : t.hovered ? "#22272c" : "#181b1f"
             radius: 16
-            border.color: t.hovered || t.visualFocus ? t.tint : "#2d3136"
+            border.color: t.hovered || t.visualFocus ? t.tint : t.primary ? "#4a7a66" : "#2a2e33"
+            gradient: t.primary ? primaryFill : null
+            Gradient {
+                id: primaryFill
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: t.hovered ? "#21443a" : "#1c3a31" }
+                GradientStop { position: 1; color: t.hovered ? "#1d2a27" : "#181f1e" }
+            }
         }
         contentItem: Item {
             VIcon { x: 18; y: 17; size: 23; name: t.glyph; color: t.tint }
@@ -77,6 +85,19 @@ Rectangle {
             }
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
+    }
+    Canvas {
+        // Same soft glow as the Together panel (style.css, body background).
+        anchors.fill: parent
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onPaint: {
+            const c = getContext("2d")
+            c.reset()
+            const g = c.createRadialGradient(width*0.12, -120, 0, width*0.12, -120, Math.max(700, width*0.8))
+            g.addColorStop(0, "#1b2e27"); g.addColorStop(0.7, "#101214"); g.addColorStop(1, "#101214")
+            c.fillStyle = g; c.fillRect(0, 0, width, height)
+        }
     }
     Flickable {
         id: scroll
@@ -105,13 +126,17 @@ Rectangle {
                     }
                 }
                 LabelText { text: "Veyra Together"; font.pixelSize: 22; font.weight: Font.DemiBold; font.letterSpacing: -0.5 }
+                Rectangle {
+                    implicitWidth: ver.implicitWidth + 14; implicitHeight: 21; radius: 6; color: "#2a2f35"
+                    LabelText { id: ver; anchors.centerIn: parent; text: "9.3 α"; font.pixelSize: 11; color: "#ceced4" }
+                }
                 Item { Layout.fillWidth: true }
                 Btn { visible: !hub.choosing; objectName:"backRoles"; text: hub.narrow ? "Роли" : "Сменить роль"; glyph:"layers"; flat:true; onClicked: hub.choosing = true }
                 Btn { visible: !hub.choosing && !hub.narrow; text: hub.narrow ? "" : "Настройки"; glyph: "settings"; flat: true; objectName: "settings"; Accessible.name: "Настройки"; onClicked: hub.page("set") }
             }
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: hub.slim ? 234 : 278
+                Layout.preferredHeight: Math.max(hub.slim ? 234 : 278, (hub.choosing ? chooseText.implicitHeight : ownerText.implicitHeight) + 48)
                 radius: 21
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
@@ -165,6 +190,7 @@ Rectangle {
                     }
                 }
                 Column {
+                    id: chooseText
                     visible: hub.choosing
                     x: hub.slim ? 21 : 34
                     anchors.verticalCenter: parent.verticalCenter
@@ -175,6 +201,7 @@ Rectangle {
                     LabelText { width: parent.width; text: "Если Xbox подключён к этому ПК, выбери владельца. Есть код от друга? Заходи как гость."; color:"#c5d3cf"; wrapMode: Text.Wrap; font.pixelSize: 15; lineHeight: 1.25 }
                 }
                 Column {
+                    id: ownerText
                     visible: !hub.choosing
                     x: hub.slim ? 21 : 34
                     width: parent.width - x*2
@@ -187,7 +214,31 @@ Rectangle {
                     }
                     LabelText { text: veyra.hasSource ? "Вернуться к видео" : "Играть с консоли"; font.pixelSize: hub.slim ? 27 : 36; font.weight: Font.DemiBold; font.letterSpacing: -0.7 }
                     LabelText { width: parent.width*(hub.narrow ? 1 : 0.61); color: "#c5d3cf"; text: veyra.hasCaptureSession ? veyra.captureSessionSummary : "Видео с карты захвата и управление через Xbox V2" ; wrapMode: Text.Wrap; maximumLineCount: 2 }
-                    Item { width: 1; height: 4 }
+                    Flow {
+                        // The order of work for the owner; the first step reflects the real source state.
+                        width: parent.width
+                        spacing: 6
+                        Repeater {
+                            model: [
+                                { n: "1", t: "Карта захвата", done: veyra.hasSource },
+                                { n: "2", t: "Xbox V2", done: false },
+                                { n: "3", t: "Пригласить друга", done: false }
+                            ]
+                            Row {
+                                spacing: 6
+                                Rectangle {
+                                    width: 20; height: 20; radius: 10
+                                    color: modelData.done ? hub.mint : "transparent"
+                                    border.color: modelData.done ? hub.mint : "#6f8a82"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    LabelText { anchors.centerIn: parent; text: modelData.done ? "✓" : modelData.n; font.pixelSize: 11; font.weight: Font.DemiBold; color: modelData.done ? "#0e2b1d" : "#c5d3cf" }
+                                }
+                                LabelText { text: modelData.t; font.pixelSize: 13; color: modelData.done ? hub.mint : "#c5d3cf"; anchors.verticalCenter: parent.verticalCenter }
+                                LabelText { visible: index < 2; text: "—"; color: "#5d6f69"; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter; leftPadding: 2; rightPadding: 2 }
+                            }
+                        }
+                    }
+                    Item { width: 1; height: 2 }
                     Row {
                         spacing: 9
                         Btn { objectName:"capture"; glyph: veyra.hasSource ? "play" : "video"; highlight:true; text: veyra.hasSource ? "Открыть видео" : "Карта захвата"; onClicked: veyra.hasSource ? hub.page("min") : veyra.openCaptureDialog() }
@@ -207,7 +258,7 @@ Rectangle {
             GridLayout {
                 visible: !hub.choosing
                 Layout.fillWidth: true; columns: hub.slim ? 2 : 4; columnSpacing: 12; rowSpacing: 12
-                Tile { objectName:"host"; glyph:"cast"; text:"Пригласить друга"; hint:"Создать комнату"; onClicked: hub.open("host") }
+                Tile { objectName:"host"; glyph:"cast"; primary: true; text:"Пригласить друга"; hint:"Создать комнату"; onClicked: hub.open("host") }
                 Tile { objectName:"join"; glyph:"right"; text:"Стать гостем"; hint:"Войти по коду друга"; tint:"#b8b1ff"; onClicked: hub.open("join") }
                 Tile { objectName:"pad"; glyph:"gamepad"; text:"Геймпады"; hint:"Кнопки, стики и вибрация"; tint:"#a8c9ff"; onClicked: hub.open("pad") }
                 Tile { objectName:"image"; glyph:"sliders"; text:"Изображение"; hint:"Масштаб, цвет и эффекты"; tint:"#f3ca93"; onClicked: hub.page("pro") }
