@@ -192,10 +192,13 @@ const input8 = (() => {
       at: new Date().toISOString(),
       role: host ? 'owner' : 'guest',
       path: state === 'open' ? 'native' : 'panel',
-      ownerAcceptsEdges: ownerInput >= 2,
-      pollHz: Number($('padRate')?.value) || 250,
-      panel: { sentPackets: jsSent, rttMs: summary(jsRTT) },
     }
+    if (!host)
+      Object.assign(report, {
+        ownerAcceptsEdges: ownerInput >= 2,
+        pollHz: Number($('padRate')?.value) || 250,
+        panel: { sentPackets: jsSent, rttMs: summary(jsRTT) },
+      })
     if (!browserGuest) {
       try {
         report.go = JSON.parse(await api('input-stats'))
@@ -268,4 +271,6 @@ $('diagReset').onclick = async () => {
 for (const ev of ['focus', 'blur', 'visibilitychange'])
   (ev === 'visibilitychange' ? document : window).addEventListener(ev, () => input8.gate())
 window.addEventListener('pagehide', () => input8.close())
+if (browserGuest)
+  for (const id of ['nativeInput', 'padRate']) $(id).closest('label').hidden = true
 input8.label()
