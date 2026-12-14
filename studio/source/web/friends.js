@@ -63,7 +63,8 @@
       const avatar = document.createElement('span')
       avatar.className = 'avatar'
       avatar.setAttribute('aria-hidden', 'true')
-      avatar.textContent = (f.name.trim().match(/[\p{L}\p{N}]/gu) || ['?']).slice(0, 2).join('').toUpperCase()
+      const words = f.name.trim().split(/\s+/).map((w) => w.match(/[\p{L}\p{N}]/gu) || []).filter((w) => w.length)
+      avatar.textContent = (words.length > 1 ? [words[0][0], words[1][0]] : (words[0] || ['?']).slice(0, 2)).join('').toUpperCase()
       let hue = 0
       for (const ch of f.id) hue = (hue * 31 + ch.charCodeAt(0)) % 360
       avatar.style.setProperty('--hue', hue)

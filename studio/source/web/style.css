@@ -1283,6 +1283,8 @@ body:not(.guest) .underScreen > button { display: none; }
   font: 700 12px/1 'Segoe UI', sans-serif; color: hsl(var(--hue) 60% 88%); background: hsl(var(--hue) 35% 26%); border: 1px solid hsl(var(--hue) 40% 40%); }
 .avatar::after { content: ''; position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; background: #5b6068; border: 2px solid var(--card); }
 .avatar.online::after { background: var(--accent); }
+#people .avatar { margin-right: 0; color: hsl(var(--hue) 60% 88%); }
+[data-theme='light'] #people .avatar { color: hsl(var(--hue) 45% 26%); }
 #people .person { padding: 8px 10px; margin-top: 8px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line); }
 
 /* Motion */
