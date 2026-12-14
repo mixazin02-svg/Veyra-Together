@@ -337,6 +337,7 @@
                   <div class="row">
                     <select id="provider" aria-label="Ретранслятор">
                       <option value="auto">Прямое соединение</option>
+                      <option value="lan">Локальная сеть · без STUN/TURN</option>
                       <option value="metered">Через TURN · Metered</option>
                       <option value="custom">Через TURN · свой сервер</option>
                     </select>
@@ -656,6 +657,20 @@
                   <option value="1000">1000 Гц · 1 мс · эксперимент</option>
                 </select></label>
               <small id="inputPath"></small>
+              <fieldset id="deadZone" class="zone">
+                <legend>Мёртвые зоны</legend>
+                <label title="Отклонение стика, которое считается нулём. 10 % по осям — как в 8.x.">Стики
+                  <input id="stickZone" type="range" min="0" max="30" step="1" value="10"><b id="stickZoneValue">10 %</b></label>
+                <label title="По осям — как раньше. Радиальная не обрезает диагонали и почти прямые движения. С масштабом — движение начинается плавно от края зоны.">Форма
+                  <select id="zoneShape">
+                    <option value="axial">По осям · как в 8.x</option>
+                    <option value="radial">Радиальная</option>
+                    <option value="scaled">Радиальная с масштабом</option>
+                  </select></label>
+                <label title="Лёгкое нажатие курка ниже этого значения не передаётся">Курки
+                  <input id="triggerZone" type="range" min="0" max="30" step="1" value="0"><b id="triggerZoneValue">0 %</b></label>
+                <button type="button" id="zoneReset">По умолчанию</button>
+              </fieldset>
               <label
                 class="allow"
                 title="Вибрация выбранного контроллера от игры"

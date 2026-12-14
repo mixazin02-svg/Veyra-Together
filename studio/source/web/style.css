@@ -793,3 +793,8 @@ summary {
 
 #diag8 pre{max-height:260px;overflow:auto;font-size:11px;user-select:text}
 #diag8 .row{gap:6px}
+#deadZone{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:6px 0;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+#deadZone legend{color:var(--dim);font-size:12px;padding:0 4px}
+#deadZone input[type=range]{width:110px;vertical-align:middle;accent-color:var(--ok)}
+#deadZone b{display:inline-block;min-width:3.2em;font-weight:500;font-variant-numeric:tabular-nums;color:var(--dim)}
+#deadZone button{padding:4px 10px;font-size:12px}
