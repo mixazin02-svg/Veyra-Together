@@ -8,6 +8,7 @@
     <script defer src="peerjs.min.js"></script>
     <script defer src="app.js"></script>
     <script defer src="database.js"></script>
+    <script defer src="padart.js"></script>
     <script defer src="pads.js"></script>
     <script defer src="panel.js"></script>
     <script defer src="quality.js"></script>
@@ -107,6 +108,10 @@
           <div id="people"></div>
           <div class="note" id="friendsHint" aria-live="polite">Создай ID без регистрации. Друзья увидят тебя в сети, пока открыт Connect.</div>
         </article>
+        <figure id="flow" aria-label="Как это работает: видео идёт от владельца к другу, ввод геймпада — обратно">
+          <div class="node own"><span class="orb"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="18" height="17" rx="3.5"/><circle cx="12" cy="12" r="4"/><path d="M9.6 9.6l4.8 4.8M14.4 9.6l-4.8 4.8"/></svg></span><b>Xbox</b><small>Remote Play</small></div><div class="wire" aria-hidden="true"><i class="video"></i><i class="input"></i></div><div class="node own"><span class="orb"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></svg></span><b>ПК владельца</b><small>Veyra + Together</small></div><div class="wire" aria-hidden="true"><i class="video"></i><i class="input"></i></div><div class="node link"><span class="orb"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8l7.5 3v5.6c0 4.7-3.2 8.3-7.5 9.9-4.3-1.6-7.5-5.2-7.5-9.9V5.8z"/><rect x="9" y="10.5" width="6" height="5" rx="1"/><path d="M10.3 10.5V9a1.7 1.7 0 0 1 3.4 0v1.5"/></svg></span><b>Защищённый канал</b><small>WebRTC · DTLS · сверка</small></div><div class="wire" aria-hidden="true"><i class="video"></i><i class="input"></i></div><div class="node friend"><span class="orb"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></svg></span><b>ПК друга</b><small>Together</small></div><div class="wire" aria-hidden="true"><i class="video"></i><i class="input"></i></div><div class="node friend"><span class="orb"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258A4 4 0 0 0 17.32 5z"/></svg></span><b>Геймпад</b><small>у друга</small></div>
+          <figcaption><span class="legend video">видео и звук</span><span class="legend input">ввод геймпада</span><span class="you own">Ты здесь: слева</span><span class="you friend">Ты здесь: справа</span></figcaption>
+        </figure>
         <div class="setupGrid">
           <div id="bench">
             <article id="tester">
@@ -437,7 +442,7 @@
           <div class="left">
             <div hidden id="screen">
               <img id="still" hidden alt="Снимок выбранного окна Veyra"><video playsinline id="video" muted autoplay></video
-              ><output hidden id="hud"></output><span id="placeholder">Ожидание трансляции</span>
+              ><output hidden id="hud"></output><span id="placeholder"><svg aria-hidden="true" viewBox="0 0 160 110" class="wait"><defs><linearGradient id="waitGlow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9af4c0" stop-opacity=".22"/><stop offset="1" stop-color="#9af4c0" stop-opacity="0"/></linearGradient></defs><rect x="20" y="14" width="120" height="70" rx="9" fill="url(#waitGlow)" stroke="#9af4c066" stroke-width="2"/><path d="M62 98h36M80 84v14" stroke="#9af4c066" stroke-width="2" stroke-linecap="round"/><path class="tri" d="M72 36v26l22-13z" fill="#9af4c0"/><circle class="ring r1" cx="80" cy="49" r="22" fill="none" stroke="#9af4c0"/><circle class="ring r2" cx="80" cy="49" r="22" fill="none" stroke="#9af4c0"/></svg><b>Ожидание трансляции</b><small>Видео появится, когда владелец подтвердит показ</small></span>
             </div>
             <p id="info" role="status"></p>
             <article id="exchange" hidden>

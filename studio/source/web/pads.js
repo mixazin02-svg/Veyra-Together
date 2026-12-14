@@ -283,29 +283,8 @@ for (const [id, title] of Object.entries(artNames))
   skin.add(new Option(title, id))
 const canvas = $('padImage'),
   ctx = canvas.getContext('2d')
-const sheets = new Map()
 let lastPaint = '',
   rendered = ''
-function sheet(id) {
-  if (!sheets.has(id)) {
-    const pic = new Image()
-    pic.src = 'pads/' + id + '.png'
-    sheets.set(id, null)
-    Promise.all([
-      pic.decode(),
-      fetch('pads/' + id + '.json').then((r) => r.json()),
-    ])
-      .then(([, data]) => {
-        sheets.set(id, { pic, data })
-        lastPaint = ''
-      })
-      .catch(() => {
-        sheets.set(id, false)
-        lastPaint = ''
-      })
-  }
-  return sheets.get(id)
-}
 function drawController(pad) {
   const model = pad?.model || { layout: 'xbox', art: 'classic' }
   const id = skin.value || model.art,
@@ -321,149 +300,13 @@ function drawController(pad) {
   ].join(':')
   if (stamp === lastPaint) return
   lastPaint = stamp
-  const builtin = id === 'classic' || id === 'sym'
-  const image = builtin ? null : sheet(id)
   if (rendered !== id) {
     rendered = id
     skin.options[0].text = 'Авто · ' + artNames[model.art]
   }
-  canvas.dataset.skin = image ? id : builtin ? id : 'loading'
+  canvas.dataset.skin = id
   canvas.setAttribute('aria-label', artNames[id])
-  ctx.resetTransform()
-  ctx.clearRect(0, 0, canvas.width, canvas.height)
-  function place(w, h) {
-    const zoom = Math.min(canvas.width / w, canvas.height / h)
-    ctx.translate((canvas.width - w * zoom) / 2, (canvas.height - h * zoom) / 2)
-    ctx.scale(zoom, zoom)
-  }
-  function disc(x, y, r, fill, line = '#888892', size = 2) {
-    ctx.beginPath()
-    ctx.arc(x, y, r, 0, Math.PI * 2)
-    ctx.fillStyle = fill
-    ctx.fill()
-    if (line) {
-      ctx.strokeStyle = line
-      ctx.lineWidth = size
-      ctx.stroke()
-    }
-  }
-  if (!image) {
-    const sym = id === 'sym'
-    place(560, 320)
-    const path = new Path2D(consolePaths[Number(sym)])
-    ctx.fillStyle = '#24242a'
-    ctx.strokeStyle = '#888891'
-    ctx.lineWidth = 3
-    ctx.fill(path)
-    ctx.stroke(path)
-    const symbol = (x, y, n, s, r = 17) => {
-      disc(x, y, r, on(n) ? '#73e2ad' : '#121215')
-      ctx.fillStyle = on(n) ? '#141417' : '#f3f3f5'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.font = 'bold 17px Segoe UI,sans-serif'
-      ctx.fillText(s, x, y)
-    }
-    const names = labelSets[model.layout]
-    ;[
-      [455, 224],
-      [500, 176],
-      [410, 176],
-      [455, 128],
-    ].forEach(([x, y], i) => symbol(x, y, i, names[i], 20))
-    for (let i = 0; i < 2; i++) {
-      const x = i ? 355 : sym ? 205 : 117,
-        y = i || sym ? 242 : 166
-      disc(x, y, 39, '#111115')
-      disc(
-        x + axes[i * 2] * 13,
-        y + axes[i * 2 + 1] * 13,
-        28,
-        on(10 + i) ? '#73e2ad' : '#424249',
-      )
-      symbol(i ? 448 : 112, 73, 4 + i, names[4 + i], 21)
-      symbol(i ? 448 : 112, 24, 6 + i, names[6 + i], 20)
-      symbol(
-        i ? (sym ? 370 : 333) : sym ? 190 : 228,
-        sym ? 90 : 113,
-        8 + i,
-        i ? '≡' : '−',
-        15,
-      )
-    }
-    if (sym) {
-      ctx.strokeStyle = '#73737d'
-      ctx.lineWidth = 2
-      ctx.strokeRect(220, 75, 120, 67)
-    }
-    const dx = sym ? 108 : 212,
-      dy = sym ? 176 : 232
-    ;[
-      [0, -35],
-      [0, 35],
-      [-35, 0],
-      [35, 0],
-    ].forEach(([x, y], i) => symbol(x + dx, y + dy, 12 + i, names[12 + i]))
-    return
-  }
-  const { pic, data } = image
-  const crop = { g7: [220, 15, 840, 910], tegenaria: [30, 0, 1220, 915] }[
-    id
-  ] || [0, 0, data.overlay_width, data.overlay_height]
-  place(crop[2], crop[3])
-  ctx.translate(-crop[0], -crop[1])
-  for (const e of data.elements) {
-    const [sx, sy, w, h] = e.mapping
-    let [x, y] = e.pos,
-      pressed = false,
-      index
-    if (e.type === 0) {
-    } else if (e.type === 2) {
-      index = {
-        0: 0,
-        1: 1,
-        2: 2,
-        3: 3,
-        4: 8,
-        6: 9,
-        9: 4,
-        10: 5,
-        11: 12,
-        12: 13,
-        13: 14,
-        14: 15,
-      }[e.code]
-      if (id === 'switch' && index < 4) index = [1, 0, 3, 2][index]
-      pressed = index !== undefined && on(index)
-    } else if (e.type === 5) {
-      x += axes[e.side * 2] * e.stick_radius
-      y += axes[e.side * 2 + 1] * e.stick_radius
-      pressed = on(10 + e.side)
-    } else if (e.type === 6) {
-      pressed = on(6 + e.side)
-    } else if (e.type === 8) {
-      ctx.drawImage(pic, sx, sy, w, h, x, y, w, h)
-      ;[
-        [0.5, 0.18],
-        [0.5, 0.82],
-        [0.18, 0.5],
-        [0.82, 0.5],
-      ].forEach(([a, b], n) => {
-        if (on(12 + n)) disc(x + w * a, y + h * b, w * 0.115, '#74edb5', null)
-      })
-      continue
-    } else continue
-    ctx.drawImage(pic, sx, sy + (pressed ? h + 3 : 0), w, h, x, y, w, h)
-    if (pressed)
-      disc(
-        x + w / 2,
-        y + h / 2,
-        Math.min(w, h) * 0.47,
-        '#7bf9c344',
-        '#8affc6',
-        Math.max(2, w / 24),
-      )
-  }
+  padArt.draw(ctx, canvas, id, model.layout, labelSets[model.layout], axes, amount)
 }
 
 // Both transports target exactly the selected local controller. Motor power

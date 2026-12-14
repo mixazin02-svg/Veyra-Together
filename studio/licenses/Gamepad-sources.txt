@@ -1,3 +1,7 @@
+Since Veyra Together 9.3.2 the sprite sheets below are no longer shipped: all controller
+silhouettes are drawn as vectors by studio/source/web/padart.js. The notice is kept for
+older packages.
+
 Controller images in Veyra Connect 1.4
 ========================================
 These are independently distributed community presets, not official vendor artwork.
