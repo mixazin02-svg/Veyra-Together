@@ -1,9 +1,9 @@
-name: Portable Together 9.3.1 Alpha
+name: Portable Together 9.3.2 Alpha
 on:
   push:
     # The work branch builds and uploads the ZIP as an artifact; only release/video9 publishes.
     branches: ['release/video9', 'claude/optimistic-knuth-m14cu3']
-    paths: ['.github/workflows/portable9.yml','portable931-notes.md']
+    paths: ['.github/workflows/portable9.yml','portable932-notes.md']
   workflow_dispatch:
 permissions:
   contents: write
@@ -32,7 +32,7 @@ jobs:
           CGO_ENABLED: '1'
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN' -v .
+          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTP|SplitNAL' -v .
       - name: Compile Live and test native player
         run: ./studio/media8.ps1
       - uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005
@@ -84,7 +84,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-9.3.1-Alpha-NVIDIA-win64-portable
+          name: Veyra-Together-9.3.2-Alpha-NVIDIA-win64-portable
           path: portable.zip
           retention-days: 14
           compression-level: 0
@@ -94,9 +94,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          $file='Veyra-Together-9.3.1-Alpha-NVIDIA-win64-portable.zip'
-          $tag='v9.3.1-alpha.1'
+          $file='Veyra-Together-9.3.2-Alpha-NVIDIA-win64-portable.zip'
+          $tag='v9.3.2-alpha.1'
           Move-Item portable.zip $file
           $hash=(Get-FileHash $file).Hash.ToLower()
-          Add-Content portable931-notes.md "`nSHA-256 полной сборки · $hash"
-          gh release create $tag $file --target $env:GITHUB_SHA --prerelease --title "Veyra Together 9.3.1 Alpha · NVIDIA x64 · без встроенного WebView2" --notes-file portable931-notes.md
+          Add-Content portable932-notes.md "`nSHA-256 полной сборки · $hash"
+          gh release create $tag $file --target $env:GITHUB_SHA --prerelease --title "Veyra Together 9.3.2 Alpha · NVIDIA x64 · автопереподключение и RTP-плеер" --notes-file portable932-notes.md

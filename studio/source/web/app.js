@@ -48,9 +48,10 @@ async function api(path, body = null) {
   if (s === 'end') throw Error('Сеанс остановлен. Закрой окно.')
   return s
 }
-async function finish(reason = '') {
+async function finish(reason = '', resume = false) {
   if (ending) return
   ending = true
+  clearTimeout(resumeTimer)
   nativeVideo.stop()
   input8.close()
   stopMotor()
@@ -71,9 +72,15 @@ async function finish(reason = '') {
     await api('stop')
   } catch {}
   const back = document.createElement('button')
-  back.textContent = 'К началу'
-  back.onclick = () => location.reload()
+  back.textContent = resume ? 'Отменить переподключение' : 'К началу'
+  back.onclick = () => {
+    sessionStorage.removeItem(resumeKey)
+    location.reload()
+  }
   $('error').after(back)
+  if (resume) setTimeout(() => {
+    if (sessionStorage.getItem(resumeKey)) location.reload()
+  }, 1500)
 }
 window.addEventListener('pagehide', () => {
   stopTracks()
@@ -376,7 +383,13 @@ $('join').onclick = async () => {
     $('owner').disabled = false
   }
 }
-$('end').onclick = () => finish()
+$('end').onclick = () => {
+  if (ending) return
+  send({ bye: true })
+  sessionStorage.removeItem(resumeKey)
+  // Let the goodbye leave before the connection closes.
+  setTimeout(() => finish(), link?.open ? 150 : 0)
+}
 $('video').onplaying = () => show('placeholder', false)
 $('mute').onclick = async () => {
   const v = $('video')
@@ -401,8 +414,10 @@ async function start(code) {
   show('hostTools', false)
   show('guestTools', false)
   $('room').textContent = '······'
-  say('Подключение к PeerJS…')
-  if (host) {
+  say(resuming ? 'Восстанавливаем сеанс ' + code + '…' : 'Подключение к PeerJS…')
+  roomNow = code
+  if (resuming) resumeDeadline()
+  else if (host) {
     clearTimeout(timeout)
     timeout = setTimeout(fallbackDirect, 12000)
   } else
@@ -437,6 +452,10 @@ async function start(code) {
   })
   peer.on('error', (e) => {
     if (peer !== originalPeer) return
+    if (resuming && !link?.open && !ending && ['peer-unavailable', 'unavailable-id', 'network', 'socket-error', 'server-error', 'socket-closed', 'disconnected'].includes(e.type)) {
+      retryResume()
+      return
+    }
     if (
       ending ||
       (link?.open &&
@@ -474,14 +493,18 @@ async function start(code) {
   peer.on('open', () => {
     if (peer !== originalPeer || link || ending) return
     clearTimeout(timeout)
+    if (resuming) resumeDeadline()
     $('room').textContent = code
     show('copyRoom', host)
     show('manualSwitch', host)
     if (host) {
-      say(
-        'Отправь другу шесть цифр. Пусть он запустит Veyra, выберет «Я гость» и введёт код. До подтверждения показ выключен.',
-      )
-      deadline(600000, 'Время ожидания истекло.')
+      if (resuming) say('Комната ' + code + ' открыта снова. Ждём второй ПК…')
+      else {
+        say(
+          'Отправь другу шесть цифр. Пусть он запустит Veyra, выберет «Я гость» и введёт код. До подтверждения показ выключен.',
+        )
+        deadline(600000, 'Время ожидания истекло.')
+      }
     } else
       attach(
         peer.connect(roomID, {
@@ -503,12 +526,19 @@ function attach(c) {
   show('manualSwitch', false)
   link = c
   say('Устанавливаем защищённое соединение…')
-  deadline(
-    35000,
-    'Не удалось связать два ПК. Проверь сеть, доступность PeerJS и ограничения NAT.',
-  )
-  c.on('error', fail)
-  c.on('close', () => finish('Друг отключился.'))
+  if (resuming) resumeDeadline()
+  else
+    deadline(
+      35000,
+      'Не удалось связать два ПК. Проверь сеть, доступность PeerJS и ограничения NAT.',
+    )
+  c.on('error', (e) => {
+    if (c === link) fail(e)
+  })
+  c.on('close', () => {
+    if (c !== link) return // an attempt abandoned while resuming
+    farewell ? finish('Друг завершил сеанс.') : lost('Связь с другом потеряна.')
+  })
   c.on('data', (m) => receive(m).catch(fail))
   const connected = async () => {
     try {
@@ -553,7 +583,7 @@ function attach(c) {
         const n=new DataView(data).getUint32(0), stamp=padTimes[n%256]
         if(stamp?.seq===n){padRTT=Math.round(performance.now()-stamp.at);echoAt=performance.now();input8.rttSample(padRTT)}
       }
-      fast.onclose = () => finish('Канал управления закрыт.')
+      fast.onclose = () => lost('Канал управления закрыт.')
       // 9.2: a short network outage keeps the session. Browsers bring ICE back
       // by themselves while the route exists; input is released meanwhile (the
       // owner's module lets go after 300 ms without packets).
@@ -564,6 +594,8 @@ function attach(c) {
           if (!outage) outage = performance.now()
           $('padState').textContent = 'Связь прервалась · кнопки отпущены · восстанавливаем…'
           input8.outage?.(true)
+        } else if (pc.connectionState === 'failed') {
+          lost('Связь потеряна полностью.')
         } else if (pc.connectionState === 'connected' && outage) {
           const lost = Math.round((performance.now() - outage) / 100) / 10
           outage = 0
@@ -582,6 +614,7 @@ function attach(c) {
       $('check').textContent = String(
         new DataView(hash).getUint32(0) % 1000000,
       ).padStart(6, '0')
+      sessionPrint = fingerprints
       show('checkBox')
       show('hostTools', host)
       show('guestTools', !host)
@@ -601,6 +634,14 @@ function attach(c) {
           : 'Назови владельцу число «Сверка». Дождись подтверждения показа.',
       )
       deadline(600000, 'Время подтверждения истекло.')
+      if (resuming) {
+        send({ resumeProof: await resumeProof(resuming.secret, host ? 'owner' : 'guest', fingerprints) })
+        resumeWait = setTimeout(() => {
+          if (!resumed && !ending)
+            say('Ключ прошлого сеанса не подтвердился. Сверьте число голосом, как при первом подключении.')
+        }, 8000)
+        if (proofWaiting) checkResume(proofWaiting)
+      }
       let last = performance.now()
       c.on('data', (m) => {
         if (m?.pong) last = performance.now()
@@ -608,7 +649,7 @@ function attach(c) {
       const timer = setInterval(() => {
         if (ending) return clearInterval(timer)
         if (performance.now() - last > 12000)
-          return finish('Нет ответа от второго ПК.')
+          return lost('Нет ответа от второго ПК.')
         send({ ping: performance.now() })
       }, 1500)
     } catch (e) {
@@ -658,6 +699,18 @@ async function sendApprovedStream(){
 async function receive(m) {
   if (!m || typeof m !== 'object' || ending) return
   if(m.vt6){nativeVideo.handle(m);return}
+  if (m.bye === true) {
+    farewell = true
+    return
+  }
+  if (!host && ready && typeof m.resume === 'string' && /^[0-9a-f]{64}$/.test(m.resume)) {
+    resumeSecret = m.resume
+    return
+  }
+  if (typeof m.resumeProof === 'string') {
+    await checkResume(m.resumeProof)
+    return
+  }
   if (m.caps && typeof m.caps === 'object') {
     input8.caps(m.caps)
     return
@@ -703,6 +756,7 @@ async function receive(m) {
     $('session').classList.add('live')
     send({ answer: pc.localDescription.sdp })
     ready = true
+    resumeSettled()
     closeTest()
     show('hudButton')
     show(
@@ -729,7 +783,11 @@ async function receive(m) {
         : 'Идёт показ без звука. ') +
         'Передавай управление только тому, кому доверяешь.',
     )
+    if (resumed) say('Показ восстановлен автоматически. Управление у тебя: передай его снова, когда будете готовы.')
     $('control').disabled = !prepared
+    resumeSecret = hex(crypto.getRandomValues(new Uint8Array(32)))
+    send({ resume: resumeSecret })
+    resumeSettled()
   } else if (!host && ready && armed && typeof m.focused === 'boolean') {
     if (!m.focused) stopMotor()
     say(
@@ -1755,3 +1813,168 @@ if (browserGuest) {
     if (/^\d{6}$/.test(short)) $('code').value = short
   })
 }
+
+// 9.3.2: automatic resume after a full disconnect. Once a verified session
+// shows video the owner sends a fresh random key over the encrypted channel.
+// If the connection is lost without a goodbye, both panels reload and meet
+// again in the same room (PeerJS code only, within 90 s). Each side proves
+// the old key bound to the new DTLS fingerprints, so the voice check is not
+// repeated; without a valid proof the usual check applies. Control always
+// returns to the owner: it must be passed again by hand.
+const resumeKey = 'vt932Resume'
+const resumeWindow = 90000
+const resumeFields = ['quality', 'codec', 'adaptive', 'priority', 'engine', 'nativeRate', 'nativeCodec', 'nativeSize', 'nativeFPS', 'live8', 'renderFeed', 'nativeAdaptive', 'sound', 'source', 'nativeWindow', 'cap']
+let resuming = null,
+  resumed = false,
+  resumeSecret = '',
+  resumeTimer,
+  settleTimer,
+  resumeWait,
+  proofWaiting = '',
+  sessionPrint = '',
+  roomNow = '',
+  farewell = false,
+  resumeCount = 0
+const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('')
+async function resumeProof(secret, who, prints) {
+  const raw = new Uint8Array(secret.match(/../g).map((h) => parseInt(h, 16)))
+  const k = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  return hex(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode('vt-resume|' + who + '|' + prints)))
+}
+function settingsSnapshot() {
+  const out = {}
+  for (const id of resumeFields) {
+    const el = $(id)
+    if (el) out[id] = el.type === 'checkbox' ? el.checked : el.value
+  }
+  // Device ids may change after a reload: the label finds the card again.
+  out.sourceLabel = $('source').selectedOptions[0]?.text || ''
+  return out
+}
+function restoreSettings(saved, ids) {
+  for (const id of ids) {
+    const el = $(id)
+    if (!el || !(id in saved)) continue
+    if (el.type === 'checkbox') el.checked = saved[id] === true
+    else if (el.tagName !== 'SELECT' || [...el.options].some((o) => o.value === saved[id])) el.value = saved[id]
+    else continue
+    el.onchange?.()
+  }
+}
+// lost ends the session; a verified session that showed video resumes.
+function lost(reason) {
+  if (ending) return
+  if (farewell) return finish('Друг завершил сеанс.')
+  const count = resuming ? resuming.count : resumeCount
+  if (ready && resumeSecret && !farewell && /^\d{6}$/.test(roomNow) && count < 3) {
+    sessionStorage.setItem(resumeKey, JSON.stringify({
+      code: roomNow, host, secret: resumeSecret, at: Date.now(), count: count + 1,
+      settings: host ? settingsSnapshot() : {},
+    }))
+    finish(reason + ' Переподключаемся автоматически…', true)
+    return
+  }
+  finish(reason)
+}
+function resumeDeadline() {
+  clearTimeout(timeout)
+  const left = resuming.at + resumeWindow - Date.now()
+  timeout = setTimeout(() => finish('Второй ПК не вернулся. Начни новый сеанс.'), Math.max(1000, left))
+}
+function retryResume() {
+  const old = peer
+  peer = null
+  link = null
+  old?.destroy()
+  resumeDeadline()
+  if (Date.now() > resuming.at + resumeWindow - 3000) return finish('Второй ПК не вернулся. Начни новый сеанс.')
+  say('Ждём второй ПК в комнате ' + resuming.code + '…')
+  clearTimeout(resumeTimer)
+  resumeTimer = setTimeout(() => {
+    if (!ending && !link) start(resuming.code).catch((e) => finish(e.message))
+  }, host ? 2500 : 2000)
+}
+async function checkResume(proof) {
+  if (!resuming || resumed || ending) return
+  if (!sessionPrint) {
+    proofWaiting = proof
+    return
+  }
+  proofWaiting = ''
+  const want = await resumeProof(resuming.secret, host ? 'guest' : 'owner', sessionPrint)
+  let diff = want.length ^ proof.length
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ (proof.charCodeAt(i) || 0)
+  if (diff) return
+  resumed = true
+  clearTimeout(resumeWait)
+  $('checkBox').classList.add('resumed')
+  if (!host) {
+    say('Сеанс восстановлен: ключ прошлого сеанса совпал. Ждём показ, управление снова у владельца.')
+    return
+  }
+  say('Сеанс восстановлен: ключ прошлого сеанса совпал. Возвращаем показ…')
+  resumeShow().catch((e) => error(e.message))
+}
+// The owner brings the show back where no Windows picker is needed: a
+// capture card or the Native window. A window picked in Windows needs a click.
+async function resumeShow() {
+  const saved = resuming.settings || {}
+  restoreSettings(saved, ['engine', 'quality', 'codec', 'adaptive', 'priority', 'nativeRate', 'nativeCodec', 'nativeSize', 'nativeFPS', 'live8', 'renderFeed', 'nativeAdaptive', 'sound', 'cap'])
+  const wait = async (ok, ms) => {
+    for (const end = performance.now() + ms; !ok() && performance.now() < end; ) await new Promise((r) => setTimeout(r, 150))
+    return ok()
+  }
+  const native = nativeVideo.selected()
+  if (native) {
+    if (!(await wait(() => [...$('nativeWindow').options].some((o) => o.value === saved.nativeWindow), 4000)))
+      return say('Сеанс восстановлен. Выбери окно Veyra, нажми «Предпросмотр» и «Показать».')
+    restoreSettings(saved, ['nativeWindow'])
+  } else if (saved.source) {
+    await $('refresh').onclick()
+    restoreSettings(saved, ['source'])
+    if ($('source').value !== saved.source && saved.sourceLabel) {
+      const same = [...$('source').options].find((o) => o.value && o.text === saved.sourceLabel)
+      if (same) $('source').value = same.value
+    }
+    if (!$('source').value)
+      return say('Сеанс восстановлен. Карта захвата не найдена: выбери источник, нажми «Предпросмотр» и «Показать».')
+  } else return say('Сеанс восстановлен. Windows просит выбрать окно заново: нажми «Предпросмотр» и «Показать».')
+  if ($('sound').value === 'app') await wait(() => $('program').value !== '' || $('program').options.length > 1, 4000)
+  if (ending) return
+  error('')
+  await $('preview').onclick()
+  if (ending || $('approve').hidden) return
+  $('approve').click()
+}
+function resumeSettled() {
+  // A session that holds for two minutes earns three fresh resumes.
+  clearTimeout(settleTimer)
+  settleTimer = setTimeout(() => {
+    resumeCount = 0
+    if (resuming) resuming.count = 0
+  }, 120000)
+}
+window.addEventListener('load', () => {
+  let rec = null
+  try {
+    rec = JSON.parse(sessionStorage.getItem(resumeKey) || 'null')
+  } catch {}
+  sessionStorage.removeItem(resumeKey)
+  if (
+    !rec ||
+    typeof rec.code !== 'string' ||
+    !/^\d{6}$/.test(rec.code) ||
+    typeof rec.secret !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(rec.secret) ||
+    !Number.isFinite(rec.at) ||
+    Date.now() - rec.at > resumeWindow ||
+    Date.now() < rec.at ||
+    (rec.host && browserGuest)
+  )
+    return
+  resuming = { code: rec.code, host: rec.host === true, secret: rec.secret, at: rec.at, count: Math.min(3, rec.count | 0), settings: rec.settings || {} }
+  resumeCount = resuming.count
+  role(resuming.host)
+  $('mode').value = 'short'
+  start(resuming.code).catch((e) => finish(e.message))
+})

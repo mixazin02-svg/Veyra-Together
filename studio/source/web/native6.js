@@ -12,7 +12,8 @@ const nativeVideo = (() => {
     retries = 0,
     stalled = false,
     monitor,
-    remoteCodec
+    remoteCodec,
+    nativeRTP = false
   const selected = () => host && ['native', 'rtp'].includes($('engine').value)
   function closeReceiver() {
     clearInterval(monitor)
@@ -120,6 +121,7 @@ const nativeVideo = (() => {
   function stop() {
     closeReceiver()
     integrated = false
+    nativeRTP = false
     stalled = false
     retries = 0
     const old = socket
@@ -291,7 +293,22 @@ const nativeVideo = (() => {
     ws.onmessage = (e) => {
       if (ws !== socket || ending) return
       const m = JSON.parse(e.data)
-      if (m.error) return failed(m.error)
+      if (m.error) {
+        // 9.3.1 Native RTP: a lost stream restarts the owner's RTP once or
+        // twice, as the browser receiver does.
+        if (nativeRTP && m.retry === true && ready && retries < 2 && link?.open) {
+          retries++
+          socket = null
+          ws.close()
+          phase = 'accepted'
+          stalled = false
+          status('Восстанавливаем RTP…')
+          send({ vt6: 'retry' })
+          deadline(35000, 'Не удалось восстановить видео.')
+          return
+        }
+        return failed(m.error)
+      }
       if (m.sdp) {
         phase = host ? 'offered' : 'waiting'
         send({ vt6: host ? 'offer' : 'answer', sdp: m.sdp })
@@ -299,8 +316,28 @@ const nativeVideo = (() => {
       if (typeof m.rate === 'number') {
         viewerFocus = m.focus === true
         stamp = performance.now()
-        if (integrated) {
+        if (integrated && !nativeRTP) {
           status('RTP · ' + m.details + ' · ' + m.rate.toFixed(1) + ' Мбит/с')
+          return
+        }
+        if (nativeRTP) {
+          stalled = m.stalled === true
+          status(
+            stalled
+              ? 'Нет новых кадров · ввод приостановлен'
+              : 'RTP · плеер Together · ' +
+                  m.rate.toFixed(1) +
+                  ' Мбит/с · ' +
+                  String(m.details || '').slice(0, 160) +
+                  (typeof m.player === 'string' && m.player
+                    ? ' · ' + m.player.slice(0, 120)
+                    : '') +
+                  ' · F — полный экран, Q — выход',
+          )
+          if (m.frames && phase === 'waiting') {
+            phase = 'playing'
+            send({ vt6: 'received' })
+          }
           return
         }
         status(
@@ -345,9 +382,14 @@ const nativeVideo = (() => {
       }
       integrated = m.rtp === true
       remoteCodec = m.codec
+      // Native RTP feeds VTPlay with raw H.264, so only H.264 qualifies.
+      const rtpPlayer = integrated && m.codec === 'h264'
       $('nativeHw').parentElement.hidden = integrated
       $('player8').parentElement.hidden = integrated
-      $('gpu9').parentElement.hidden = integrated
+      $('rtpWindow').parentElement.hidden = !rtpPlayer
+      $('rtpWindow').checked =
+        rtpPlayer && localStorage.getItem('vt931RtpWindow') === '1'
+      $('gpu9').parentElement.hidden = integrated && !$('rtpWindow').checked
       phase = 'asked'
       $('askText').textContent =
         'Открыть прямой поток ' +
@@ -359,10 +401,12 @@ const nativeVideo = (() => {
         ' · до ' +
         m.rate +
         ' Мбит/с ' +
-        (integrated ? 'в Together' : 'в отдельном окне') +
+        (integrated ? 'по RTP' : 'в отдельном окне') +
         '? Сверьте число по голосу.'
       show('nativeAsk')
       $('nativeAsk').scrollIntoView({ block: 'center' })
+      // 9.3.2: a resumed session keeps the guest's earlier consent.
+      if (resumed) $('nativeYes').click()
       return
     }
     if (
@@ -405,6 +449,11 @@ const nativeVideo = (() => {
     if (typeof m.sdp !== 'string' || m.sdp.length > 32768) return
     if (!host && m.vt6 === 'offer' && phase === 'accepted') {
       phase = 'connecting'
+      if (integrated && remoteCodec === 'h264' && $('rtpWindow').checked) {
+        nativeRTP = true
+        start({ Op: 'guest', RTP: true, SDP: m.sdp, GPU9: $('gpu9').checked })
+        return
+      }
       if (integrated) {
         answerRTP(m.sdp).catch((e) => {
           if (!ending) failed(e.message)
@@ -431,10 +480,15 @@ const nativeVideo = (() => {
   $('nativeYes').onclick = () => {
     if (phase !== 'asked' || ending) return
     phase = 'accepted'
+    if (!$('rtpWindow').parentElement.hidden)
+      localStorage.setItem('vt931RtpWindow', $('rtpWindow').checked ? '1' : '0')
     show('nativeAsk', false)
     status('Подключение Native…')
     send({ vt6: 'accept' })
     deadline(55000, 'Видеоканал Native недоступен. Выбери WebView2.')
+  }
+  $('rtpWindow').onchange = () => {
+    if (integrated) $('gpu9').parentElement.hidden = !$('rtpWindow').checked
   }
   $('nativeNo').onclick = () => {
     if (phase === 'asked') {

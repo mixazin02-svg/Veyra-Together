@@ -172,29 +172,6 @@ func nativePC(local bool) (*rtc.PeerConnection, error) {
 	se.SetNetworkTypes([]rtc.NetworkType{rtc.NetworkTypeUDP4, rtc.NetworkTypeUDP6})
 	return rtc.NewAPI(rtc.WithSettingEngine(se)).NewPeerConnection(config)
 }
-func videoDescription(ctx context.Context, pc *rtc.PeerConnection, offer bool) (string, error) {
-	var s rtc.SessionDescription
-	var err error
-	if offer {
-		s, err = pc.CreateOffer(nil)
-	} else {
-		s, err = pc.CreateAnswer(nil)
-	}
-	if err != nil {
-		return "", err
-	}
-	gathered := rtc.GatheringCompletePromise(pc)
-	if err = pc.SetLocalDescription(s); err != nil {
-		return "", err
-	}
-	select {
-	case <-ctx.Done():
-		return "", ctx.Err()
-	case <-gathered:
-	case <-time.After(5 * time.Second):
-	}
-	return pc.LocalDescription().SDP, nil
-}
 func applyDescription(pc *rtc.PeerConnection, offer bool, s string) error {
 	if len(s) > 32768 || !strings.Contains(s, "m=application ") || strings.Contains(s, "m=video ") || strings.Contains(s, "m=audio ") {
 		return errors.New("Неверное описание видеоканала")
@@ -286,6 +263,10 @@ func (b *bridge) nativeSocket(w http.ResponseWriter, r *http.Request, origin, ke
 	}()
 	if req.RTP && host {
 		b.serveRTP(ctx, req, in, emit, fail)
+		return
+	}
+	if req.RTP {
+		b.receiveRTP(ctx, req, emit, fail)
 		return
 	}
 	pc, e := nativePC(false)

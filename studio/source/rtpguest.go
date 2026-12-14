@@ -1,0 +1,393 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/pion/interceptor"
+	"github.com/pion/interceptor/pkg/nack"
+	"github.com/pion/rtcp"
+	"github.com/pion/rtp"
+	"github.com/pion/rtp/codecs"
+	rtc "github.com/pion/webrtc/v4"
+)
+
+// Native RTP for the guest (9.3.1): the owner keeps its RTP path (serveRTP,
+// H.264 with NACK, PLI and adaptive bitrate). Instead of the browser's
+// <video> element the guest bridge receives the track itself and hands raw
+// H.264 Annex-B to VTPlay, which decodes and presents the newest frame.
+//
+// Frames are assembled on the RTP marker bit, not on the next frame's first
+// packet, so a complete frame leaves at once. An access unit delimiter is
+// appended after every frame: the decoder's H.264 parser closes the frame
+// when it sees it instead of waiting for the next one. After any loss the
+// sink waits for an IDR and asks the owner for one with PLI.
+
+var audNAL = []byte{0, 0, 0, 1, 9, 0xf0}
+
+const (
+	rtpLossWait   = 100 * time.Millisecond // time a gap may wait for NACK retransmission
+	rtpMaxPending = 2048                   // packets held while a gap waits
+	pliEvery      = 300 * time.Millisecond
+)
+
+func videoDescription(ctx context.Context, pc *rtc.PeerConnection, offer bool) (string, error) {
+	var s rtc.SessionDescription
+	var err error
+	if offer {
+		s, err = pc.CreateOffer(nil)
+	} else {
+		s, err = pc.CreateAnswer(nil)
+	}
+	if err != nil {
+		return "", err
+	}
+	gathered := rtc.GatheringCompletePromise(pc)
+	if err = pc.SetLocalDescription(s); err != nil {
+		return "", err
+	}
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-gathered:
+	case <-time.After(5 * time.Second):
+	}
+	return pc.LocalDescription().SDP, nil
+}
+
+func h264Capability() rtc.RTPCodecCapability {
+	return rtc.RTPCodecCapability{MimeType: rtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", RTCPFeedback: []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}}}
+}
+
+// rtpGuestPC receives one H.264 track. NACKs go out every 20 ms so a lost
+// packet usually returns well inside rtpLossWait.
+func rtpGuestPC(local bool) (*rtc.PeerConnection, error) {
+	me := &rtc.MediaEngine{}
+	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: h264Capability(), PayloadType: 105}, rtc.RTPCodecTypeVideo); e != nil {
+		return nil, e
+	}
+	ir := &interceptor.Registry{}
+	if e := rtc.ConfigureNackWithOptions(me, ir, []nack.GeneratorOption{nack.GeneratorInterval(20 * time.Millisecond), nack.GeneratorSize(1024)}); e != nil {
+		return nil, e
+	}
+	if e := rtc.ConfigureRTCPReports(ir); e != nil {
+		return nil, e
+	}
+	se := rtc.SettingEngine{}
+	se.SetIncludeLoopbackCandidate(local)
+	config := rtc.Configuration{}
+	if !local {
+		config.ICEServers = []rtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}
+	}
+	return rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(config)
+}
+
+// applyRTPOffer accepts only the owner's single video section.
+func applyRTPOffer(pc *rtc.PeerConnection, sdp string) error {
+	if len(sdp) > 32768 || strings.Count(sdp, "m=video ") != 1 || strings.Contains(sdp, "m=audio ") || strings.Contains(sdp, "m=application ") || !strings.Contains(strings.ToLower(sdp), "h264/90000") {
+		return errors.New("Неверное приглашение RTP")
+	}
+	return pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeOffer, SDP: sdp})
+}
+
+// frameAssembler orders packets by sequence number and returns whole frames
+// (first packet after the previous marker up to the next marker).
+type frameAssembler struct {
+	started bool
+	next    uint16
+	pending map[uint16]*rtp.Packet
+	stalled time.Time
+	lost    bool // a frame was skipped since the last call to takeLoss
+}
+
+func newFrameAssembler() *frameAssembler {
+	return &frameAssembler{pending: map[uint16]*rtp.Packet{}}
+}
+
+func (a *frameAssembler) takeLoss() bool {
+	l := a.lost
+	a.lost = false
+	return l
+}
+
+// push stores a packet and returns the frames it completed, each as its
+// packets in order.
+func (a *frameAssembler) push(p *rtp.Packet, now time.Time) [][]*rtp.Packet {
+	if !a.started {
+		// The first packets may start mid-frame: begin after the first marker.
+		if p.Marker {
+			a.started = true
+			a.next = p.SequenceNumber + 1
+		}
+		return nil
+	}
+	d := int16(p.SequenceNumber - a.next)
+	if d < 0 {
+		return nil // late duplicate or retransmission of a skipped frame
+	}
+	if d > 1500 {
+		// Sequence jump (sender restart): start over at the next marker.
+		a.reset()
+		a.lost = true
+		return a.push(p, now)
+	}
+	a.pending[p.SequenceNumber] = p
+	var out [][]*rtp.Packet
+	for {
+		frame := a.complete()
+		if frame == nil {
+			break
+		}
+		out = append(out, frame)
+	}
+	if len(a.pending) == 0 {
+		a.stalled = time.Time{}
+		return out
+	}
+	if a.stalled.IsZero() {
+		a.stalled = now
+	}
+	if now.Sub(a.stalled) > rtpLossWait || len(a.pending) > rtpMaxPending {
+		if a.skip() {
+			a.lost = true
+			a.stalled = time.Time{}
+			for {
+				frame := a.complete()
+				if frame == nil {
+					break
+				}
+				out = append(out, frame)
+			}
+			if len(a.pending) > 0 {
+				a.stalled = now
+			}
+		}
+	}
+	return out
+}
+
+func (a *frameAssembler) reset() {
+	a.started = false
+	a.pending = map[uint16]*rtp.Packet{}
+	a.stalled = time.Time{}
+}
+
+// complete returns the frame starting at next if all its packets are here.
+func (a *frameAssembler) complete() []*rtp.Packet {
+	var frame []*rtp.Packet
+	for s := a.next; ; s++ {
+		p := a.pending[s]
+		if p == nil {
+			return nil
+		}
+		frame = append(frame, p)
+		if p.Marker {
+			for i := a.next; i != s+1; i++ {
+				delete(a.pending, i)
+			}
+			a.next = s + 1
+			a.stalled = time.Time{}
+			return frame
+		}
+		if len(frame) > rtpMaxPending {
+			return nil
+		}
+	}
+}
+
+// skip abandons the frame with the gap: everything up to the first marker
+// after next. Without a marker yet the whole buffer goes and the assembler
+// starts over.
+func (a *frameAssembler) skip() bool {
+	best := -1
+	for s, p := range a.pending {
+		if p.Marker {
+			if d := int(uint16(s - a.next)); best < 0 || d < best {
+				best = d
+			}
+		}
+	}
+	if best < 0 {
+		if len(a.pending) <= rtpMaxPending {
+			return false
+		}
+		a.reset()
+		return true
+	}
+	end := a.next + uint16(best)
+	for i := a.next; i != end+1; i++ {
+		delete(a.pending, i)
+	}
+	a.next = end + 1
+	return true
+}
+
+// annexB depacketizes one frame, drops access unit delimiters and reports
+// whether it holds an IDR slice.
+func annexB(frame []*rtp.Packet) ([]byte, bool, error) {
+	var dep codecs.H264Packet
+	var raw []byte
+	for _, p := range frame {
+		if len(p.Payload) == 0 {
+			continue
+		}
+		b, err := dep.Unmarshal(p.Payload)
+		if err != nil {
+			return nil, false, err
+		}
+		raw = append(raw, b...)
+	}
+	out := make([]byte, 0, len(raw)+len(audNAL))
+	idr := false
+	for _, n := range splitNAL(raw) {
+		switch n[0] & 0x1f {
+		case 9:
+			continue
+		case 5:
+			idr = true
+		}
+		out = append(out, 0, 0, 0, 1)
+		out = append(out, n...)
+	}
+	return out, idr, nil
+}
+
+// splitNAL returns the NAL units of an Annex-B buffer without start codes.
+func splitNAL(b []byte) [][]byte {
+	var out [][]byte
+	start := -1
+	for i := 0; i+2 < len(b); {
+		if b[i] == 0 && b[i+1] == 0 && b[i+2] == 1 {
+			if start >= 0 {
+				end := i
+				for end > start && b[end-1] == 0 {
+					end--
+				}
+				if end > start {
+					out = append(out, b[start:end])
+				}
+			}
+			i += 3
+			start = i
+			continue
+		}
+		i++
+	}
+	if start >= 0 && start < len(b) {
+		out = append(out, b[start:])
+	}
+	return out
+}
+
+type rtpStats struct {
+	bytes, frames, skipped, plis atomic.Uint64
+	waiting                      atomic.Bool
+}
+
+// h264Sink turns assembled frames into the byte stream VTPlay reads.
+type h264Sink struct {
+	waitKey bool
+	stats   *rtpStats
+}
+
+// frame returns the bytes to write for one frame, or nil while the stream
+// waits for a keyframe. need reports that a PLI should be sent.
+func (s *h264Sink) frame(packets []*rtp.Packet, lost bool) (data []byte, need bool) {
+	if lost {
+		s.waitKey = true
+	}
+	b, idr, err := annexB(packets)
+	if err != nil || len(b) == 0 {
+		s.waitKey = true
+		s.stats.skipped.Add(1)
+		s.stats.waiting.Store(true)
+		return nil, true
+	}
+	if s.waitKey && !idr {
+		s.stats.skipped.Add(1)
+		s.stats.waiting.Store(true)
+		return nil, true
+	}
+	s.waitKey = false
+	s.stats.waiting.Store(false)
+	s.stats.frames.Add(1)
+	return append(b, audNAL...), false
+}
+
+// pumpRTP reads the track until it ends and writes frames to w. pli asks
+// the owner for a keyframe; it is called at most every pliEvery.
+func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(), stats *rtpStats) error {
+	frames := make(chan []byte, 8)
+	failed := make(chan error, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case b, ok := <-frames:
+				if !ok {
+					return
+				}
+				if _, err := w.Write(b); err != nil {
+					failed <- err
+					return
+				}
+				stats.bytes.Add(uint64(len(b)))
+			}
+		}
+	}()
+	defer close(frames)
+	asm := newFrameAssembler()
+	sink := &h264Sink{waitKey: true, stats: stats}
+	var lastPLI time.Time
+	ask := func(now time.Time) {
+		if now.Sub(lastPLI) >= pliEvery {
+			lastPLI = now
+			stats.plis.Add(1)
+			pli()
+		}
+	}
+	for {
+		select {
+		case err := <-failed:
+			return err
+		default:
+		}
+		p, _, err := track.ReadRTP()
+		if err != nil {
+			return err
+		}
+		now := time.Now()
+		for _, f := range asm.push(p, now) {
+			data, need := sink.frame(f, asm.takeLoss())
+			if need {
+				ask(now)
+			}
+			if data == nil {
+				continue
+			}
+			select {
+			case frames <- data:
+			default:
+				// Decoder behind: drop and restart from a keyframe.
+				sink.waitKey = true
+				stats.skipped.Add(1)
+				ask(now)
+			}
+		}
+		if asm.lost {
+			// A gap skipped without completing a frame yet.
+			sink.waitKey = true
+			stats.waiting.Store(true)
+		}
+	}
+}
+
+// sendPLI asks the sender of track for a keyframe.
+func sendPLI(pc *rtc.PeerConnection, track *rtc.TrackRemote) {
+	pc.WriteRTCP([]rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(track.SSRC())}})
+}

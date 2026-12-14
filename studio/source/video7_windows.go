@@ -418,3 +418,145 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		}
 	}
 }
+
+// receiveRTP is the guest half of Native RTP (9.3.1): the owner's RTP track
+// is received here and played by VTPlay from raw H.264 instead of the
+// browser's video element. Errors marked retry ask the owner to restart RTP.
+func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bool, fail func(string)) {
+	retry := func(s string) { emit(map[string]any{"error": s, "retry": true}) }
+	pc, e := rtpGuestPC(false)
+	if e != nil {
+		fail("Ошибка RTP")
+		return
+	}
+	defer pc.Close()
+	tracks := make(chan *rtc.TrackRemote, 1)
+	pc.OnTrack(func(t *rtc.TrackRemote, _ *rtc.RTPReceiver) {
+		if !strings.EqualFold(t.Codec().MimeType, rtc.MimeTypeH264) {
+			return
+		}
+		select {
+		case tracks <- t:
+		default:
+		}
+	})
+	lost := make(chan string, 1)
+	gone := make(chan string, 1)
+	abort := func(ch chan string, s string) {
+		select {
+		case ch <- s:
+		default:
+		}
+	}
+	pc.OnConnectionStateChange(func(s rtc.PeerConnectionState) {
+		if s == rtc.PeerConnectionStateFailed || s == rtc.PeerConnectionStateClosed {
+			abort(lost, "Соединение RTP потеряно.")
+		}
+	})
+	if applyRTPOffer(pc, r.SDP) != nil {
+		fail("Ошибка приглашения RTP")
+		return
+	}
+	sdp, err := videoDescription(ctx, pc, false)
+	if err != nil || !emit(map[string]any{"sdp": sdp}) {
+		return
+	}
+	stats := &rtpStats{}
+	var playerLine atomic.Value
+	var playing bool
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	start := time.Now()
+	last := start
+	lastFrame := start
+	var total, frames uint64
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case s := <-lost:
+			retry(s)
+			return
+		case s := <-gone:
+			fail(s)
+			return
+		case t := <-tracks:
+			if playing {
+				continue
+			}
+			playing = true
+			mode := "cpu"
+			if r.GPU9 {
+				mode = "gpu"
+			}
+			cmd := nativeExe(ctx, "VTPlay", mode, "h264")
+			if errs, err := cmd.StderrPipe(); err == nil {
+				go watchPlayer(errs, &playerLine)
+			}
+			stdin, err := cmd.StdinPipe()
+			if err != nil || cmd.Start() != nil {
+				fail("Не удалось открыть проигрыватель.")
+				return
+			}
+			pid := uint32(cmd.Process.Pid)
+			nativeViewer.Store(pid)
+			defer nativeViewer.CompareAndSwap(pid, 0)
+			go func() {
+				cmd.Wait()
+				nativeViewer.CompareAndSwap(pid, 0)
+				abort(gone, "Проигрыватель закрыт. При ошибке отключи GPU-вывод.")
+			}()
+			go func() {
+				err := pumpRTP(ctx, t, stdin, func() { sendPLI(pc, t) }, stats)
+				stdin.Close()
+				if ctx.Err() == nil {
+					if errors.Is(err, io.EOF) {
+						abort(lost, "Поток RTP завершён.")
+					} else {
+						abort(gone, "Ошибка видеодекодера.")
+					}
+				}
+			}()
+			lastFrame = time.Now()
+		case now := <-tick.C:
+			b.Lock()
+			ended := b.ended || now.Sub(b.beat) > 10*time.Second
+			b.Unlock()
+			if ended {
+				fail("Сеанс остановлен.")
+				return
+			}
+			if !playing {
+				if now.Sub(start) > 45*time.Second {
+					fail("Нет прямого соединения RTP. Используй WebView2.")
+					return
+				}
+				continue
+			}
+			f := stats.frames.Load()
+			if f != frames {
+				lastFrame = now
+			}
+			if now.Sub(lastFrame) > 12*time.Second {
+				retry("Нет кадров RTP.")
+				return
+			}
+			if now.Sub(last) < time.Second {
+				continue
+			}
+			n := stats.bytes.Load()
+			sec := now.Sub(last).Seconds()
+			player, _ := playerLine.Load().(string)
+			details := fmt.Sprintf("%.0f FPS · пропущено %d · запросов IDR %d", float64(f-frames)/sec, stats.skipped.Load(), stats.plis.Load())
+			if stats.waiting.Load() {
+				details += " · ждём ключевой кадр"
+			}
+			if !emit(map[string]any{"rate": float64(n-total) * 8e-6 / sec, "bytes": n, "frames": f, "queue": 0, "focus": foregroundPID() == nativeViewer.Load(), "stalled": now.Sub(lastFrame) > 2500*time.Millisecond, "player": player, "details": details}) {
+				return
+			}
+			last = now
+			total = n
+			frames = f
+		}
+	}
+}

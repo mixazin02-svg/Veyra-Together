@@ -16,4 +16,13 @@ while pos<len(encoded):
 assert rates==[16]*12+[8]*12,rates
 ts=sp.run([ffmpeg,'-loglevel','error','-f','h264','-i','pipe:0','-c:v','copy','-f','mpegts','pipe:1'],input=b''.join(frames),stdout=sp.PIPE,check=True,timeout=20)
 sp.run([root/'VTPlay.exe','check'],input=ts.stdout,check=True,timeout=20)
-print('Video8 test source, bitrate commands, H264 transport and native player passed')
+# 9.3.1 Native RTP: raw Annex-B, every frame closed by an AUD as rtpguest.go writes it.
+aud=bytes([0,0,0,1,9,0xf0])
+def clean(f):
+    out=b''
+    for n in f.replace(b'\x00\x00\x00\x01',b'\x00\x00\x01').split(b'\x00\x00\x01'):
+        n=n.rstrip(b'\x00')
+        if n and n[0]&0x1f!=9: out+=b'\x00\x00\x00\x01'+n
+    return out
+sp.run([root/'VTPlay.exe','check','h264'],input=b''.join(clean(f)+aud for f in frames),check=True,timeout=20)
+print('Video8 test source, bitrate commands, H264 transport native player and raw H264 (RTP) input passed')

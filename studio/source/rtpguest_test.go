@@ -1,0 +1,281 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pion/interceptor"
+	"github.com/pion/rtp"
+	rtc "github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
+)
+
+func pkt(seq uint16, ts uint32, marker bool, payload ...byte) *rtp.Packet {
+	return &rtp.Packet{Header: rtp.Header{SequenceNumber: seq, Timestamp: ts, Marker: marker}, Payload: payload}
+}
+
+func TestRTPAssemblerOrderAndGaps(t *testing.T) {
+	a := newFrameAssembler()
+	now := time.Now()
+	// Mid-frame start: ignored up to the first marker.
+	if f := a.push(pkt(10, 0, false, 1), now); f != nil {
+		t.Fatal("frame before marker")
+	}
+	a.push(pkt(11, 0, true, 1), now)
+	// Frame 12..14 arrives out of order.
+	if f := a.push(pkt(13, 1, false, 0x41), now); len(f) != 0 {
+		t.Fatal("incomplete frame returned")
+	}
+	if f := a.push(pkt(14, 1, true, 0x41), now); len(f) != 0 {
+		t.Fatal("frame with a hole returned")
+	}
+	f := a.push(pkt(12, 1, false, 0x41), now)
+	if len(f) != 1 || len(f[0]) != 3 || f[0][0].SequenceNumber != 12 || f[0][2].SequenceNumber != 14 {
+		t.Fatalf("reordered frame: %v", f)
+	}
+	if a.takeLoss() {
+		t.Fatal("loss without loss")
+	}
+	// Packet 15 is lost; 16 ends that frame, 17 is the next whole frame.
+	a.push(pkt(16, 2, true, 0x41), now)
+	if f := a.push(pkt(17, 3, true, 0x41), now.Add(20*time.Millisecond)); len(f) != 0 {
+		t.Fatal("frame passed a gap before the wait")
+	}
+	// A retransmission inside the wait repairs the gap.
+	f = a.push(pkt(15, 2, false, 0x41), now.Add(40*time.Millisecond))
+	if len(f) != 2 || a.takeLoss() {
+		t.Fatalf("repaired frames: %d", len(f))
+	}
+	// Now 18 is lost for good: after the wait the frame is skipped.
+	a.push(pkt(19, 4, true, 0x41), now)
+	a.push(pkt(20, 5, true, 0x41), now)
+	f = a.push(pkt(21, 6, true, 0x41), now.Add(rtpLossWait+time.Millisecond))
+	if len(f) != 2 || f[0][0].SequenceNumber != 20 || !a.takeLoss() {
+		t.Fatalf("skip: %v", f)
+	}
+	// Late copy of a skipped packet is ignored.
+	if f := a.push(pkt(18, 4, false, 0x41), now); f != nil {
+		t.Fatal("late packet")
+	}
+}
+
+func TestRTPAssemblerWrap(t *testing.T) {
+	a := newFrameAssembler()
+	now := time.Now()
+	a.push(pkt(65533, 0, true, 1), now)
+	a.push(pkt(65534, 1, false, 1), now)
+	a.push(pkt(65535, 1, false, 1), now)
+	f := a.push(pkt(0, 1, true, 1), now)
+	if len(f) != 1 || len(f[0]) != 3 {
+		t.Fatalf("wrap: %v", f)
+	}
+}
+
+func TestRTPSinkWaitsForKeyframe(t *testing.T) {
+	st := &rtpStats{}
+	s := &h264Sink{waitKey: true, stats: st}
+	p := pkt(1, 0, true, 0x41, 1, 2)
+	if d, need := s.frame([]*rtp.Packet{p}, false); d != nil || !need {
+		t.Fatal("P frame before IDR")
+	}
+	// STAP-A with AUD, SPS, IDR.
+	stap := []byte{24, 0, 2, 9, 0xf0, 0, 2, 0x67, 1, 0, 3, 0x65, 8, 9}
+	d, need := s.frame([]*rtp.Packet{pkt(2, 1, true, stap...)}, false)
+	want := []byte{0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x65, 8, 9, 0, 0, 0, 1, 9, 0xf0}
+	if need || !bytes.Equal(d, want) {
+		t.Fatalf("IDR frame: % x", d)
+	}
+	if d, _ := s.frame([]*rtp.Packet{p}, false); d == nil {
+		t.Fatal("P frame after IDR")
+	}
+	if d, need := s.frame([]*rtp.Packet{p}, true); d != nil || !need {
+		t.Fatal("P frame after loss")
+	}
+	if st.frames.Load() != 2 || st.skipped.Load() != 2 || !st.waiting.Load() {
+		t.Fatalf("stats %d %d", st.frames.Load(), st.skipped.Load())
+	}
+}
+
+func TestSplitNAL(t *testing.T) {
+	n := splitNAL([]byte{0, 0, 0, 1, 0x67, 5, 0, 0, 1, 0x68, 0, 0, 0, 1, 0x65, 1})
+	if len(n) != 3 || n[0][0] != 0x67 || len(n[0]) != 2 || n[1][0] != 0x68 || len(n[1]) != 1 || n[2][0] != 0x65 {
+		t.Fatalf("% x", n)
+	}
+}
+
+// accessUnits splits an Annex-B stream written with AUDs into access units.
+func accessUnits(b []byte) [][]byte {
+	var out [][]byte
+	var cur []byte
+	for _, n := range splitNAL(b) {
+		if n[0]&0x1f == 9 && len(cur) > 0 {
+			out = append(out, cur)
+			cur = nil
+		}
+		cur = append(cur, 0, 0, 0, 1)
+		cur = append(cur, n...)
+	}
+	if len(cur) > 0 {
+		out = append(out, cur)
+	}
+	return out
+}
+
+type lockedBuffer struct {
+	sync.Mutex
+	bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.Lock()
+	defer b.Unlock()
+	return b.Buffer.Write(p)
+}
+
+// TestRTPGuestLoopback sends H.264 through a real Pion pair and checks that
+// the guest writes every frame. VT_RTP_H264 may name a real stream written
+// with AUDs (x264 aud=1); VT_RTP_OUT then receives the guest's output.
+func TestRTPGuestLoopback(t *testing.T) {
+	var units [][]byte
+	if f := os.Getenv("VT_RTP_H264"); f != "" {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		units = accessUnits(data)
+	} else {
+		big := make([]byte, 5000) // spans several FU-A packets
+		for i := range big {
+			big[i] = byte(i%250 + 1)
+		}
+		units = append(units, append([]byte{0, 0, 0, 1, 0x67, 0x42, 0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0, 0, 0, 1, 0x65}, big...))
+		for i := 0; i < 59; i++ {
+			units = append(units, []byte{0, 0, 0, 1, 0x41, byte(i), 2, 3})
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	me := &rtc.MediaEngine{}
+	if err := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: h264Capability(), PayloadType: 105}, rtc.RTPCodecTypeVideo); err != nil {
+		t.Fatal(err)
+	}
+	ir := &interceptor.Registry{}
+	if err := rtc.ConfigureNack(me, ir); err != nil {
+		t.Fatal(err)
+	}
+	se := rtc.SettingEngine{}
+	se.SetIncludeLoopbackCandidate(true)
+	owner, err := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithInterceptorRegistry(ir), rtc.WithSettingEngine(se)).NewPeerConnection(rtc.Configuration{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	track, err := rtc.NewTrackLocalStaticSample(h264Capability(), "render", "veyra")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := owner.AddTransceiverFromTrack(track, rtc.RTPTransceiverInit{Direction: rtc.RTPTransceiverDirectionSendonly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyAsked := make(chan struct{}, 16)
+	go func() {
+		for {
+			pkts, _, err := tr.Sender().ReadRTCP()
+			if err != nil {
+				return
+			}
+			for range pkts {
+				select {
+				case keyAsked <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}()
+	guest, err := rtpGuestPC(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guest.Close()
+	out := &lockedBuffer{}
+	stats := &rtpStats{}
+	done := make(chan error, 1)
+	guest.OnTrack(func(tr *rtc.TrackRemote, _ *rtc.RTPReceiver) {
+		done <- pumpRTP(ctx, tr, out, func() { sendPLI(guest, tr) }, stats)
+	})
+	offer, err := videoDescription(ctx, owner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applyRTPOffer(guest, offer) != nil {
+		t.Fatal("offer rejected")
+	}
+	answer, err := videoDescription(ctx, guest, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeAnswer, SDP: answer}); err != nil {
+		t.Fatal(err)
+	}
+	for owner.ConnectionState() != rtc.PeerConnectionStateConnected {
+		select {
+		case <-ctx.Done():
+			t.Fatal("not connected")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	// The guest starts after the first marker, so the IDR comes twice: the
+	// first may be cut, the second must arrive whole.
+	send := append([][]byte{units[0]}, units...)
+	for _, u := range send {
+		if err := track.WriteSample(media.Sample{Data: u, Duration: time.Second / 60}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(4 * time.Millisecond)
+	}
+	want := len(units)
+	for stats.frames.Load() < uint64(want) {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("frames %d of %d, skipped %d", stats.frames.Load(), want, stats.skipped.Load())
+		case err := <-done:
+			t.Fatalf("pump ended: %v", err)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	out.Lock()
+	got := append([]byte(nil), out.Bytes()...)
+	out.Unlock()
+	if n := uint64(len(got)); n != stats.bytes.Load() {
+		t.Fatalf("bytes %d vs %d", n, stats.bytes.Load())
+	}
+	// Every frame ends with an AUD and carries no other AUD.
+	frames := bytes.Split(got, audNAL)
+	if len(frames) < want+1 || len(frames[len(frames)-1]) != 0 {
+		t.Fatalf("frames in output %d", len(frames)-1)
+	}
+	last := frames[len(frames)-1-want:]
+	for i, u := range units {
+		var clean []byte
+		for _, n := range splitNAL(u) {
+			if n[0]&0x1f != 9 {
+				clean = append(clean, 0, 0, 0, 1)
+				clean = append(clean, n...)
+			}
+		}
+		if !bytes.Equal(last[i], clean) {
+			t.Fatalf("frame %d differs: %d vs %d bytes", i, len(last[i]), len(clean))
+		}
+	}
+	if o := os.Getenv("VT_RTP_OUT"); o != "" {
+		os.WriteFile(o, got, 0o644)
+	}
+	t.Logf("frames %d skipped %d PLI %d bytes %d", stats.frames.Load(), stats.skipped.Load(), stats.plis.Load(), len(got))
+}

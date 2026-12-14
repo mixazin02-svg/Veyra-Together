@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Only a local TS pipe is accepted. No demuxer probing or external URLs.
+// Only a local pipe is accepted: MPEG-TS, or raw H.264 Annex-B when the
+// second argument is "h264" (Native RTP, 9.3.1: the bridge ends every frame
+// with an AUD so the parser releases it at once). No probing or URLs.
 // Modes: "cpu" software decode; "gpu" D3D11VA decode presented on the GPU
 // (D3D11 video processor NV12/P010 -> BGRA into a flip-model swapchain with
 // one queued frame, the newest decoded frame wins); "gdi" D3D11VA decode with
@@ -26,6 +28,7 @@ static HWND win;
 static SRWLOCK lock=SRWLOCK_INIT;
 static uint8_t *front;
 static int width,height,hw,gpu,verify;
+static const char *container="mpegts";
 static LONG pending,received,skipped,painted,presented,fallbacks;
 
 /* ---- GPU presentation ---- */
@@ -235,7 +238,7 @@ static DWORD WINAPI decode(void *unused){
     fmt->pb=io;
     fmt->flags|=AVFMT_FLAG_CUSTOM_IO;
     fmt->max_streams=8;
-    if(avformat_open_input(&fmt,NULL,av_find_input_format("mpegts"),NULL)<0)return 2;
+    if(avformat_open_input(&fmt,NULL,av_find_input_format(container),NULL)<0)return 2;
     AVPacket *pkt=av_packet_alloc();
     AVFrame *f=av_frame_alloc(),*cpu=av_frame_alloc();
     AVCodecContext *c=NULL;
@@ -361,6 +364,7 @@ static int startGPU(void){
 }
 int main(int argc,char **argv){
     const char *mode=argc>1?argv[1]:"cpu";
+    if(argc>2&&!strcmp(argv[2],"h264"))container="h264";
     verify=!strcmp(mode,"check")||!strcmp(mode,"checkgpu");
     gpu=!strcmp(mode,"gpu")||!strcmp(mode,"checkgpu");
     hw=gpu||!strcmp(mode,"gdi");

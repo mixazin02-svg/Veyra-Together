@@ -982,3 +982,6 @@ article.connection .route { margin-top: 14px; padding-bottom: 0; }
 .guest #guestTools > small { align-self: center; }
 .toolHead { margin-bottom: 12px; }
 #padState { font-size: 13px; font-weight: 550; }
+
+/* 9.3.2 resumed session: the check number was confirmed by the old key */
+#checkBox.resumed small::after { content: ' · ключ ✓'; color: var(--ok, #5fd38d); }

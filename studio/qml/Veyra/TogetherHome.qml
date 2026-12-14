@@ -128,7 +128,7 @@ Rectangle {
                 LabelText { text: "Veyra Together"; font.pixelSize: 22; font.weight: Font.DemiBold; font.letterSpacing: -0.5 }
                 Rectangle {
                     implicitWidth: ver.implicitWidth + 14; implicitHeight: 21; radius: 6; color: "#2a2f35"
-                    LabelText { id: ver; anchors.centerIn: parent; text: "9.3 α"; font.pixelSize: 11; color: "#ceced4" }
+                    LabelText { id: ver; anchors.centerIn: parent; text: "9.3.2 α"; font.pixelSize: 11; color: "#ceced4" }
                 }
                 Item { Layout.fillWidth: true }
                 Btn { visible: !hub.choosing; objectName:"backRoles"; text: hub.narrow ? "Роли" : "Сменить роль"; glyph:"layers"; flat:true; onClicked: hub.choosing = true }
