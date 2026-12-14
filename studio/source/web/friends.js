@@ -57,14 +57,23 @@
       const row = document.createElement('div'),
         label = document.createElement('strong'),
         state = document.createElement('span')
-      row.className = 'friendsLine'
+      row.className = 'friendsLine person'
       label.textContent = f.name
+      // 9.3.2: initials avatar with a stable colour per friend ID
+      const avatar = document.createElement('span')
+      avatar.className = 'avatar'
+      avatar.setAttribute('aria-hidden', 'true')
+      avatar.textContent = (f.name.trim().match(/[\p{L}\p{N}]/gu) || ['?']).slice(0, 2).join('').toUpperCase()
+      let hue = 0
+      for (const ch of f.id) hue = (hue * 31 + ch.charCodeAt(0)) % 360
+      avatar.style.setProperty('--hue', hue)
       label.title = pretty(f.id)
       const d = channels.get(f.id),
         active = d?.verified && d.c.open
       state.textContent = active ? 'В сети' : 'Нет связи'
       if (active) state.className = 'present'
-      row.append(label, state)
+      avatar.classList.toggle('online', !!active)
+      row.append(avatar, label, state)
       if (invitation?.id === f.id) {
         const q = invitation
         state.textContent = q.incoming

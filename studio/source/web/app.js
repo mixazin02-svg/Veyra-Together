@@ -856,6 +856,7 @@ $('control').onclick = async () => {
 function readPad(data) {
   if (!armed || !ready || ending || !input8.validPacket(data)) return
   lastInput = performance.now()
+  window.ui93?.friendInput(data.slice(4, 16))
   const ws = pipe
   if (ws?.confirmed && ws.readyState === 1) {
     if (ws.bufferedAmount < 4096) ws.send(data)
@@ -1460,6 +1461,7 @@ async function stats() {
     lastVideo = video
   }
   $('hud').textContent = [$('ping').textContent,...lines,armed?'🎮 Управление передано':'Зритель',$('video').muted?'Звук выключен':'Звук включён'].join('  ·  ')
+  window.ui93?.telemetry(lines)
   $('metrics').classList.add('telemetry')
   $('metrics').replaceChildren(
     ...lines.map((line) => {

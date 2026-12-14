@@ -59,6 +59,9 @@ static void sample(int64_t us){
     ReleaseSRWLockExclusive(&sampleLock);
 }
 static int cmp64(const void *a,const void *b){int64_t x=*(const int64_t*)a,y=*(const int64_t*)b;return x<y?-1:x>y;}
+/* title bar: shown frames per second and median latency, set on the window thread */
+static volatile LONG titleFps,titleP50x10;
+static LONG lastShown;
 static void report(const char *tag){
     int64_t copy[SAMPLES];int n;
     AcquireSRWLockExclusive(&sampleLock);
@@ -68,6 +71,12 @@ static void report(const char *tag){
     if(n){
         qsort(copy,n,sizeof(int64_t),cmp64);
         p50=copy[n*50/100]/1000.0;p95=copy[n*95/100]/1000.0;p99=copy[n*99/100]/1000.0;
+    }
+    {
+        LONG shown=gpu&&!gpuDead?presented:painted;
+        InterlockedExchange(&titleFps,shown-lastShown);lastShown=shown;
+        InterlockedExchange(&titleP50x10,(LONG)(p50*10+.5));
+        if(win)PostMessageW(win,WM_APP+2,0,0);
     }
     fprintf(stderr,"VT9 %s path=%s decoded=%ld shown=%ld superseded=%ld fallbacks=%ld p50=%.2f p95=%.2f p99=%.2f\n",
         tag,gpu&&!gpuDead?"gpu":"cpu",received,gpu&&!gpuDead?presented:painted,skipped,fallbacks,p50,p95,p99);
@@ -301,6 +310,50 @@ static DWORD WINAPI decode(void *unused){
     }
     return received?0:10;
 }
+/* Window look: the panel's dark background, a dark title bar and a short
+   note until the first frame arrives. */
+static int waitDone;
+static HBRUSH backBrush(void){
+    static HBRUSH b;
+    if(!b)b=CreateSolidBrush(RGB(14,15,18));
+    return b;
+}
+static void waiting(HDC dc,const RECT *r){
+    FillRect(dc,r,backBrush());
+    int h=r->bottom-r->top,cx=(r->left+r->right)/2,cy=(r->top+r->bottom)/2;
+    int size=h/22<18?18:h/22;
+    HFONT big=CreateFontW(-size,0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    HFONT small=CreateFontW(-(size*2/3),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    /* a small screen glyph in the accent colour */
+    HPEN pen=CreatePen(PS_SOLID,size/6<2?2:size/6,RGB(154,244,192));
+    HGDIOBJ oldPen=SelectObject(dc,pen),oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
+    int gw=size*3,gh=size*2,gy=cy-size*3;
+    RoundRect(dc,cx-gw/2,gy-gh/2,cx+gw/2,gy+gh/2,size/2,size/2);
+    MoveToEx(dc,cx,gy+gh/2,NULL);LineTo(dc,cx,gy+gh/2+size/2);
+    MoveToEx(dc,cx-size/2,gy+gh/2+size/2,NULL);LineTo(dc,cx+size/2,gy+gh/2+size/2);
+    POINT tri[3]={{cx-size/4,gy-size/3},{cx-size/4,gy+size/3},{cx+size/3,gy}};
+    HBRUSH accent=CreateSolidBrush(RGB(154,244,192));
+    SelectObject(dc,accent);Polygon(dc,tri,3);
+    SelectObject(dc,oldPen);SelectObject(dc,oldBrush);DeleteObject(pen);DeleteObject(accent);
+    SetBkMode(dc,TRANSPARENT);
+    RECT t={r->left,cy-size/2,r->right,cy+size};
+    HGDIOBJ oldFont=SelectObject(dc,big);SetTextColor(dc,RGB(238,239,242));
+    DrawTextW(dc,L"Ожидание видео",-1,&t,DT_CENTER|DT_TOP|DT_SINGLELINE|DT_NOPREFIX);
+    t.top=cy+size;t.bottom=cy+size*3;
+    SelectObject(dc,small);SetTextColor(dc,RGB(150,154,163));
+    DrawTextW(dc,L"Окно покажет игру, как только придёт первый кадр",-1,&t,DT_CENTER|DT_TOP|DT_SINGLELINE|DT_NOPREFIX);
+    SelectObject(dc,oldFont);DeleteObject(big);DeleteObject(small);
+}
+static void darkTitle(HWND w){
+    HMODULE dwm=LoadLibraryW(L"dwmapi.dll");
+    if(!dwm)return;
+    typedef HRESULT (WINAPI *setAttr)(HWND,DWORD,LPCVOID,DWORD);
+    setAttr set=(setAttr)(void*)GetProcAddress(dwm,"DwmSetWindowAttribute");
+    BOOL on=TRUE;
+    /* 20 on Windows 10 20H1 and newer, 19 on older builds */
+    if(set&&FAILED(set(w,20,&on,sizeof(on))))set(w,19,&on,sizeof(on));
+    if(set){COLORREF caption=RGB(14,15,18);set(w,35,&caption,sizeof(caption));} /* Windows 11 caption colour */
+}
 static LRESULT CALLBACK windowProc(HWND w,UINT m,WPARAM key,LPARAM lp){
     static RECT prev;
     static int full;
@@ -325,13 +378,25 @@ static LRESULT CALLBACK windowProc(HWND w,UINT m,WPARAM key,LPARAM lp){
         InterlockedExchange(&resized,1);
         break;
     case WM_ERASEBKGND:
-        if(gpu&&!gpuDead)return 1;
-        break;
+        if(gpu&&!gpuDead&&received)return 1;
+        {RECT r;GetClientRect(w,&r);FillRect((HDC)key,&r,backBrush());}
+        return 1;
     case WM_APP+1: InvalidateRect(w,NULL,FALSE);return 0;
+    case WM_APP+2:{
+        wchar_t t[160];LONG fps=titleFps,p=titleP50x10;
+        if(received)
+            swprintf(t,160,L"Veyra Together · %ls   ·   %ld к/с   ·   задержка %ld.%ld мс   |   F — весь экран   Q — выход",
+                gpu&&!gpuDead?L"GPU":L"CPU",fps,p/10,p%10);
+        else swprintf(t,160,L"Veyra Together · ожидание видео   |   F — весь экран   Q — выход");
+        SetWindowTextW(w,t);
+        if(received&&!waitDone){waitDone=1;InvalidateRect(w,NULL,TRUE);}
+        return 0;
+    }
     case WM_PAINT:{
         PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);
-        if(gpu&&!gpuDead){EndPaint(w,&ps);return 0;}
         RECT r;GetClientRect(w,&r);
+        if(!received){waiting(dc,&r);EndPaint(w,&ps);return 0;}
+        if(gpu&&!gpuDead){EndPaint(w,&ps);return 0;}
         AcquireSRWLockShared(&lock);
         if(front&&r.right&&r.bottom){
             int x=r.right,y=r.bottom;
@@ -344,7 +409,7 @@ static LRESULT CALLBACK windowProc(HWND w,UINT m,WPARAM key,LPARAM lp){
         }
         InterlockedExchange(&pending,0);
         ReleaseSRWLockShared(&lock);
-        FillRect(dc,&r,GetStockObject(BLACK_BRUSH));
+        FillRect(dc,&r,backBrush());
         EndPaint(w,&ps);return 0;
     }
     case WM_DESTROY:PostQuitMessage(0);return 0;
@@ -371,10 +436,15 @@ int main(int argc,char **argv){
     SetProcessDPIAware();
     WNDCLASSW wc={0};wc.lpfnWndProc=windowProc;wc.hInstance=GetModuleHandleW(NULL);
     wc.hCursor=LoadCursor(NULL,IDC_ARROW);wc.lpszClassName=L"TogetherVideo8";
+    wc.hbrBackground=backBrush();
+    wc.hIcon=LoadIconW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(1));
+    if(!wc.hIcon)wc.hIcon=LoadIcon(NULL,IDI_APPLICATION);
     if(!RegisterClassW(&wc))return 11;
-    win=CreateWindowW(wc.lpszClassName,gpu?L"Veyra Together 9 · GPU   |   F - Fullscreen    Q - Exit":L"Veyra Together 8   |   F - Fullscreen    Q - Exit",
-        WS_OVERLAPPEDWINDOW|WS_VISIBLE,CW_USEDEFAULT,CW_USEDEFAULT,1280,760,NULL,NULL,wc.hInstance,NULL);
+    win=CreateWindowW(wc.lpszClassName,L"Veyra Together · ожидание видео   |   F — весь экран   Q — выход",
+        WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,760,NULL,NULL,wc.hInstance,NULL);
     if(!win)return 12;
+    darkTitle(win);
+    ShowWindow(win,SW_SHOW);
     if(gpu&&!startGPU()){
         fprintf(stderr,"GPU presentation unavailable, using CPU copy\n");
         InterlockedExchange(&gpuDead,1);InterlockedIncrement(&fallbacks);
