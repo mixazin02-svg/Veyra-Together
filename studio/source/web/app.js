@@ -52,6 +52,7 @@ async function finish(reason = '') {
   if (ending) return
   ending = true
   nativeVideo.stop()
+  input8.close()
   stopMotor()
   closeTest()
   closePipe()
@@ -394,6 +395,7 @@ $('full').onclick = () =>
     .catch(() => error('Полноэкранный режим недоступен.'))
 async function start(code) {
   const config = await rtcOptions()
+  window.lastRtcConfig = config
   error('')
   show('setup', false)
   show('session')
@@ -542,7 +544,7 @@ function attach(c) {
       try {qualityLab.connect()} catch { /* Older guests still support manual settings. */ }
       if (host) fast.onmessage = ({ data }) => {
         readPad(data)
-        if(armed && data instanceof ArrayBuffer && data.byteLength===16 && performance.now()-echoAt>500 && fast.bufferedAmount===0){
+        if(armed && input8.validPacket(data) && performance.now()-echoAt>500 && fast.bufferedAmount===0){
           echoAt=performance.now()
           fast.send(data.slice(0,4))
         }
@@ -550,7 +552,7 @@ function attach(c) {
       else fast.onmessage=({data})=>{
         if(!armed||!(data instanceof ArrayBuffer)||data.byteLength!==4)return
         const n=new DataView(data).getUint32(0), stamp=padTimes[n%256]
-        if(stamp?.seq===n){padRTT=Math.round(performance.now()-stamp.at);echoAt=performance.now()}
+        if(stamp?.seq===n){padRTT=Math.round(performance.now()-stamp.at);echoAt=performance.now();input8.rttSample(padRTT)}
       }
       fast.onclose = () => finish('Канал управления закрыт.')
       const fingerprints = [pc.localDescription, pc.remoteDescription]
@@ -576,6 +578,7 @@ function attach(c) {
         if (lastV2 === 'ready' && !prepared) $('prepare').click()
       }
       stats().catch(() => {})
+      send({ caps: { input: 2, native: !browserGuest } })
       say(
         host
           ? 'Сверь второе число с другом по голосу. Если оно отличается, заверши сеанс.'
@@ -639,6 +642,14 @@ async function sendApprovedStream(){
 async function receive(m) {
   if (!m || typeof m !== 'object' || ending) return
   if(m.vt6){nativeVideo.handle(m);return}
+  if (m.caps && typeof m.caps === 'object') {
+    input8.caps(m.caps)
+    return
+  }
+  if (m.ni && typeof m.ni === 'object') {
+    input8.handle(m.ni)
+    return
+  }
   if (host && !ready && m.padTest === true) {
     show('remoteTest')
     $('remoteTest').textContent = 'Друг проверил геймпад · ввод обнаружен'
@@ -714,6 +725,8 @@ async function receive(m) {
     stopMotor()
     armed = m.armed
     keys.clear()
+    input8.resetEdges()
+    input8.gate(true)
     say(armed ? 'Управление передано тебе.' : 'Управление у владельца.')
   }
 }
@@ -764,22 +777,35 @@ $('control').onclick = async () => {
     $('control').disabled = false
   }
 }
+// Owner: forward each guest packet to the bridge at once. Ordering, lost
+// button edges and freshness are handled in Go; nothing waits for an ACK.
 function readPad(data) {
-  if (
-    !armed ||
-    !ready ||
-    ending ||
-    !(data instanceof ArrayBuffer) ||
-    data.byteLength !== 16
-  )
-    return
-  const n = new DataView(data).getUint32(0)
-  if (n <= lastSeq) return
+  if (!armed || !ready || ending || !input8.validPacket(data)) return
   lastInput = performance.now()
-  lastSeq = n
-  pending = data.slice(4)
-  displayInput(pending)
+  const ws = pipe
+  if (ws?.confirmed && ws.readyState === 1) {
+    if (ws.bufferedAmount < 4096) ws.send(data)
+    return
+  }
+  // Cold fallback while the loopback socket (re)connects: newest packet over HTTP.
+  pending = data
+  displayInput(data.slice(4, 16))
   if (!busy) flush()
+}
+function showStatus(status) {
+  if (lastStatus !== status) {
+    send({ focused: status === 'ok' })
+    lastStatus = status
+  }
+  const text =
+    status === 'wait'
+      ? 'Пауза. Открой Veyra либо разреши управление в фоне.'
+      : $('allowBackground').checked
+        ? 'Идёт передача команд · Фоновый режим'
+        : 'Идёт передача команд'
+  if ($('padState').classList.contains('wait') !== (status === 'wait'))
+    $('padState').classList.toggle('wait', status === 'wait')
+  if ($('padState').textContent !== text) $('padState').textContent = text
 }
 async function flush() {
   busy = true
@@ -788,22 +814,8 @@ async function flush() {
       version = epoch
     pending = null
     try {
-      const status = await localPad(p)
-      if (version === epoch) {
-        if (lastStatus !== status) {
-          send({ focused: status === 'ok' })
-          lastStatus = status
-        }
-        const text =
-          status === 'wait'
-            ? 'Пауза. Открой Veyra либо разреши управление в фоне.'
-            : $('allowBackground').checked
-              ? 'Идёт передача команд · Фоновый режим'
-              : 'Идёт передача команд'
-        if ($('padState').classList.contains('wait') !== (status === 'wait'))
-          $('padState').classList.toggle('wait', status === 'wait')
-        if ($('padState').textContent !== text) $('padState').textContent = text
-      }
+      const status = await api('pad', p)
+      if (version === epoch) showStatus(status)
     } catch (e) {
       finish(e.message)
     }
@@ -861,20 +873,17 @@ const padTimes=new Array(256)
 let sentAt = 0,
   lastReport
 function transmit(reset = false) {
-  if (
-    host ||
-    !armed ||
-    ending ||
-    fast?.readyState !== 'open' ||
-    fast.bufferedAmount > 128
-  )
-    return
+  if (host || !armed || ending) return
+  const native = input8.native()
+  if (!native && (fast?.readyState !== 'open' || fast.bufferedAmount > 256)) return
   const buffer = new ArrayBuffer(16),
     v = new DataView(buffer)
-  v.setUint32(0, ++seq)
   if (!reset && !nativeVideo.suspended() && ((document.hasFocus() && !document.hidden)||nativeVideo.viewer())) {
     const currentPad = controller()
-    const g = document.hasFocus()||currentPad?.origin==='SDL'?currentPad:null
+    let g = document.hasFocus()||currentPad?.origin==='SDL'?currentPad:null
+    // Native: Go reads the SDL pad itself on the SDL thread; only the keyboard or a browser pad come from here.
+    const shown = g
+    if (native && g?.origin === 'SDL') g = null
     let bits = 0
     buttons.forEach((code, i) => {
       if (keys.has(code) || g?.buttons[i]?.pressed) bits |= mask[i]
@@ -897,21 +906,27 @@ function transmit(reset = false) {
         true,
       )
     }
-    const msg = g
-      ? 'Геймпад · ' + g.id
+    const msg = shown
+      ? 'Геймпад · ' + shown.id
       : 'Клавиатура · Нажми кнопку геймпада для подключения'
     if ($('input').textContent !== msg) $('input').textContent = msg
+  }
+  if (native) {
+    input8.gate()
+    input8.overlay(buffer)
+    return
   }
   const current = new Uint8Array(buffer, 4)
   const now = performance.now()
   const unchanged=lastReport&&current.every((v,i)=>v===lastReport[i])
   if(!reset&&unchanged&&now-sentAt<22&&(!repeatAt||now<repeatAt))return
-  // One fresh state shortly after a button edge, never retransmit stale input.
+  // One fresh state shortly after a button edge; the edge history covers a lost packet.
   repeatAt=lastReport&&(current[0]!==lastReport[0]||current[1]!==lastReport[1])?now+6:0
+  v.setUint32(0, ++seq)
   padTimes[seq%256]={seq,at:now}
   lastReport = current
   sentAt = now
-  fast.send(buffer)
+  fast.send(input8.packet(buffer))
 }
 setInterval(() => { if (!host && armed) transmit() }, 4)
 
@@ -1307,7 +1322,7 @@ async function stats() {
   const a = all.get(pair?.localCandidateId),
     b = all.get(pair?.remoteCandidateId)
   const lines = []
-  if(!host&&armed&&padRTT!==null&&performance.now()-echoAt<3000)lines.push('Ввод RTT '+padRTT+' мс')
+  if(!host&&armed){const r=input8.hud();if(r)lines.push(r)}
   if (a && b)
     lines.push(
       [a, b].some((x) => x.candidateType === 'relay')
@@ -1605,18 +1620,13 @@ $('copyCode').onclick = async () => {
   }
 }
 
-// One persistent, same-origin channel. Keep at most one outstanding report,
-// overwriting the unsent sample during congestion. HTTP is a cold fallback.
-let pipe, ack
+// One persistent, same-origin channel per grant. Packets are pipelined; the
+// bridge answers on its own with status changes, rumble and UI samples.
+let pipe
 function closePipe() {
   const old = pipe
   pipe = null
   old?.close()
-  if (ack) {
-    const fn = ack
-    ack = null
-    fn('wait')
-  }
 }
 function openPipe() {
   closePipe()
@@ -1634,6 +1644,9 @@ function openPipe() {
         send({
           buzz: [data.getUint8(0), data.getUint8(1), data.getUint16(2, true)],
         })
+      } else if (e.data.byteLength === 13 && new Uint8Array(e.data)[0] === 0x55) {
+        lastInput = performance.now()
+        displayInput(e.data.slice(1))
       }
       return
     }
@@ -1646,29 +1659,16 @@ function openPipe() {
       finish('Потеряна связь с Xbox V2.')
       return
     }
-    if (ack) {
-      const fn = ack
-      ack = null
-      fn(e.data)
-    }
+    if (e.data === 'ok' || e.data === 'wait') showStatus(e.data)
   }
   ws.onclose = () => {
-    if (ws === pipe) closePipe()
+    if (ws !== pipe) return
+    closePipe()
+    // Reconnect within the same grant; HTTP carries packets meanwhile.
+    setTimeout(() => {
+      if (armed && !ending && !pipe) openPipe()
+    }, 300)
   }
-}
-function localPad(data) {
-  const ws = pipe
-  if (!ws?.confirmed || ws.readyState !== 1) return api('pad', data)
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      if (pipe === ws) closePipe()
-    }, 250)
-    ack = (status) => {
-      clearTimeout(timer)
-      resolve(status)
-    }
-    ws.send(data)
-  })
 }
 function tunePlayout() {
   if (host || !pc) return

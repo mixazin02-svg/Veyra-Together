@@ -790,3 +790,6 @@ summary {
 #nativeRate{width:96px;margin-left:12px}
 #nativeStatus{color:#9af4c0;font-variant-numeric:tabular-nums}
 #still{width:100%;height:100%;object-fit:contain}
+
+#diag8 pre{max-height:260px;overflow:auto;font-size:11px;user-select:text}
+#diag8 .row{gap:6px}

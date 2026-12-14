@@ -10,30 +10,12 @@ import (
 
 var owner atomic.Uint32
 
+// player is the authorized Xbox V2 player connection (transport of the xboxV2 backend).
 type player struct {
 	conn  *websocket.Conn
-	queue chan []byte
+	queue *padQueue
 	done  chan struct{}
 	ready bool
-}
-
-type veyraPad struct{ link *player }
-
-func (d *veyraPad) write(p report) bool {
-	if !d.link.ready {
-		return false
-	}
-	d.link.send(p[:])
-	return true
-}
-func (d *veyraPad) close() { d.link.send(nil) }
-func (p *player) send(data []byte) {
-	// Only keep the newest sample. Never delay a cancellation behind old input.
-	select {
-	case <-p.queue:
-	default:
-	}
-	p.queue <- data
 }
 
 func (b *bridge) socket(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +39,7 @@ func (b *bridge) socket(w http.ResponseWriter, r *http.Request) {
 		b.Unlock()
 		return
 	}
-	p := &player{conn: c, queue: make(chan []byte, 1), done: make(chan struct{})}
+	p := &player{conn: c, queue: newPadQueue(), done: make(chan struct{})}
 	b.client = p
 	b.Unlock()
 	defer func() {
@@ -69,28 +51,21 @@ func (b *bridge) socket(w http.ResponseWriter, r *http.Request) {
 			close(p.done)
 		}
 	}()
-	go func() {
-		for {
-			select {
-			case <-p.done:
-				return
-			case data := <-p.queue:
-				c.SetWriteDeadline(time.Now().Add(250 * time.Millisecond))
-				if c.WriteMessage(websocket.BinaryMessage, data) != nil {
-					c.Close()
-					return
-				}
-			}
+	go p.queue.drain(p.done, func(data []byte) error {
+		c.SetWriteDeadline(time.Now().Add(250 * time.Millisecond))
+		if err := c.WriteMessage(websocket.BinaryMessage, data); err != nil {
+			c.Close()
+			return err
 		}
-	}()
+		return nil
+	})
 	for {
 		c.SetReadDeadline(time.Now().Add(8 * time.Second))
 		kind, msg, err = c.ReadMessage()
 		if err == nil && kind == websocket.BinaryMessage && len(msg) == 4 {
 			b.Lock()
-			if b.client == p && p.ready && b.armed && b.active && !b.ended && b.focusOK() && time.Since(b.last) < 300*time.Millisecond {
-				copy(b.buzz[:], msg)
-				b.buzzAt = time.Now()
+			if b.client == p {
+				b.feedback([4]byte(msg))
 			}
 			b.Unlock()
 			continue

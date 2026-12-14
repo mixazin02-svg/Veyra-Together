@@ -18,30 +18,24 @@ import (
 var assets embed.FS
 
 type report [12]byte
-type device interface {
-	write(report) bool
-	close()
-}
 type bridge struct {
-	grant  uint64
-	buzz   [4]byte
-	buzzAt time.Time
+	grant uint64
 	sync.Mutex
-	pad                              device
+	pad                              inputBackend
 	client                           *player
+	engine                           inputEngine
+	sink                             *hostSink
 	playerKey                        string
 	armed, active, ended, background bool
 	last, beat                       time.Time
+	status8                          string
+	seen                             report
+	seenAt                           time.Time
 }
 
 func (b *bridge) neutral() {
-	b.buzzAt = time.Time{}
 	if b.active && b.pad != nil {
-		if d, ok := b.pad.(*veyraPad); ok {
-			d.link.send(nil)
-		} else {
-			b.pad.write(report{})
-		}
+		b.pad.neutral()
 	}
 	b.active = false
 }
@@ -50,10 +44,54 @@ func (b *bridge) stop() {
 	b.grant++
 	b.armed = false
 	b.background = false
+	b.engine.reset()
+	b.status8 = ""
 	if b.pad != nil {
 		b.pad.close()
 		b.pad = nil
 	}
+}
+
+// feedback forwards console rumble to the owner panel while the grant is live.
+func (b *bridge) feedback(msg [4]byte) {
+	if b.client != nil && b.client.ready && b.armed && b.active && !b.ended && b.focusOK() && time.Since(b.last) < 300*time.Millisecond {
+		b.sink.buzz(msg)
+	}
+}
+
+// feed runs one guest packet through the engine and the backend. Caller holds b.
+func (b *bridge) feed(src uint8, pkt []byte) (string, bool) {
+	if !b.armed || b.ended || b.pad == nil {
+		return "wait", true
+	}
+	now := time.Now()
+	var reports []report
+	if src == srcLegacy {
+		if len(pkt) != len(report{}) {
+			return "", false
+		}
+		reports = []report{report(pkt)}
+	} else {
+		var ok bool
+		if reports, ok = b.engine.accept(src, pkt, now); !ok {
+			return "", false
+		}
+	}
+	status := b.status8
+	for _, r := range reports {
+		if status = b.apply(r); status == "lost" {
+			break
+		}
+		b.seen, b.seenAt = r, now
+	}
+	if status != "" && status != b.status8 {
+		b.status8 = status
+		b.sink.state(status)
+	}
+	if status == "" {
+		status = "ok"
+	}
+	return status, true
 }
 func (b *bridge) tick(now time.Time) {
 	b.Lock()
@@ -67,20 +105,28 @@ func (b *bridge) tick(now time.Time) {
 	}
 	if b.active && (now.Sub(b.last) > 300*time.Millisecond || !b.focusOK()) {
 		b.neutral()
+		if b.status8 == "ok" {
+			b.status8 = "wait"
+			b.sink.state("wait")
+		}
+	}
+	if !b.seenAt.IsZero() {
+		b.sink.show(b.seen)
+		b.seenAt = time.Time{}
 	}
 }
 func (b *bridge) api(w http.ResponseWriter, r *http.Request) {
-	var p report
+	var p []byte
 	if r.URL.Path == "/pad" {
-		if r.ContentLength != 12 {
+		if r.ContentLength != 12 && (r.ContentLength < packetV1 || r.ContentLength > packetV1+1+maxEdges*edgeSize) {
 			http.Error(w, "size", 400)
 			return
 		}
-		if _, err := io.ReadFull(r.Body, p[:]); err != nil {
+		p = make([]byte, r.ContentLength)
+		if _, err := io.ReadFull(r.Body, p); err != nil {
 			http.Error(w, "body", 400)
 			return
 		}
-		p[1] &= 0xf3 // no Guide or reserved buttons
 	}
 	b.Lock()
 	defer b.Unlock()
@@ -108,7 +154,7 @@ func (b *bridge) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if b.pad == nil {
-			b.pad = &veyraPad{b.client}
+			b.pad = &xboxV2{b.client}
 		}
 	case "/arm":
 		if b.pad == nil {
@@ -117,6 +163,8 @@ func (b *bridge) api(w http.ResponseWriter, r *http.Request) {
 		}
 		b.grant++
 		b.armed = true
+		b.engine.reset()
+		b.status8 = ""
 	case "/background-on", "/background-off":
 		if !b.armed || b.pad == nil || b.client == nil || !b.client.ready {
 			http.Error(w, "Сначала передай управление.", 409)
@@ -131,6 +179,8 @@ func (b *bridge) api(w http.ResponseWriter, r *http.Request) {
 		b.armed = false
 		b.background = false
 		b.neutral()
+		b.engine.reset()
+		b.status8 = ""
 	case "/stop":
 		b.stop()
 	case "/pad":
@@ -138,7 +188,15 @@ func (b *bridge) api(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Сеанс Xbox V2 завершён. Подключи консоль заново.", 409)
 			return
 		}
-		status := b.apply(p)
+		src := srcPanel
+		if len(p) == 12 {
+			src = srcLegacy
+		}
+		status, ok := b.feed(src, p)
+		if !ok {
+			http.Error(w, "packet", 400)
+			return
+		}
 		if status == "lost" {
 			http.Error(w, "Связь с приёмником потеряна.", 503)
 			return
@@ -201,6 +259,10 @@ func start() {
 				b.inputSocket(w, r, origin, secret)
 				return
 			}
+			if r.URL.Path == "/fastpad" {
+				b.fastSocket(w, r, origin, secret)
+				return
+			}
 			if r.URL.Path == "/v2" {
 				b.socket(w, r)
 				return
@@ -210,7 +272,7 @@ func start() {
 				return
 			}
 			if r.Method == "GET" {
-				if r.URL.Path == "/native6.js" || r.URL.Path == "/quality.js" || r.URL.Path == "/friends.js" || r.URL.Path == "/pads.js" || r.URL.Path == "/database.js" || r.URL.Path == "/stereo.js" || r.URL.Path == "/panel.js" || r.URL.Path == "/app.js" || r.URL.Path == "/peerjs.min.js" {
+				if r.URL.Path == "/native6.js" || r.URL.Path == "/input8.js" || r.URL.Path == "/quality.js" || r.URL.Path == "/friends.js" || r.URL.Path == "/pads.js" || r.URL.Path == "/database.js" || r.URL.Path == "/stereo.js" || r.URL.Path == "/panel.js" || r.URL.Path == "/app.js" || r.URL.Path == "/peerjs.min.js" {
 					w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 				}
 				files.ServeHTTP(w, r)
@@ -231,6 +293,10 @@ func start() {
 				}
 				if r.URL.Path == "/friends-read" || r.URL.Path == "/friends-write" {
 					contacts(w, r)
+					return
+				}
+				if r.URL.Path == "/input-stats" {
+					inputStatsAPI(w, r)
 					return
 				}
 				if r.URL.Path == "/apps" {

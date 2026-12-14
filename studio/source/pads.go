@@ -150,6 +150,7 @@ func (reader *padReader) close() {
 }
 
 var padBusy atomic.Bool
+var padLoop atomic.Bool // the SDL3 thread drives the native sender
 
 func localControllers(w http.ResponseWriter, r *http.Request, origin, secret string) {
 	upgrader := websocket.Upgrader{CheckOrigin: func(req *http.Request) bool { return req.Header.Get("Origin") == origin }, HandshakeTimeout: 2 * time.Second}
@@ -216,9 +217,12 @@ func localControllers(w http.ResponseWriter, r *http.Request, origin, secret str
 		running = 0
 	}
 	defer halt()
+	padLoop.Store(true)
+	defer padLoop.Store(false)
 	var previous []sdlState
-	var last time.Time
-	timer := time.NewTicker(4 * time.Millisecond)
+	var last, polled time.Time
+	period := sender.period()
+	timer := time.NewTicker(period)
 	defer timer.Stop()
 	for {
 		select {
@@ -244,12 +248,34 @@ func localControllers(w http.ResponseWriter, r *http.Request, origin, secret str
 				return
 			}
 		case now := <-timer.C:
+			if p := sender.period(); p != period {
+				period = p
+				timer.Reset(period)
+			}
 			active := padFocused()
 			if !active && running != 0 {
 				halt()
 			}
 			state := reader.poll(now, active)
+			// Native path: the binary report leaves here, on the SDL thread, without JSON or JavaScript.
+			native := sender.active()
+			if native {
+				if !polled.IsZero() {
+					stats.Lock()
+					stats.polls++
+					stats.poll.add(ms(now.Sub(polled)))
+					stats.Unlock()
+				}
+				polled = now
+				sender.step(state, active, now)
+			} else {
+				polled = time.Time{}
+			}
 			if slices.Equal(previous, state) && now.Sub(last) < 100*time.Millisecond {
+				continue
+			}
+			// The panel only draws the controller; at most 30 updates per second while native.
+			if native && len(previous) == len(state) && now.Sub(last) < 33*time.Millisecond {
 				continue
 			}
 			ws.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))

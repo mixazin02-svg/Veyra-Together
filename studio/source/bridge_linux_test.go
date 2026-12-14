@@ -12,8 +12,11 @@ type spy struct {
 	closed bool
 }
 
+func (s *spy) name() string        { return "spy" }
+func (s *spy) ready() bool         { return true }
 func (s *spy) write(p report) bool { s.last = p; return true }
-func (s *spy) close()              { s.closed = true }
+func (s *spy) neutral()            { s.last = report{} }
+func (s *spy) close()              { s.closed = true; s.last = report{} }
 func TestSafety(t *testing.T) {
 	s := &spy{}
 	b := &bridge{pad: s}
