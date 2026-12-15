@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -63,7 +64,7 @@ func TestTurnSettings(t *testing.T) {
 		t.Fatal("key in state")
 	}
 	p, _ := turnFile()
-	if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0600 {
+	if fi, err := os.Stat(p); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0600) {
 		t.Fatalf("file %v %v", fi, err)
 	}
 
