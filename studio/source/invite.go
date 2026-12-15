@@ -92,3 +92,52 @@ func gatherAll(ctx context.Context, pc *rtc.PeerConnection, relay bool) (string,
 	}
 	return sdp, nil
 }
+
+// 10.4: one invitation. "VT4.<room code or 0>.VC3.<id>.<offer>" carries both
+// ways to meet: the guest tries the room on the meeting server first (no
+// answer needed) and falls back to the VC3 offer when the server fails.
+// A bare VC3 text and six digits from older versions still work.
+func makeInvitation(code, vc3 string) string {
+	if code == "" {
+		code = "0"
+	}
+	return "VT4." + code + "." + vc3
+}
+
+var errInvitation = errors.New("Вставьте приглашение целиком: от первой буквы до последнего символа.")
+
+func parseInvitation(text string) (code, vc3 string, err error) {
+	clean := strings.Join(strings.Fields(text), "")
+	up := strings.ToUpper(clean)
+	switch {
+	case strings.HasPrefix(up, "VT4."):
+		parts := strings.SplitN(clean, ".", 3)
+		if len(parts) != 3 {
+			return "", "", errInvitation
+		}
+		if parts[1] != "0" {
+			if len(parts[1]) != 6 || strings.Trim(parts[1], "0123456789") != "" {
+				return "", "", errInvitation
+			}
+			code = parts[1]
+		}
+		vc3 = parts[2]
+	case strings.HasPrefix(up, "VC3"):
+		vc3 = clean
+	default:
+		digits := strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, clean)
+		if len(digits) != 6 || len(clean) > 12 {
+			return "", "", errInvitation
+		}
+		return digits, "", nil
+	}
+	if _, _, e := unpackInvite(vc3, "VC3"); e != nil {
+		return "", "", errInvitation
+	}
+	return code, vc3, nil
+}

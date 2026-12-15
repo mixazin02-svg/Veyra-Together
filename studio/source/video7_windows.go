@@ -279,6 +279,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	}()
 	var total, frames atomic.Uint64
 	rate := netControl{rate: r.Rate, limit: r.Rate}
+	tier := newTierControl(r.Height, r.FPS, time.Now())
 	var stop context.CancelFunc
 	var done chan error
 	halt := func() {
@@ -400,7 +401,20 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			if !r.Adaptive || stop == nil || time.Since(changed) <= 5*time.Second {
 				rate.note(sample, time.Now())
 			} else if rate.feedback(sample, time.Now()) {
-				if live {
+				if tier.step(rate.rate, time.Now()) {
+					// 10.4: a new size or frame rate needs a new encoder.
+					cur := tier.current()
+					r.Height, r.FPS = cur.height, cur.fps
+					logEvent("rtp: tier %dp%d at %d Mbit/s", cur.height, cur.fps, rate.rate)
+					halt()
+					if e := launch(); e != nil {
+						fail(e.Error())
+						return
+					}
+					if live && controls != nil {
+						controls.Write([]byte{byte(rate.rate)}) // VTEncode starts at the limit
+					}
+				} else if live {
 					if _, err := controls.Write([]byte{byte(rate.rate)}); err != nil {
 						fail("Ошибка настройки NVENC")
 						return
@@ -452,7 +466,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				timing = fmt.Sprintf(label, float64(us-priorTime)/1000/float64(f-num))
 				priorTime = us
 			}
-			if !emit(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + rate.summary() + timing + fecLine(fec)}) {
+			if !emit(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + tier.note() + rate.summary() + timing + fecLine(fec)}) {
 				return
 			}
 			last = now
@@ -549,7 +563,11 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			if r.GPU9 {
 				mode = "gpu"
 			}
-			cmd := nativeExe(ctx, "VTPlay", mode, "h264")
+			var parent uintptr
+			if r.Embed {
+				parent = embedParent()
+			}
+			cmd := nativeExe(ctx, "VTPlay", playerArgs8(mode, parent)...)
 			if errs, err := cmd.StderrPipe(); err == nil {
 				go watchPlayer(errs, &playerLine)
 			}
@@ -561,6 +579,9 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			pid := uint32(cmd.Process.Pid)
 			nativeViewer.Store(pid)
 			defer nativeViewer.CompareAndSwap(pid, 0)
+			if parent != 0 {
+				go adoptPlayer(ctx, parent, pid)
+			}
 			go func() {
 				cmd.Wait()
 				nativeViewer.CompareAndSwap(pid, 0)

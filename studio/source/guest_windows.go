@@ -16,7 +16,8 @@ func openVideoFeed(ctx context.Context, gpu bool) (*videoFeed, error) {
 	if gpu {
 		mode = "gpu"
 	}
-	cmd := nativeExe(ctx, "VTPlay", mode, "h264")
+	parent := embedParent()
+	cmd := nativeExe(ctx, "VTPlay", playerArgs8(mode, parent)...)
 	line := &atomic.Value{}
 	if errs, err := cmd.StderrPipe(); err == nil {
 		go watchPlayer(errs, line)
@@ -30,6 +31,9 @@ func openVideoFeed(ctx context.Context, gpu bool) (*videoFeed, error) {
 	}
 	pid := uint32(cmd.Process.Pid)
 	nativeViewer.Store(pid)
+	if parent != 0 {
+		go adoptPlayer(ctx, parent, pid)
+	}
 	var running atomic.Bool
 	running.Store(true)
 	go func() {
@@ -61,5 +65,5 @@ func openAudioSink(ctx context.Context, volume int) (io.WriteCloser, error) {
 
 // receiveNativeRTP answers the owner's Native RTP offer with the shared receiver (VTPlay).
 func receiveNativeRTP(ctx context.Context, b *bridge, sdp string, gpu bool, emit func(any) bool) {
-	b.receiveRTP(ctx, vidRequest{Op: "guest", RTP: true, SDP: sdp, GPU9: gpu}, emit, func(s string) { emit(map[string]any{"error": s}) })
+	b.receiveRTP(ctx, vidRequest{Op: "guest", RTP: true, SDP: sdp, GPU9: gpu, Embed: true}, emit, func(s string) { emit(map[string]any{"error": s}) })
 }

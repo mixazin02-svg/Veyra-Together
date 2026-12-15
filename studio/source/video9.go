@@ -164,3 +164,63 @@ func (n *netControl) summary() string {
 func millis(d time.Duration) string {
 	return fmt.Sprintf("%.0f мс", float64(d)/float64(time.Millisecond))
 }
+
+// tierControl (10.4) steps the picture down when the bitrate falls below what
+// a size and frame rate need, and back up once the network was quiet for a
+// while: 1080p60 → 720p60 → 720p30. The encoder restarts with the new size;
+// VTPlay follows a new SPS without a new session.
+type tierControl struct {
+	tiers   []videoTier
+	at      int
+	changed time.Time
+}
+
+type videoTier struct {
+	height, fps int
+	floor       int // Mbit/s below which this tier gives up
+	up          int // Mbit/s the bitrate must reach before coming back to it
+}
+
+func newTierControl(height, fps int, now time.Time) *tierControl {
+	all := []videoTier{{1080, 60, 8, 12}, {720, 60, 4, 7}, {720, 30, 0, 0}}
+	start := 0
+	switch {
+	case height <= 720 && fps <= 30:
+		start = 2
+	case height <= 720:
+		start = 1
+	}
+	t := &tierControl{tiers: all[start:], changed: now}
+	if fps > 60 && start == 0 {
+		t.tiers[0].fps = fps // a 120 FPS request keeps its rate on the first tier
+	}
+	return t
+}
+
+func (t *tierControl) current() videoTier { return t.tiers[t.at] }
+
+// step returns true when the tier changed for the given target bitrate.
+func (t *tierControl) step(rate int, now time.Time) bool {
+	cur := t.tiers[t.at]
+	if t.at+1 < len(t.tiers) && rate < cur.floor && now.Sub(t.changed) >= 4*time.Second {
+		t.at++
+		t.changed = now
+		return true
+	}
+	if t.at > 0 && rate >= t.tiers[t.at-1].up && now.Sub(t.changed) >= 30*time.Second {
+		t.at--
+		t.changed = now
+		return true
+	}
+	return false
+}
+
+// note is the line for the owner's video details.
+func (t *tierControl) note() string {
+	cur := t.current()
+	s := fmt.Sprintf(" · %dp%d", cur.height, cur.fps)
+	if t.at > 0 {
+		s += " · снижено из-за связи"
+	}
+	return s
+}

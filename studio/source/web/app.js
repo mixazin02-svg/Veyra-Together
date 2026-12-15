@@ -8,6 +8,9 @@ const guestURL = 'https://veyra-together-play.neonosprey4.chatgpt.site/#'
 const key = browserGuest ? '' : location.hash.slice(1)
 function roomCode(value) {
   const clean = value.replace(/\s/g,'')
+  // 10.4: the one invitation of the Qt screens, "VT4.<room>.VC3.…": the
+  // panel answers its VC3 part, which works without the meeting server.
+  if (/^VT4\.\d+\.VC3\./i.test(clean)) return clean.slice(clean.indexOf('.', 4) + 1)
   return clean.startsWith(guestURL) ? clean.slice(guestURL.length) : clean
 }
 let host = !browserGuest,

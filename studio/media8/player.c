@@ -389,11 +389,18 @@ static void darkTitle(HWND w){
     if(set&&FAILED(set(w,20,&on,sizeof(on))))set(w,19,&on,sizeof(on));
     if(set){COLORREF caption=RGB(14,15,18);set(w,35,&caption,sizeof(caption));} /* Windows 11 caption colour */
 }
+/* 10.4: inside the Veyra window ("parent=<HWND>"): Veyra places and sizes
+   this child window, keeps the keyboard focus and owns full screen. */
+static HWND parentWin;
 static LRESULT CALLBACK windowProc(HWND w,UINT m,WPARAM key,LPARAM lp){
     static RECT prev;
     static int full;
     switch(m){
+    case WM_MOUSEACTIVATE:
+        if(parentWin)return MA_NOACTIVATE;
+        break;
     case WM_KEYDOWN:
+        if(parentWin)break;
         if(lp&(1L<<30))return 0;
         if(key=='Q'){DestroyWindow(w);return 0;}
         if(key!='F'&&!(key==VK_ESCAPE&&full))break;
@@ -418,6 +425,10 @@ static LRESULT CALLBACK windowProc(HWND w,UINT m,WPARAM key,LPARAM lp){
         return 1;
     case WM_APP+1: InvalidateRect(w,NULL,FALSE);return 0;
     case WM_APP+2:{
+        if(parentWin){
+            if(received&&!waitDone){waitDone=1;InvalidateRect(w,NULL,TRUE);}
+            return 0;
+        }
         wchar_t t[160];LONG fps=titleFps,p=titleP50x10;
         if(received)
             swprintf(t,160,L"Veyra Together · %ls   ·   %ld к/с   ·   задержка %ld.%ld мс   |   F — весь экран   Q — выход",
@@ -476,11 +487,22 @@ int main(int argc,char **argv){
     wc.hIcon=LoadIconW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(1));
     if(!wc.hIcon)wc.hIcon=LoadIcon(NULL,IDI_APPLICATION);
     if(!RegisterClassW(&wc))return 11;
-    win=CreateWindowW(wc.lpszClassName,L"Veyra Together · ожидание видео   |   F — весь экран   Q — выход",
-        WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,760,NULL,NULL,wc.hInstance,NULL);
-    if(!win)return 12;
-    darkTitle(win);
-    ShowWindow(win,SW_SHOW);
+    for(int i=3;i<argc;i++)
+        if(!strncmp(argv[i],"parent=",7))parentWin=(HWND)(uintptr_t)_strtoui64(argv[i]+7,NULL,10);
+    if(parentWin&&!IsWindow(parentWin))parentWin=NULL;
+    if(parentWin){
+        /* hidden until Veyra gives it a place */
+        win=CreateWindowExW(WS_EX_NOACTIVATE,wc.lpszClassName,L"Veyra Together",
+            WS_CHILD|WS_CLIPSIBLINGS,0,0,16,16,parentWin,NULL,wc.hInstance,NULL);
+    }
+    if(!win){
+        parentWin=NULL;
+        win=CreateWindowW(wc.lpszClassName,L"Veyra Together · ожидание видео   |   F — весь экран   Q — выход",
+            WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,760,NULL,NULL,wc.hInstance,NULL);
+        if(!win)return 12;
+        darkTitle(win);
+        ShowWindow(win,SW_SHOW);
+    }
     if(gpu&&!startGPU()){
         fprintf(stderr,"GPU presentation unavailable, using CPU copy\n");
         InterlockedExchange(&gpuDead,1);InterlockedIncrement(&fallbacks);

@@ -155,7 +155,7 @@ func TestGuestAudio(t *testing.T) {
 func TestGuestCommand(t *testing.T) {
 	g := &nativeGuest{slot: -1, st: guestState{Phase: "idle", Slot: -1}, audioUp: make(chan struct{}, 1)}
 	out := string(g.command([]byte(`{"op":"start","code":"12 34"}`)))
-	if !strings.Contains(out, "шесть цифр") || !strings.Contains(out, `"phase":"idle"`) {
+	if !strings.Contains(out, "приглашение целиком") || !strings.Contains(out, `"phase":"idle"`) {
 		t.Fatal(out)
 	}
 	out = string(g.command([]byte(`{"op":"audio","mute":true,"volume":140}`)))

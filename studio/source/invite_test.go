@@ -186,3 +186,26 @@ func TestPeerJSReasons(t *testing.T) {
 		}
 	}
 }
+
+// 10.4: one invitation carries the room code and the direct VC3 offer.
+func TestInviteInvitation(t *testing.T) {
+	sdp := "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=candidate:1 1 udp 2122260223 192.168.1.2 50000 typ host\r\n"
+	vc3 := packInvite("VC3", "0123456789abcdef", sdp)
+	for _, c := range []struct{ text, code, vc3 string }{
+		{makeInvitation("482716", vc3), "482716", vc3},
+		{makeInvitation("", vc3), "", vc3},
+		{" " + makeInvitation("482716", vc3)[:40] + "\n" + makeInvitation("482716", vc3)[40:], "482716", vc3},
+		{vc3, "", vc3},
+		{"482 716", "482716", ""},
+	} {
+		code, got, err := parseInvitation(c.text)
+		if err != nil || code != c.code || got != c.vc3 {
+			t.Fatalf("%.30q: %q %v", c.text, code, err)
+		}
+	}
+	for _, bad := range []string{"", "12345", "VT4.12345.x", "VT4.48a716." + vc3, makeInvitation("482716", vc3)[:60], "4827161234567"} {
+		if _, _, err := parseInvitation(bad); err == nil {
+			t.Fatalf("accepted %.40q", bad)
+		}
+	}
+}

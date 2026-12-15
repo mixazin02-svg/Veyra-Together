@@ -78,6 +78,7 @@ type guestState struct {
 	Relay    bool       `json:"relay"`    // 10.2: this session goes through TURN
 	Turn     string     `json:"turn"`     // saved TURN: application or server, never a key
 	Reply    string     `json:"reply"`    // 10.3: the VR3 answer to a VC3 invitation
+	Embed    bool       `json:"embed"`    // 10.4: video inside the Veyra window
 }
 
 type guestCommand struct {
@@ -91,6 +92,7 @@ type guestCommand struct {
 	Tag    string      `json:"tag"`  // update-start
 	On     *bool       `json:"on"`   // keyboard
 	TURN   *turnConfig `json:"turn"` // turn: save (kind "" forgets)
+	View   *viewRect   `json:"view"` // 10.4: where the embedded video goes
 }
 
 type nativeGuest struct {
@@ -136,37 +138,26 @@ func (g *nativeGuest) command(raw []byte) []byte {
 	}
 	switch c.Op {
 	case "start":
-		if text := strings.Join(strings.Fields(c.Code), ""); strings.HasPrefix(strings.ToUpper(text), "VC3") {
-			if _, _, err := unpackInvite(text, "VC3"); err != nil {
-				g.update(func(s *guestState) {
-					s.Error = "Вставьте приглашение VC3 целиком, от VC3. до последнего символа."
-				})
-				break
-			}
-			route := "auto"
-			if c.Route == "lan" || c.Route == "turn" {
-				route = c.Route
-			}
-			g.start(guestConfig{Invite: text, Route: route, GPU: c.GPU})
-			break
-		}
-		code := strings.Map(func(r rune) rune {
-			if r >= '0' && r <= '9' {
-				return r
-			}
-			return -1
-		}, c.Code)
-		if len(code) != 6 {
-			g.update(func(s *guestState) { s.Error = "Введите шесть цифр кода комнаты." })
+		code, vc3, err := parseInvitation(c.Code)
+		if err != nil {
+			g.update(func(s *guestState) { s.Error = err.Error() })
 			break
 		}
 		route := "auto"
 		if c.Route == "lan" || c.Route == "turn" {
 			route = c.Route
 		}
-		g.start(guestConfig{Code: code, Route: route, GPU: c.GPU})
+		g.start(guestConfig{Code: code, Invite: vc3, Route: route, GPU: c.GPU})
 	case "stop":
 		g.stop("Сеанс завершён.")
+	case "view":
+		if c.View != nil {
+			setPlayerView(*c.View)
+		}
+	case "embed":
+		if c.On != nil {
+			embedOn.Store(*c.On)
+		}
 	case "copied":
 		select {
 		case g.copied <- struct{}{}:
@@ -237,6 +228,7 @@ func (g *nativeGuest) command(raw []byte) []byte {
 	for _, p := range g.pads {
 		g.st.Pads = append(g.st.Pads, guestPad{Slot: p.Slot, Name: p.Name, Buttons: p.Buttons, Axes: p.Axes})
 	}
+	g.st.Embed = embedOn.Load()
 	g.st.Turn = ""
 	if t, ok := loadTurn(); ok {
 		g.st.Turn = t.label()
@@ -334,7 +326,8 @@ type guestConfig struct {
 	Secret string
 	Count  int
 	Since  time.Time
-	Invite string // 10.3: a VC3 invitation instead of a room code
+	Invite string // 10.3: a VC3 invitation (10.4: with the room code, or alone)
+	Direct bool   // 10.4: the room failed, this run uses the invitation
 }
 
 func (g *nativeGuest) start(cfg guestConfig) {
@@ -352,7 +345,7 @@ func (g *nativeGuest) start(cfg guestConfig) {
 	case <-g.copied:
 	default:
 	}
-	if cfg.Invite != "" {
+	if cfg.Code == "" && cfg.Invite != "" {
 		g.st.Text = "Готовим ответ на приглашение…"
 	}
 	if cfg.Secret != "" {
@@ -483,7 +476,7 @@ func guestPC(cfg guestConfig) (*rtc.PeerConnection, error) {
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(fastLoopback)
-	if cfg.Invite != "" {
+	if cfg.Code == "" && cfg.Invite != "" {
 		// VC3: ICE starts with the answer, while the owner may still be
 		// pasting it; Pion would give up after 30 s of checks. A lost link
 		// is still noticed by the session ping within 12 s.
@@ -530,9 +523,22 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		}
 		cfg.ICE = ice
 	}
+	// 10.4: one invitation carries a room code and a VC3 offer. The room
+	// (no answer needed) is tried first; without the meeting server the
+	// guest goes on with the VC3 offer and shows a VR3 answer.
+	fallback := func(why string) *guestConfig {
+		if cfg.Code == "" || cfg.Invite == "" || cfg.Secret != "" {
+			return nil
+		}
+		logEvent("guest: room failed (%s), using the invitation", why)
+		g.update(func(s *guestState) {
+			s.Text = "Сервер встреч недоступен — подключаемся по приглашению напрямую…"
+		})
+		return &guestConfig{Invite: cfg.Invite, Route: cfg.Route, GPU: cfg.GPU, ICE: cfg.ICE, Direct: true}
+	}
 	var pj *peerJS
 	var pjIn chan peerMsg
-	if cfg.Invite == "" {
+	if cfg.Code != "" {
 		var err error
 		pj, err = dialPeerJSRetry(ctx, "vcg10-"+randomUUID(), func(n int) {
 			if n > 1 {
@@ -545,6 +551,9 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 			if ctx.Err() != nil {
 				return nil
 			}
+			if next := fallback(peerJSReason(err)); next != nil {
+				return next
+			}
 			return resumeOrFail("Сервер встреч PeerJS недоступен: " + peerJSReason(err) + ". Попросите владельца прислать приглашение VC3 — оно работает без сервера.")
 		}
 		defer pj.close()
@@ -556,7 +565,7 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 	}
 	defer pc.Close()
 	var dc *rtc.DataChannel
-	if cfg.Invite != "" {
+	if cfg.Code == "" {
 		dc, err = sessionChannel(pc)
 	} else {
 		ordered := true
@@ -577,7 +586,7 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		}
 	}
 	var inviteCands []string
-	if cfg.Invite != "" {
+	if cfg.Code == "" {
 		id, offer, err := unpackInvite(cfg.Invite, "VC3")
 		if err != nil {
 			return fail("Проверьте приглашение VC3.")
@@ -699,8 +708,10 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 	limit := 35 * time.Second
 	var release <-chan time.Time
 	var copied chan struct{}
-	if cfg.Invite != "" {
+	if cfg.Code == "" {
 		limit, release, copied = 10*time.Minute, time.After(45*time.Second), g.copied
+	} else if cfg.Invite != "" && cfg.Secret == "" {
+		limit = 15 * time.Second // the room did not answer: the invitation is next
 	}
 	deadline := time.NewTimer(limit)
 	defer deadline.Stop()
@@ -766,7 +777,10 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 					if cfg.Secret != "" {
 						return resumeOrFail("Второй ПК не вернулся. Начните новый сеанс.")
 					}
-					return fail("Проверьте код. Если он верный, попросите владельца нажать «Если код не работает».")
+					if next := fallback("the room is not on the server"); next != nil {
+						return next
+					}
+					return fail("Проверьте приглашение: комнаты с таким кодом нет. Попросите владельца пригласить вас заново.")
 				}
 			}
 		case <-opened:
@@ -794,7 +808,10 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 			if cfg.Secret != "" {
 				return resumeOrFail("Второй ПК не вернулся. Начните новый сеанс.")
 			}
-			if cfg.Invite != "" {
+			if next := fallback("no answer in the room"); next != nil {
+				return next
+			}
+			if cfg.Code == "" {
 				return fail("Соединение не установлено. Проверьте, что владелец вставил ответ VR3; если не помогает, нужен TURN.")
 			}
 			return fail("Не удалось связать два ПК. Проверьте сеть, доступность PeerJS и ограничения NAT.")
@@ -861,7 +878,7 @@ func (s *guestSession) send(v any) {
 	if err != nil || len(b) >= 16300 {
 		return
 	}
-	if s.cfg.Invite != "" {
+	if s.cfg.Code == "" {
 		s.dc.SendText(string(b)) // VC3 "session" channel: the panel reads text only
 		return
 	}
@@ -969,7 +986,7 @@ func (s *guestSession) checkProof(proof string) {
 // lost resumes a verified session that already showed video, as the panel does.
 func (s *guestSession) lost(reason string) *guestConfig {
 	count := s.cfg.Count
-	if s.ready && s.secret != "" && !s.farewell && count < 3 && s.cfg.Invite == "" {
+	if s.ready && s.secret != "" && !s.farewell && count < 3 && s.cfg.Code != "" {
 		next := guestConfig{Code: s.cfg.Code, Route: s.cfg.Route, GPU: s.cfg.GPU, ICE: s.cfg.ICE, Secret: s.secret, Count: count + 1, Since: time.Now()}
 		s.g.update(func(x *guestState) {
 			x.Phase, x.Armed = "resuming", false
