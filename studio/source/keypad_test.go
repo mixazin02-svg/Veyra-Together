@@ -39,6 +39,7 @@ func TestTurnSettings(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", dir)
 	t.Setenv("HOME", dir)
+	t.Setenv("LocalAppData", dir) // os.UserCacheDir on Windows
 	if _, err := (turnConfig{Kind: "metered", Project: "bad name", APIKey: "k"}).clean(); err == nil {
 		t.Fatal("bad Metered name accepted")
 	}

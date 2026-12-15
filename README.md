@@ -1,4 +1,4 @@
-# Veyra Together · 10.1 Alpha
+# Veyra Together · 10.2 Alpha
 
 ![Главная](studio/home.png)
 
@@ -23,3 +23,5 @@
 10.0: гость без WebView2 — экран «Я гость» в Veyra подключается сам (Go + Qt), видео в VTPlay, звук без окна, ввод по нативному каналу; голосовой чат убран (общение в Discord); счётчики и методика замеров задержки ([studio/MEASURE-RU.md](studio/MEASURE-RU.md)). Подробности в [studio/TZ-STATUS-RU.md](studio/TZ-STATUS-RU.md).
 
 10.1: ввод на Xbox через приложение [Oberon Remote Input](https://github.com/SamsidParty/OberonRemote) (VeyraLink работает как его пульт в локальной сети, без канала ввода Xbox V2), выбор номера игрока для друга (владелец может играть одновременно), разбивка задержки в RTP-плеере (время у владельца, сеть, приход кадра).
+
+10.2: владелец без WebView2 — комната прямо из Veyra (Go + Qt): сверка, видео Native RTP, звук Veyra через Opus, ввод на Xbox, возобновление; FEC для видео по RTP (своя XOR-чётность, восстановление потерь без ожидания NACK); обновление в один клик с проверкой SHA-256; у гостя без браузера — клавиатура как геймпад, TURN (Metered или свой) и английский язык. Подробности в [studio/TZ-STATUS-RU.md](studio/TZ-STATUS-RU.md).
