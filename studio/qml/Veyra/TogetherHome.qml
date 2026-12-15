@@ -56,7 +56,8 @@ Rectangle {
         if ((m = /^Сервер встреч не ответил · попытка (\d) из 3…$/.exec(s))) return "The meeting server did not answer · try " + m[1] + " of 3…"
         if ((m = /^Сервер встреч PeerJS недоступен: (.*)\. (Выберите|Попросите)/.exec(s))) {
             const why = { "сервер отклонил регистрацию комнаты": "the server refused the room", "сервер не ответил за 10 секунд": "no answer in 10 seconds", "ошибка защищённого соединения (TLS): антивирус, прокси или провайдер подменяет сертификат": "secure connection (TLS) failed: an antivirus, proxy or provider replaces the certificate", "сервер отказал в подключении": "the server refused the connection", "соединение сброшено: сервер или провайдер блокирует его": "the connection was reset: the server or the provider blocks it", "прокси Windows не пропустил соединение": "the Windows proxy blocked the connection" }
-            const r = why[m[1]] || (/^не найден адрес (.*) \(DNS\)$/.test(m[1]) ? "address not found (DNS)" : m[1].replace(/^нет связи с сервером/, "no connection to the server"))
+            const h = /^сервер ответил ошибкой HTTP (\d+)(.*)$/.exec(m[1])
+            const r = h ? "the server answered HTTP " + h[1] + h[2] : why[m[1]] || (/^не найден адрес (.*) \(DNS\)$/.test(m[1]) ? "address not found (DNS)" : m[1].replace(/^нет связи с сервером/, "no connection to the server"))
             return "The PeerJS meeting server is unreachable: " + r + ". " + (m[2] === "Выберите" ? "Choose the “Invitation” method: it works without a server." : "Ask the owner for a VC3 invitation: it works without a server.")
         }
         return s
@@ -720,7 +721,7 @@ Rectangle {
                 LabelText { text: "Veyra Together"; font.pixelSize: 22; font.weight: Font.DemiBold; font.letterSpacing: -0.5 }
                 Rectangle {
                     implicitWidth: ver.implicitWidth + 14; implicitHeight: 21; radius: 6; color: hub.light ? "#e3e7ec" : "#2a2f35"
-                    LabelText { id: ver; anchors.centerIn: parent; text: "10.3 α"; font.pixelSize: 11; color: hub.dim }
+                    LabelText { id: ver; anchors.centerIn: parent; text: "10.3.1 α"; font.pixelSize: 11; color: hub.dim }
                 }
                 Item { Layout.fillWidth: true }
                 // 10.2: a guest without the panel chooses the language here (view.json)

@@ -71,10 +71,10 @@ var errPeerUnavailable = errors.New("peer-unavailable")
 func dialPeerJS(ctx context.Context, id string) (*peerJS, error) {
 	u := peerJSBase() + "peerjs?key=peerjs&id=" + url.QueryEscape(id) + "&token=" + randomHex(6) + "&version=" + peerJSVersion
 	d := websocket.Dialer{HandshakeTimeout: 10 * time.Second, Proxy: peerProxy}
-	ws, resp, err := d.DialContext(ctx, u, nil)
+	ws, resp, err := d.DialContext(ctx, u, peerHeaders())
 	if err != nil {
 		if errors.Is(err, websocket.ErrBadHandshake) && resp != nil {
-			return nil, &peerHTTPError{resp.StatusCode}
+			return nil, newPeerHTTPError(resp)
 		}
 		return nil, err
 	}

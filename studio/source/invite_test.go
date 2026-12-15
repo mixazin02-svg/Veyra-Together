@@ -154,12 +154,25 @@ func TestPeerJSReasons(t *testing.T) {
 		t.Fatal(r)
 	}
 	// A web server that is not PeerJS: the HTTP status is named.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(403) }))
+	var ua, origin string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ua, origin = r.Header.Get("User-Agent"), r.Header.Get("Origin")
+		w.Header().Set("Server", "cloudflare")
+		w.WriteHeader(403)
+		w.Write([]byte("<html><title>Attention Required!</title></html>"))
+	}))
 	defer srv.Close()
 	t.Setenv("VT_PEERJS", "ws://"+strings.TrimPrefix(srv.URL, "http://")+"/")
 	_, err = dialPeerJS(ctx, "x")
-	if r := peerJSReason(err); !strings.Contains(r, "HTTP 403") {
+	if r := peerJSReason(err); r != "сервер ответил ошибкой HTTP 403 (cloudflare)" {
 		t.Fatal(r, err)
+	}
+	if !strings.Contains(err.Error(), "Attention Required") {
+		t.Fatal("the page start belongs in the report:", err)
+	}
+	// The server sees the headers of the panel's browser, not Go's.
+	if !strings.HasPrefix(ua, "Mozilla/5.0") || origin == "" {
+		t.Fatal(ua, origin)
 	}
 	for err, want := range map[error]string{
 		errPeerServer:                        "отклонил",

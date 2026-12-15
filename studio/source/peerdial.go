@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -24,9 +25,45 @@ import (
 // systemProxy returns the proxy of Windows Internet Settings ("" if none).
 var systemProxy = func() string { return "" }
 
-type peerHTTPError struct{ status int }
+type peerHTTPError struct {
+	status int
+	by     string // who answered: cloudflare, nginx… (Server header)
+	body   string // the start of the page, for the problem report
+}
 
-func (e *peerHTTPError) Error() string { return fmt.Sprintf("http %d", e.status) }
+func (e *peerHTTPError) Error() string {
+	return fmt.Sprintf("http %d server=%q body=%q", e.status, e.by, e.body)
+}
+
+func newPeerHTTPError(resp *http.Response) *peerHTTPError {
+	e := &peerHTTPError{status: resp.StatusCode, by: strings.ToLower(strings.TrimSpace(resp.Header.Get("Server")))}
+	if resp.Header.Get("Cf-Ray") != "" && !strings.Contains(e.by, "cloudflare") {
+		e.by = strings.TrimSpace(e.by + " cloudflare")
+	}
+	if len(e.by) > 40 {
+		e.by = e.by[:40]
+	}
+	if resp.Body != nil {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+		e.body = strings.Join(strings.Fields(string(b)), " ")
+	}
+	return e
+}
+
+// 10.3.1: 0.peerjs.com answered 403 to the native screens while the panel
+// (WebView2) got in: the server's protection turns away clients that do not
+// look like a browser. The WebSocket now carries the headers the panel sends.
+const peerUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
+
+func peerHeaders() http.Header {
+	return http.Header{
+		"User-Agent":      {peerUserAgent},
+		"Origin":          {"http://127.0.0.1"},
+		"Accept-Language": {"ru-RU,ru;q=0.9,en;q=0.8"},
+		"Cache-Control":   {"no-cache"},
+		"Pragma":          {"no-cache"},
+	}
+}
 
 var errPeerServer = errors.New("server-error")
 
@@ -96,6 +133,9 @@ func peerJSReason(err error) string {
 	case errors.Is(err, errPeerServer):
 		return "сервер отклонил регистрацию комнаты"
 	case errors.As(err, &h):
+		if h.by != "" {
+			return fmt.Sprintf("сервер ответил ошибкой HTTP %d (%s)", h.status, h.by)
+		}
 		return fmt.Sprintf("сервер ответил ошибкой HTTP %d", h.status)
 	case errors.As(err, &dns):
 		return "не найден адрес " + strings.TrimSuffix(strings.TrimPrefix(peerJSHost(), "wss://"), "/") + " (DNS)"
