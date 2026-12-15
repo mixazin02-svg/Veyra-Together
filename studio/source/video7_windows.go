@@ -21,6 +21,12 @@ import (
 // Keep only a single primary codec in the offer. Pion default interceptors
 // handle NACK retransmission. Audio and input stay on the paired session.
 func mediaPC(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, error) {
+	pc, track, sender, _, e := mediaPCStamped(local, codec)
+	return pc, track, sender, e
+}
+
+// mediaPCStamped also returns the 10.1 owner-time stamper (hostext.go).
+func mediaPCStamped(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
 	cap := rtc.RTPCodecCapability{MimeType: rtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", RTCPFeedback: []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}}}
 	if codec == "av1" {
 		cap.MimeType = rtc.MimeTypeAV1
@@ -28,18 +34,23 @@ func mediaPC(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStat
 	}
 	me := &rtc.MediaEngine{}
 	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: cap, PayloadType: 105}, rtc.RTPCodecTypeVideo); e != nil {
-		return nil, nil, nil, e
+		return nil, nil, nil, nil, e
 	}
 	// NACK retransmission and RTCP sender reports. Without a registry Pion
 	// sends neither: a lost packet then costs a keyframe, and the receiver
 	// reports carry no round trip.
 	ir := &interceptor.Registry{}
 	if e := rtc.ConfigureNack(me, ir); e != nil {
-		return nil, nil, nil, e
+		return nil, nil, nil, nil, e
 	}
 	if e := rtc.ConfigureRTCPReports(ir); e != nil {
-		return nil, nil, nil, e
+		return nil, nil, nil, nil, e
 	}
+	stamp := &hostStamper{}
+	if e := registerHostExt(me); e != nil {
+		return nil, nil, nil, nil, e
+	}
+	ir.Add(stamp)
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
 	config := rtc.Configuration{}
@@ -48,19 +59,19 @@ func mediaPC(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStat
 	}
 	pc, e := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(config)
 	if e != nil {
-		return nil, nil, nil, e
+		return nil, nil, nil, nil, e
 	}
 	track, e := rtc.NewTrackLocalStaticSample(cap, "render", "veyra")
 	if e != nil {
 		pc.Close()
-		return nil, nil, nil, e
+		return nil, nil, nil, nil, e
 	}
 	tr, e := pc.AddTransceiverFromTrack(track, rtc.RTPTransceiverInit{Direction: rtc.RTPTransceiverDirectionSendonly})
 	if e != nil {
 		pc.Close()
-		return nil, nil, nil, e
+		return nil, nil, nil, nil, e
 	}
-	return pc, track, tr.Sender(), nil
+	return pc, track, tr.Sender(), stamp, nil
 }
 
 type frameWriter func([]byte) error
@@ -150,7 +161,7 @@ func (s *rateState) feedback(loss uint8) bool {
 
 // Read complete encoded access units with a strict size bound. The sender
 // never queues an extra GOP or scans for a following slice to delimit one.
-func readLive(src io.Reader, elapsed *atomic.Uint64, write frameWriter) error {
+func readLive(src io.Reader, elapsed *atomic.Uint64, write frameWriter, onHost ...func(uint32)) error {
 	var header [12]byte
 	for {
 		if _, e := io.ReadFull(src, header[:]); e != nil {
@@ -164,7 +175,11 @@ func readLive(src io.Reader, elapsed *atomic.Uint64, write frameWriter) error {
 		if _, e := io.ReadFull(src, data); e != nil {
 			return e
 		}
-		elapsed.Add(uint64(binary.LittleEndian.Uint32(header[4:8])))
+		us := binary.LittleEndian.Uint32(header[4:8])
+		elapsed.Add(uint64(us))
+		for _, f := range onHost {
+			f(us)
+		}
 		if e := write(data); e != nil {
 			return e
 		}
@@ -179,7 +194,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		fail(e.Error())
 		return
 	}
-	pc, track, sender, e := mediaPC(false, r.Codec)
+	pc, track, sender, stamp, e := mediaPCStamped(false, r.Codec)
 	if e != nil {
 		fail("Ошибка RTP")
 		return
@@ -313,7 +328,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			}
 			var err error
 			if live {
-				err = readLive(pipe, &encodeTime, write)
+				err = readLive(pipe, &encodeTime, write, stamp.set)
 				controls.Close()
 			} else {
 				err = readFrames(pipe, r.Codec, write)
@@ -431,10 +446,12 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 	}
 	defer pc.Close()
 	tracks := make(chan *rtc.TrackRemote, 1)
-	pc.OnTrack(func(t *rtc.TrackRemote, _ *rtc.RTPReceiver) {
+	var extID atomic.Uint32
+	pc.OnTrack(func(t *rtc.TrackRemote, rr *rtc.RTPReceiver) {
 		if !strings.EqualFold(t.Codec().MimeType, rtc.MimeTypeH264) {
 			return
 		}
+		extID.Store(hostExtID(rr))
 		select {
 		case tracks <- t:
 		default:
@@ -506,6 +523,7 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 				nativeViewer.CompareAndSwap(pid, 0)
 				abort(gone, "Проигрыватель закрыт. При ошибке отключи GPU-вывод.")
 			}()
+			stats.hostID.Store(extID.Load())
 			go func() {
 				err := pumpRTP(ctx, t, stdin, func() { sendPLI(pc, t) }, stats)
 				stdin.Close()
@@ -548,10 +566,17 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			sec := now.Sub(last).Seconds()
 			player, _ := playerLine.Load().(string)
 			details := fmt.Sprintf("%.0f FPS · пропущено %d · запросов IDR %d", float64(f-frames)/sec, stats.skipped.Load(), stats.plis.Load())
+			owner, spread, timed := stats.timing.p50()
+			if owner > 0 {
+				details += fmt.Sprintf(" · у владельца %.1f мс", owner)
+			}
+			if timed {
+				details += fmt.Sprintf(" · приход кадра %.1f мс", spread)
+			}
 			if stats.waiting.Load() {
 				details += " · ждём ключевой кадр"
 			}
-			if !emit(map[string]any{"rate": float64(n-total) * 8e-6 / sec, "bytes": n, "frames": f, "queue": 0, "focus": foregroundPID() == nativeViewer.Load(), "stalled": now.Sub(lastFrame) > 2500*time.Millisecond, "player": player, "details": details}) {
+			if !emit(map[string]any{"ownerMs": owner, "spreadMs": spread, "rate": float64(n-total) * 8e-6 / sec, "bytes": n, "frames": f, "queue": 0, "focus": foregroundPID() == nativeViewer.Load(), "stalled": now.Sub(lastFrame) > 2500*time.Millisecond, "player": player, "details": details}) {
 				return
 			}
 			last = now

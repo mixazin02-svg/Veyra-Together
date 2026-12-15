@@ -70,6 +70,9 @@ func rtpGuestPC(local bool) (*rtc.PeerConnection, error) {
 	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: h264Capability(), PayloadType: 105}, rtc.RTPCodecTypeVideo); e != nil {
 		return nil, e
 	}
+	if e := registerHostExt(me); e != nil {
+		return nil, e
+	}
 	ir := &interceptor.Registry{}
 	if e := rtc.ConfigureNackWithOptions(me, ir, []nack.GeneratorOption{nack.GeneratorInterval(20 * time.Millisecond), nack.GeneratorSize(1024)}); e != nil {
 		return nil, e
@@ -286,6 +289,8 @@ func splitNAL(b []byte) [][]byte {
 type rtpStats struct {
 	bytes, frames, skipped, plis atomic.Uint64
 	waiting                      atomic.Bool
+	hostID                       atomic.Uint32 // negotiated owner-time extension (hostext.go)
+	timing                       frameTiming
 }
 
 // h264Sink turns assembled frames into the byte stream VTPlay reads.
@@ -344,6 +349,8 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 	asm := newFrameAssembler()
 	sink := &h264Sink{waitKey: true, stats: stats}
 	var lastPLI time.Time
+	var curTS uint32
+	var firstAt time.Time
 	ask := func(now time.Time) {
 		if now.Sub(lastPLI) >= pliEvery {
 			lastPLI = now
@@ -362,6 +369,12 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 			return err
 		}
 		now := time.Now()
+		if firstAt.IsZero() || p.Timestamp != curTS && newerTS(p.Timestamp, curTS) {
+			curTS, firstAt = p.Timestamp, now
+		}
+		if p.Marker && p.Timestamp == curTS {
+			stats.timing.add(hostStamp(p, stats.hostID.Load()), ms(now.Sub(firstAt)))
+		}
 		for _, f := range asm.push(p, now) {
 			data, need := sink.frame(f, asm.takeLoss())
 			if need {
@@ -391,3 +404,6 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 func sendPLI(pc *rtc.PeerConnection, track *rtc.TrackRemote) {
 	pc.WriteRTCP([]rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(track.SSRC())}})
 }
+
+// newerTS compares RTP timestamps with wraparound.
+func newerTS(a, b uint32) bool { return int32(a-b) > 0 }

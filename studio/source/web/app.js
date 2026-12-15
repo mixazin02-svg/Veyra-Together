@@ -1089,25 +1089,40 @@ const v2Labels = {
   loading: 'Подключение к консоли',
   ready: 'Канал управления готов',
 }
+const oberonLabels = {
+  idle: 'Не запущено',
+  launched: 'Ожидание Oberon на Xbox',
+  loading: 'Oberon подключается',
+  ready: 'Канал управления готов',
+}
 let lastV2 = 'idle'
+window.lastV2Reset = () => {
+  lastV2 = ''
+}
 async function checkVeyra() {
   if (ending || !host) return
   try {
     const state = await api('status')
     const ok = state === 'ready'
-    $('v2State').textContent = v2Labels[state] || 'Проверка'
+    $('v2State').textContent = (window.xboxVia?.() === 'Oberon' ? oberonLabels[state] : v2Labels[state]) || 'Проверка'
     $('v2State').classList.toggle('ok', ok)
-    $('v2Session').textContent = 'Xbox V2 · ' + v2Labels[state]
+    const via = window.xboxVia?.() || 'Xbox V2'
+    $('v2Session').textContent = via + ' · ' + (via === 'Oberon' ? oberonLabels[state] : v2Labels[state])
 
-    if (state === 'launched' && lastV2 !== state)
+    if (state === 'launched' && lastV2 !== state && window.xboxVia?.() !== 'Oberon')
       $('launchStatus').textContent =
         'На панели 🎮 карты захвата выбери Xbox и включи Remote Play. Канал проверяется автоматически.'
-    if (state === 'loading' && lastV2 !== state)
+    if (state === 'loading' && lastV2 !== state && window.xboxVia?.() !== 'Oberon')
       $('launchStatus').textContent =
         'Модуль Connect загружен в Veyra. Жду готовности геймпада.'
     if (state === 'idle' && lastV2 !== 'idle')
       $('launchStatus').textContent = 'Перезапусти Veyra.'
-    if (state === 'ready' && lastV2 !== 'ready')
+    if (via === 'Oberon' && state !== lastV2)
+      $('launchStatus').textContent =
+        state === 'ready'
+          ? 'Oberon на Xbox готов принимать ввод. Можешь создать приглашение.'
+          : 'Ждём Oberon на Xbox. Подсказка — выше.'
+    else if (state === 'ready' && lastV2 !== 'ready')
       $('launchStatus').textContent =
         'Veyra сообщила о готовности ввода. Можешь создать приглашение.'
     lastV2 = state
@@ -1127,11 +1142,11 @@ async function checkVeyra() {
       pending = null
       epoch++
       $('prepare').disabled = false
-      $('prepare').textContent = 'Проверить Xbox V2'
+      $('prepare').textContent = 'Проверить ' + (window.xboxVia?.() || 'Xbox V2')
       $('control').textContent = 'Передать управление'
       $('control').disabled = true
       $('padState').textContent =
-        'Управление остановлено. Проверь подключение Xbox V2.'
+        'Управление остановлено. Проверь подключение ' + (window.xboxVia?.() || 'Xbox V2') + '.'
       send({ armed: false })
       await api('stop')
     }
@@ -1748,7 +1763,7 @@ function openPipe() {
     }
     if (e.data === 'lost') {
       closePipe()
-      finish('Потеряна связь с Xbox V2.')
+      finish('Потеряна связь с ' + (window.xboxVia?.() || 'Xbox V2') + '.')
       return
     }
     if (e.data === 'ok' || e.data === 'wait') showStatus(e.data)

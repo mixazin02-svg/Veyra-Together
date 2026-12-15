@@ -46,31 +46,34 @@ type guestPad struct {
 }
 
 type guestState struct {
-	Phase   string     `json:"phase"` // idle, connecting, check, waiting, playing, resuming, ended
-	Text    string     `json:"text"`
-	Error   string     `json:"error"`
-	Room    string     `json:"room"`
-	Check   string     `json:"check"`
-	Resumed bool       `json:"resumed"`
-	RTT     int        `json:"rtt"`
-	Armed   bool       `json:"armed"`
-	Focused bool       `json:"focused"`
-	Input   string     `json:"input"` // native, panel, off
-	InRTT   int        `json:"inputRtt"`
-	PollHz  int        `json:"pollHz"`
-	Video   string     `json:"video"` // browser, rtp, ""
-	Rate    float64    `json:"rate"`
-	FPS     float64    `json:"fps"`
-	Frames  uint64     `json:"frames"`
-	Skipped uint64     `json:"skipped"`
-	Player  string     `json:"player"`
-	Audio   bool       `json:"audio"`
-	Muted   bool       `json:"muted"`
-	Volume  int        `json:"volume"`
-	Pads    []guestPad `json:"pads"`
-	Slot    int64      `json:"slot"`
-	Route   string     `json:"route"`
-	Version string     `json:"version"`
+	Phase   string  `json:"phase"` // idle, connecting, check, waiting, playing, resuming, ended
+	Text    string  `json:"text"`
+	Error   string  `json:"error"`
+	Room    string  `json:"room"`
+	Check   string  `json:"check"`
+	Resumed bool    `json:"resumed"`
+	RTT     int     `json:"rtt"`
+	Armed   bool    `json:"armed"`
+	Focused bool    `json:"focused"`
+	Input   string  `json:"input"` // native, panel, off
+	InRTT   int     `json:"inputRtt"`
+	PollHz  int     `json:"pollHz"`
+	Video   string  `json:"video"` // browser, rtp, ""
+	Rate    float64 `json:"rate"`
+	FPS     float64 `json:"fps"`
+	Frames  uint64  `json:"frames"`
+	Skipped uint64  `json:"skipped"`
+	Player  string  `json:"player"`
+	// 10.1 latency breakdown (hostext.go): owner time per frame, packet spread
+	OwnerMs  float64    `json:"ownerMs"`
+	SpreadMs float64    `json:"spreadMs"`
+	Audio    bool       `json:"audio"`
+	Muted    bool       `json:"muted"`
+	Volume   int        `json:"volume"`
+	Pads     []guestPad `json:"pads"`
+	Slot     int64      `json:"slot"`
+	Route    string     `json:"route"`
+	Version  string     `json:"version"`
 }
 
 type guestCommand struct {
@@ -170,7 +173,7 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		g.mu.Unlock()
 		out, _ := json.MarshalIndent(map[string]any{
 			"version": togetherVersion, "at": time.Now().Format(time.RFC3339), "role": "guest-native",
-			"route": st.Route, "sessionRttMs": st.RTT, "video": map[string]any{"path": st.Video, "fps": st.FPS, "mbps": st.Rate, "frames": st.Frames, "skipped": st.Skipped, "player": st.Player},
+			"route": st.Route, "sessionRttMs": st.RTT, "video": map[string]any{"path": st.Video, "fps": st.FPS, "mbps": st.Rate, "frames": st.Frames, "skipped": st.Skipped, "player": st.Player, "ownerMs": st.OwnerMs, "frameArrivalSpreadMs": st.SpreadMs},
 			"input": stats.snapshot(), "inputPath": st.Input, "audio": st.Audio,
 		}, "", " ")
 		return out
@@ -1186,6 +1189,8 @@ func (s *guestSession) startRTP(sdp string) {
 					x.Player = strings.TrimPrefix(strings.TrimSpace(d+" · "+x.Player), "· ")
 				}
 				x.Frames, _ = m["frames"].(uint64)
+				x.OwnerMs, _ = m["ownerMs"].(float64)
+				x.SpreadMs, _ = m["spreadMs"].(float64)
 			})
 		})
 		return true
@@ -1216,10 +1221,11 @@ func (s *guestSession) second() {
 			pollHz = int(1000/v + 0.5)
 		}
 	}
-	var rate, fps float64
+	var rate, fps, spread float64
 	var frames, skipped uint64
 	player := ""
 	if s.video != nil {
+		_, spread, _ = s.video.stats.timing.p50()
 		n, f := s.video.stats.bytes.Load(), s.video.stats.frames.Load()
 		rate = float64(n-s.lastBytes) * 8e-6
 		fps = float64(f - s.lastFrames)
@@ -1235,7 +1241,7 @@ func (s *guestSession) second() {
 	s.g.update(func(x *guestState) {
 		x.InRTT, x.PollHz = inRTT, pollHz
 		if s.video != nil {
-			x.Rate, x.FPS, x.Frames, x.Skipped, x.Player = rate, fps, frames, skipped, player
+			x.Rate, x.FPS, x.Frames, x.Skipped, x.Player, x.SpreadMs = rate, fps, frames, skipped, player, spread
 		}
 	})
 }

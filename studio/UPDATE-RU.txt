@@ -1,17 +1,17 @@
-Veyra Together · пакет обновления 10.0
+Veyra Together · пакет обновления 10.1
 
 Этот архив содержит только файлы Together, без самой Veyra 2.2.5.
-Он подходит, если у вас уже распакована сборка Veyra Together 9.3.x
+Он подходит, если у вас уже распакована сборка Veyra Together 9.3.x или 10.0
 (папка, где лежит Veyra.exe и папка app).
 
 1. Закройте Veyra полностью.
 2. Распакуйте архив в папку, где лежит папка Veyra-Together
    (на уровень выше Veyra.exe), и согласитесь заменить файлы.
-3. Запустите Veyra.exe. В панели Together версия должна быть 10.0 (на экране «Я гость» — 10.0 α).
+3. Запустите Veyra.exe. В панели Together версия должна быть 10.1 (на экране «Я гость» — 10.1 α).
 
-Если сборки 9.3.x нет или что-то пошло не так, скачайте полную сборку
+Если сборки 9.3.x или 10.0 нет или что-то пошло не так, скачайте полную сборку
 (архив ...-portable.zip) и распакуйте её в новую папку.
 Распаковка поверх старой папки сохраняет ваши настройки и друзей.
 
 English: this pack holds only the Together files. Unzip it over an existing
-Veyra Together 9.3.x folder, replacing files. Otherwise use the full ZIP.
+Veyra Together 9.3.x or 10.0 folder, replacing files. Otherwise use the full ZIP.

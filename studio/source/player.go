@@ -2,6 +2,8 @@ package main
 
 import (
 	"net/http"
+	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -12,6 +14,7 @@ var owner atomic.Uint32
 
 // player is the authorized Xbox V2 player connection (transport of the xboxV2 backend).
 type player struct {
+	wmu   sync.Mutex // one writer at a time: states from the queue, the slot from /prepare
 	conn  *websocket.Conn
 	queue *padQueue
 	done  chan struct{}
@@ -46,12 +49,16 @@ func (b *bridge) socket(w http.ResponseWriter, r *http.Request) {
 		b.Lock()
 		defer b.Unlock()
 		if b.client == p {
-			b.stop()
+			if _, v2 := b.pad.(*xboxV2); v2 || b.pad == nil {
+				b.stop()
+			}
 			b.client = nil
 			close(p.done)
 		}
 	}()
 	go p.queue.drain(p.done, func(data []byte) error {
+		p.wmu.Lock()
+		defer p.wmu.Unlock()
 		c.SetWriteDeadline(time.Now().Add(250 * time.Millisecond))
 		if err := c.WriteMessage(websocket.BinaryMessage, data); err != nil {
 			c.Close()
@@ -76,7 +83,7 @@ func (b *bridge) socket(w http.ResponseWriter, r *http.Request) {
 		b.Lock()
 		if b.client == p {
 			p.ready = string(msg) == "ready"
-			if !p.ready && b.pad != nil {
+			if _, v2 := b.pad.(*xboxV2); !p.ready && v2 {
 				b.stop()
 			}
 		}
@@ -94,6 +101,15 @@ func (b *bridge) status() string {
 	if owner.Load() == 0 {
 		return "idle"
 	}
+	if o := b.oberon; o != nil {
+		switch {
+		case o.ready():
+			return "ready"
+		case o.connected():
+			return "loading"
+		}
+		return "launched"
+	}
 	if b.client == nil {
 		return "launched"
 	}
@@ -101,4 +117,13 @@ func (b *bridge) status() string {
 		return "loading"
 	}
 	return "ready"
+}
+
+// sendSlot tells the V2 adapter which console gamepad the guest drives
+// (10.1, experimental above 0: the owner's own pad keeps gamepad 0).
+func (p *player) sendSlot(slot int) {
+	p.wmu.Lock()
+	defer p.wmu.Unlock()
+	p.conn.SetWriteDeadline(time.Now().Add(250 * time.Millisecond))
+	_ = p.conn.WriteMessage(websocket.TextMessage, []byte("slot "+strconv.Itoa(slot)))
 }

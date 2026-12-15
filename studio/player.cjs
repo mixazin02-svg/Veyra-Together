@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Adapter for Veyra 2.2.5 in-process Xbox V2 transport.
-// This function runs inside Veyra's V2 player. It deals solely with gamepad 0.
-function controller(port, token, queue) {
+// This function runs inside Veyra's V2 player. The guest drives gamepad 0 by
+// default; 10.1 lets the bridge pick 1–3 (experimental), and then the owner's
+// own pad keeps gamepad 0 at the same time.
+function controller(port, token, queue, control = () => {}) {
+  let slot = 0
   function frame(buffer) {
     const view = new DataView(buffer)
     const bits = view.getUint16(0, true)
     const key = (n) => Number(Boolean(bits & n))
     const axis = (i) => Math.max(-1, view.getInt16(i, true) / 32767)
     return {
-      GamepadIndex: 0,
+      GamepadIndex: slot,
       A: key(4096),
       B: key(8192),
       X: key(16384),
@@ -71,7 +74,18 @@ function controller(port, token, queue) {
       pulse()
     }
     sock.onmessage = ({ data }) => {
-      if (sock !== ws || !ready || !controlOnly) return
+      if (sock !== ws) return
+      if (typeof data === 'string') {
+        const m = /^slot ([0-3])$/.exec(data)
+        if (m && +m[1] !== slot) {
+          release()
+          if (slot) control(slot, false)
+          slot = +m[1]
+          if (slot) control(slot, true)
+        }
+        return
+      }
+      if (!ready || !controlOnly) return
       if (!(data instanceof ArrayBuffer) || data.byteLength !== 12)
         return release()
       retries = 0
@@ -88,6 +102,8 @@ function controller(port, token, queue) {
   function stop() {
     controlOnly = ready = false
     release()
+    if (slot) control(slot, false)
+    slot = 0
     clearTimeout(retryTimer)
     clearInterval(timer)
     const sock = ws
@@ -112,6 +128,7 @@ function controller(port, token, queue) {
     },
     feedback(data) {
       // Mirror the same two motor strengths and duration used by Veyra's XboxWebSource.
+      if (Number.isInteger(data?.gamepadIndex) && data.gamepadIndex !== slot) return
       if (
         !ready ||
         !controlOnly ||
@@ -144,7 +161,7 @@ function controller(port, token, queue) {
     },
     local(state) {
       check()
-      if (!last && state && typeof state === 'object') queue(state)
+      if ((slot || !last) && state && typeof state === 'object') queue(state)
     },
     stop,
   }
@@ -182,7 +199,8 @@ function buildPlayer(port, token) {
       port +
       ',"' +
       token +
-      '",state=>h?.getChannelProcessor("input")?.queueGamepadState(state));',
+      '",state=>h?.getChannelProcessor("input")?.queueGamepadState(state),' +
+      '(i,on)=>{const c=h?.getChannelProcessor("control");on?c?.sendGamepadAdded?.(i):c?.sendGamepadRemoved?.(i)});',
   )
   edit(
     'e=t.config||{},p(),h=new o.default',
@@ -197,6 +215,9 @@ function buildPlayer(port, token) {
     'c.on("gamepad",t=>vcPad.local(t.state))',
   )
   edit('c.on("stop",(()=>{p(),', 'c.on("stop",(()=>{vcPad.stop(),p(),')
+  // 10.1: keep the console's gamepad index with the rumble, so rumble for the
+  // owner's own pad does not reach a guest on another gamepad.
+  edit('const p={startDelay:0,duration:h/10,', 'const p={gamepadIndex:t,startDelay:0,duration:h/10,')
   edit(
     'const i=e.message.rumbleData;c.send({type:"rumble",',
     'const i=e.message.rumbleData;vcPad.feedback(i);c.send({type:"rumble",',

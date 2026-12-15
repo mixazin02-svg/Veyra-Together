@@ -18,6 +18,7 @@
     <script defer src="input8.js"></script>
     <script defer src="ui93.js"></script>
     <script defer src="assist.js"></script>
+    <script defer src="oberon.js"></script>
   </head>
   <body>
     <main>
@@ -44,7 +45,7 @@
               d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"
             /></svg
           ><strong>Veyra <span>Together</span></strong
-          ><small>10.0 α · Veyra 2.2.5</small>
+          ><small>10.1 α · Veyra 2.2.5</small>
         </div>
         <output id="ping">В ожидании</output>
         <button id="padOpen" hidden>
@@ -287,6 +288,20 @@
               </div>
               <label class="allow"><input id="xboxEco" type="checkbox" disabled>Xbox Eco · лимит видео Remote Play</label>
               <p class="note" id="ecoNote">Для управления с картой захвата запросим до 1,5 Мбит/с после перезапуска Veyra. Консоль может проигнорировать запрос.</p>
+              <label class="allow"><input id="oberon" type="checkbox" autocomplete="off">Ввод через Oberon · без Xbox V2 (эксперимент)</label>
+              <div id="oberonInfo" class="oberonInfo" hidden>
+                <p class="note" id="oberonNote" role="status"></p>
+              </div>
+              <div class="row slotRow">
+                <label for="xboxSlot">Геймпад друга на Xbox</label>
+                <select id="xboxSlot">
+                  <option value="0">Игрок 1</option>
+                  <option value="1">Игрок 2</option>
+                  <option value="2">Игрок 3</option>
+                  <option value="3">Игрок 4</option>
+                </select>
+              </div>
+              <p class="note" id="slotNote" hidden>Друг — отдельный игрок на Xbox, а ты можешь играть своим геймпадом в Veyra одновременно. Для Xbox V2 это эксперимент: номер применяется при следующей передаче управления.</p>
               <p class="note" id="launchStatus" role="status">
                 Для управления включи Xbox V2 для карты захвата. Для просмотра
                 Xbox V2 не требуется.

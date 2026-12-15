@@ -19,3 +19,20 @@ ws.onmessage({data:pkt});assert.equal(frames.at(-1).A,1)
 ws.onclose();assert.equal(frames.at(-1).A,0)
 pad.stop();assert.equal(next,null)
 console.log('PASS recovery, input, release and stop')
+// 10.1: the bridge picks the console gamepad; the owner's own pad keeps gamepad 0
+{
+ let ws2,ctl=[],out=[]
+ global.WebSocket=class{constructor(){ws2=this;this.readyState=1}send(){}close(){this.onclose?.()}}
+ const p=controller(1,'k',s=>out.push(s),(i,on)=>ctl.push([i,on]))
+ p.start(true);p.inputReady();ws2.onopen()
+ ws2.onmessage({data:'slot 1'});assert.deepEqual(ctl,[[1,true]])
+ const a=new ArrayBuffer(12);new Uint8Array(a)[1]=16
+ ws2.onmessage({data:a});assert.equal(out.at(-1).GamepadIndex,1);assert.equal(out.at(-1).A,1)
+ p.local({GamepadIndex:0,A:1});assert.equal(out.at(-1).GamepadIndex,0) // owner plays at the same time
+ ws2.onmessage({data:'slot 0'});assert.equal(out.at(-1).GamepadIndex,1);assert.equal(out.at(-1).A,0) // old slot released
+ assert.deepEqual(ctl.at(-1),[1,false])
+ const before=out.length;p.local({GamepadIndex:0,A:1});assert.equal(out.length,before+1)
+ ws2.onmessage({data:a});p.local({GamepadIndex:0,B:1});assert.equal(out.at(-1).GamepadIndex,0);assert.equal(out.at(-1).A,1) // slot 0: guest wins
+ p.stop()
+ console.log('PASS console gamepad slot')
+}

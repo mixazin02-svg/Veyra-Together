@@ -216,7 +216,7 @@ Rectangle {
         Card {
             Layout.fillWidth: true
             Layout.preferredWidth: 1
-            Layout.preferredHeight: 268
+            Layout.preferredHeight: sessionCard.Layout.preferredHeight
             Column {
                 anchors.fill: parent; anchors.margins: 20; spacing: 12
                 Row {
@@ -281,9 +281,10 @@ Rectangle {
             }
         }
         Card {
+            id: sessionCard
             Layout.fillWidth: true
             Layout.preferredWidth: 1
-            Layout.preferredHeight: 268
+            Layout.preferredHeight: hub.guestLive ? Math.max(268, liveCol.implicitHeight + 40) : 268
             // before the session: code and connect
             Column {
                 visible: !hub.guestLive
@@ -332,6 +333,7 @@ Rectangle {
             }
             // during the session
             Column {
+                id: liveCol
                 visible: hub.guestLive
                 anchors.fill: parent; anchors.margins: 20; spacing: 14
                 Row {
@@ -344,6 +346,12 @@ Rectangle {
                     spacing: 18
                     Stat { label: "Видео"; value: hub.gs.frames ? Math.round(hub.gs.fps) + " к/с · " + hub.gs.rate.toFixed(1) + " Мбит/с" : "ждём кадры" }
                     Stat { label: "Ввод"; value: hub.gs.armed ? (hub.gs.input === "native" ? "напрямую" : "через канал сеанса") + (hub.gs.inputRtt ? " · " + hub.gs.inputRtt + " мс" : "") + (hub.gs.pollHz ? " · " + hub.gs.pollHz + " Гц" : "") : "у владельца"; tint: hub.gs.armed ? hub.mintInk : hub.ink }
+                }
+                // 10.1: where the time goes (MEASURE-RU.md)
+                Stat {
+                    visible: !!hub.gs.frames
+                    label: "Задержка по участкам"
+                    value: (hub.gs.ownerMs ? "владелец " + hub.gs.ownerMs.toFixed(1) + " · " : "") + "сеть ≈ " + Math.round((hub.gs.rtt || 0) / 2) + (hub.gs.spreadMs ? " · кадр " + hub.gs.spreadMs.toFixed(1) : "") + " мс"
                 }
                 Row {
                     spacing: 10
@@ -420,7 +428,7 @@ Rectangle {
                 LabelText { text: "Veyra Together"; font.pixelSize: 22; font.weight: Font.DemiBold; font.letterSpacing: -0.5 }
                 Rectangle {
                     implicitWidth: ver.implicitWidth + 14; implicitHeight: 21; radius: 6; color: hub.light ? "#e3e7ec" : "#2a2f35"
-                    LabelText { id: ver; anchors.centerIn: parent; text: "10.0 α"; font.pixelSize: 11; color: hub.dim }
+                    LabelText { id: ver; anchors.centerIn: parent; text: "10.1 α"; font.pixelSize: 11; color: hub.dim }
                 }
                 Item { Layout.fillWidth: true }
                 Btn { visible: !hub.choosing && !hub.guestLive; objectName:"backRoles"; text: hub.narrow ? "Роли" : "Сменить роль"; glyph:"layers"; flat:true; onClicked: { hub.guesting = false; hub.choosing = true } }

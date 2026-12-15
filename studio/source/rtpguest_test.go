@@ -168,6 +168,12 @@ func TestRTPGuestLoopback(t *testing.T) {
 	if err := rtc.ConfigureNack(me, ir); err != nil {
 		t.Fatal(err)
 	}
+	// 10.1: the owner stamps its own time on each frame (hostext.go)
+	stamp := &hostStamper{}
+	if err := registerHostExt(me); err != nil {
+		t.Fatal(err)
+	}
+	ir.Add(stamp)
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(true)
 	owner, err := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithInterceptorRegistry(ir), rtc.WithSettingEngine(se)).NewPeerConnection(rtc.Configuration{})
@@ -206,7 +212,8 @@ func TestRTPGuestLoopback(t *testing.T) {
 	out := &lockedBuffer{}
 	stats := &rtpStats{}
 	done := make(chan error, 1)
-	guest.OnTrack(func(tr *rtc.TrackRemote, _ *rtc.RTPReceiver) {
+	guest.OnTrack(func(tr *rtc.TrackRemote, rr *rtc.RTPReceiver) {
+		stats.hostID.Store(hostExtID(rr))
 		done <- pumpRTP(ctx, tr, out, func() { sendPLI(guest, tr) }, stats)
 	})
 	offer, err := videoDescription(ctx, owner, true)
@@ -233,6 +240,7 @@ func TestRTPGuestLoopback(t *testing.T) {
 	// The guest starts after the first marker, so the IDR comes twice: the
 	// first may be cut, the second must arrive whole.
 	send := append([][]byte{units[0]}, units...)
+	stamp.set(4500)
 	for _, u := range send {
 		if err := track.WriteSample(media.Sample{Data: u, Duration: time.Second / 60}); err != nil {
 			t.Fatal(err)
@@ -276,6 +284,12 @@ func TestRTPGuestLoopback(t *testing.T) {
 	}
 	if o := os.Getenv("VT_RTP_OUT"); o != "" {
 		os.WriteFile(o, got, 0o644)
+	}
+	if stats.hostID.Load() == 0 {
+		t.Fatal("owner-time extension not negotiated")
+	}
+	if owner, spread, ok := stats.timing.p50(); owner != 4.5 || !ok || spread < 0 {
+		t.Fatalf("timing owner %v spread %v %v", owner, spread, ok)
 	}
 	t.Logf("frames %d skipped %d PLI %d bytes %d", stats.frames.Load(), stats.skipped.Load(), stats.plis.Load(), len(got))
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -24,6 +25,8 @@ type bridge struct {
 	sync.Mutex
 	pad                              inputBackend
 	client                           *player
+	oberon                           *oberonLink
+	slot                             int // console gamepad index for the guest
 	engine                           inputEngine
 	sink                             *hostSink
 	playerKey                        string
@@ -55,7 +58,7 @@ func (b *bridge) stop() {
 
 // feedback forwards console rumble to the owner panel while the grant is live.
 func (b *bridge) feedback(msg [4]byte) {
-	if b.client != nil && b.client.ready && b.armed && b.active && !b.ended && b.focusOK() && time.Since(b.last) < 300*time.Millisecond {
+	if b.pad != nil && b.pad.ready() && b.armed && b.active && !b.ended && b.focusOK() && time.Since(b.last) < 300*time.Millisecond {
 		b.sink.buzz(msg)
 	}
 }
@@ -142,6 +145,19 @@ func (b *bridge) api(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, b.status())
 		return
 	case "/prepare":
+		if b.oberon != nil {
+			if !b.oberon.ready() {
+				http.Error(w, "Oberon на Xbox ещё не подключился к этому ПК. Открой Oberon на консоли и укажи адрес этого ПК.", 409)
+				return
+			}
+			if _, ok := b.pad.(*oberonPad); !ok {
+				if b.pad != nil {
+					b.stop()
+				}
+				b.pad = &oberonPad{b.oberon}
+			}
+			break
+		}
 		if b.client == nil {
 			text := "Xbox V2 ещё не ответил. Если в панели 🎮 уже зелёная точка, нажми «Отключить», затем «Подключиться к Xbox». Комнату оставь открытой."
 			if playerFailed.Load() {
@@ -154,9 +170,13 @@ func (b *bridge) api(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Xbox V2 на связи. Ждём готовности ввода от консоли.", 409)
 			return
 		}
-		if b.pad == nil {
+		if _, ok := b.pad.(*xboxV2); !ok {
+			if b.pad != nil {
+				b.stop()
+			}
 			b.pad = &xboxV2{b.client}
 		}
+		b.client.sendSlot(b.slot)
 	case "/arm":
 		if b.pad == nil {
 			http.Error(w, "Сначала подключи приёмник.", 409)
@@ -167,7 +187,7 @@ func (b *bridge) api(w http.ResponseWriter, r *http.Request) {
 		b.engine.reset()
 		b.status8 = ""
 	case "/background-on", "/background-off":
-		if !b.armed || b.pad == nil || b.client == nil || !b.client.ready {
+		if !b.armed || b.pad == nil || !b.pad.ready() {
 			http.Error(w, "Сначала передай управление.", 409)
 			return
 		}
@@ -303,6 +323,28 @@ func start() {
 				}
 				if r.URL.Path == "/apps" {
 					soundList(w)
+					return
+				}
+				if r.URL.Path == "/xbox-slot" {
+					body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 64))
+					var req struct{ Slot int }
+					if json.Unmarshal(body, &req) != nil || req.Slot < 0 || req.Slot > 3 {
+						http.Error(w, "slot", 400)
+						return
+					}
+					b.Lock()
+					b.setSlot(req.Slot)
+					b.Unlock()
+					fmt.Fprint(w, "ok")
+					return
+				}
+				if r.URL.Path == "/oberon" {
+					body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 256))
+					b.Lock()
+					st := b.oberonAPI(body)
+					b.Unlock()
+					w.Header().Set("Content-Type", "application/json")
+					json.NewEncoder(w).Encode(st)
 					return
 				}
 				if b.assistRoutes(w, r) {
