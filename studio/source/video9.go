@@ -173,6 +173,7 @@ type tierControl struct {
 	tiers   []videoTier
 	at      int
 	changed time.Time
+	hold    time.Time // 10.5: the friend asked for less; no automatic step up before this
 }
 
 type videoTier struct {
@@ -207,7 +208,7 @@ func (t *tierControl) step(rate int, now time.Time) bool {
 		t.changed = now
 		return true
 	}
-	if t.at > 0 && rate >= t.tiers[t.at-1].up && now.Sub(t.changed) >= 30*time.Second {
+	if t.at > 0 && rate >= t.tiers[t.at-1].up && now.Sub(t.changed) >= 30*time.Second && !now.Before(t.hold) {
 		t.at--
 		t.changed = now
 		return true
@@ -223,4 +224,86 @@ func (t *tierControl) note() string {
 		s += " · снижено из-за связи"
 	}
 	return s
+}
+
+// force moves one tier by request (10.5): +1 is a smaller picture, -1 a
+// larger one. A step down holds automatic steps up for a minute.
+func (t *tierControl) force(dir int, now time.Time) bool {
+	switch {
+	case dir > 0 && t.at+1 < len(t.tiers):
+		t.at++
+		t.hold = now.Add(time.Minute)
+	case dir < 0 && t.at > 0:
+		t.at--
+	default:
+		return false
+	}
+	t.changed = now
+	return true
+}
+
+// liveState (10.5) is what the owner and the friend may change during the
+// stream: the picture, the source, the bitrate limit and automatic quality.
+type liveState struct {
+	height, fps int
+	render      bool
+	auto        bool
+	cap         int // the owner's bitrate limit
+	encLimit    int // the most the running encoder takes without a restart; 0 = none
+	rate        *netControl
+	tier        *tierControl
+}
+
+type liveAction int
+
+const (
+	liveNone    liveAction = iota
+	liveRate               // write the new rate to the running encoder
+	liveRestart            // restart the encoder with the new picture
+)
+
+// apply takes one request from the stream's control channel:
+// "set" from the owner's screen, "down" and "up" from the friend.
+func (l *liveState) apply(u vidRequest, now time.Time) liveAction {
+	switch u.Op {
+	case "set":
+		if (u.Height != 720 && u.Height != 1080) || (u.FPS != 30 && u.FPS != 60 && u.FPS != 120) || u.Rate < 3 || u.Rate > 150 {
+			return liveNone
+		}
+		l.auto = u.Adaptive
+		l.cap, l.rate.limit, l.rate.rate = u.Rate, u.Rate, u.Rate
+		if u.Height != l.height || u.FPS != l.fps || u.Render != l.render {
+			l.height, l.fps, l.render = u.Height, u.FPS, u.Render
+			l.tier = newTierControl(u.Height, u.FPS, now)
+			return liveRestart
+		}
+		return l.rateAction()
+	case "down":
+		lim := max(3, l.rate.limit*6/10)
+		l.rate.limit = lim
+		l.rate.rate = min(l.rate.rate, lim)
+		if l.tier.force(1, now) {
+			cur := l.tier.current()
+			l.height, l.fps = cur.height, cur.fps
+			return liveRestart
+		}
+		return l.rateAction()
+	case "up":
+		lim := min(l.cap, l.rate.limit*10/6+1)
+		l.rate.limit, l.rate.rate = lim, lim
+		if l.tier.force(-1, now) {
+			cur := l.tier.current()
+			l.height, l.fps = cur.height, cur.fps
+			return liveRestart
+		}
+		return l.rateAction()
+	}
+	return liveNone
+}
+
+func (l *liveState) rateAction() liveAction {
+	if l.encLimit > 0 && l.rate.rate <= l.encLimit {
+		return liveRate
+	}
+	return liveRestart
 }

@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+
+	rtc "github.com/pion/webrtc/v4"
 )
 
 // Linux builds run the harness and tests: sinks are replaced by tests.
@@ -18,7 +20,7 @@ var openAudioSink = func(ctx context.Context, volume int) (io.WriteCloser, error
 	return nil, errors.New("no audio")
 }
 
-func receiveNativeRTP(ctx context.Context, b *bridge, sdp string, gpu bool, emit func(any) bool) {
+func receiveNativeRTP(ctx context.Context, b *bridge, sdp string, gpu bool, relay []rtc.ICEServer, emit func(any) bool) {
 	emit(map[string]any{"error": "Native RTP недоступен"})
 }
 

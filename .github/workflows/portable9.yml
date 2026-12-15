@@ -1,9 +1,9 @@
-name: Portable Together 10.4 Alpha
+name: Portable Together 10.5 Alpha
 on:
   push:
     # The work branch builds and uploads the ZIP as an artifact; only release/video9 publishes.
     branches: ['release/video9', 'claude/optimistic-knuth-m14cu3']
-    paths: ['.github/workflows/portable9.yml','portable104-notes.md']
+    paths: ['.github/workflows/portable9.yml','portable105-notes.md']
   workflow_dispatch:
 permissions:
   contents: write
@@ -32,7 +32,7 @@ jobs:
           CGO_ENABLED: '1'
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTPAssembler|RTPSink|RTPGuest|SplitNAL|Oberon|Version|PackPaths|OneClick|FEC|Keyboard|TurnSettings|OwnerCommand|Invite|SystemProxy|PeerJSReasons|Tier' -v .
+          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTPAssembler|RTPSink|RTPGuest|SplitNAL|Oberon|Version|PackPaths|OneClick|FEC|Keyboard|TurnSettings|OwnerCommand|Invite|SystemProxy|PeerJSReasons|Tier|Encoder|OwnerLive' -v .
       - name: Compile Live and test native player
         run: ./studio/media8.ps1
       - uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005
@@ -46,10 +46,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $PSNativeCommandUseErrorActionPreference=$true
-          curl.exe -fsSL --retry 3 https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4191.47/microsoft.web.webview2.1.0.4191.47.nupkg -o sdk.zip
-          if ((Get-FileHash sdk.zip -Algorithm SHA512).Hash -ne 'adf91bda1a71d860c098cd0e426b5a238e187ea73c694832f8fde36809a9165fda8844fc9c2b9fc8a870b0da53cd9eb97ec140d9a2f104a228301ffae841db8c') { throw 'SDK checksum' }
-          Expand-Archive sdk.zip sdk
-          cmake -S studio/plugin -B out -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" "-DWV=$pwd/sdk/build/native"
+          cmake -S studio/plugin -B out -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
           cmake --build out --target TogetherPlugin --parallel 2
       - name: Assemble clean portable NVIDIA folder
         run: |
@@ -78,7 +75,7 @@ jobs:
           python studio/verify_launch.py verify/Veyra-Together native-check.zip
       - name: Check native UI and capture limits
         run: python studio/verify_native.py verify/Veyra-Together
-      - name: Check system WebView2 process and loaded guest page
+      - name: Check Together runs without WebView2
         run: python studio/verify_runtime.py verify/Veyra-Together
       - name: Test actual packed media helpers
         run: python studio/check8.py verify/Veyra-Together/app/Native6 verify/Veyra-Together/app/Native6/ffmpeg.exe
@@ -86,7 +83,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-10.4-Alpha-NVIDIA-win64-portable
+          name: Veyra-Together-10.5-Alpha-NVIDIA-win64-portable
           path: portable.zip
           retention-days: 14
           compression-level: 0
@@ -94,7 +91,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-10.4-Alpha-update
+          name: Veyra-Together-10.5-Alpha-update
           path: update-pack.zip
           retention-days: 14
           compression-level: 0
@@ -104,12 +101,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          $file='Veyra-Together-10.4-Alpha-NVIDIA-win64-portable.zip'
-          $tag='v10.4.0-alpha.1'
-          $pack='Veyra-Together-10.4-Alpha-update.zip'
+          $file='Veyra-Together-10.5-Alpha-NVIDIA-win64-portable.zip'
+          $tag='v10.5.0-alpha.1'
+          $pack='Veyra-Together-10.5-Alpha-update.zip'
           Move-Item portable.zip $file
           Move-Item update-pack.zip $pack
           $hash=(Get-FileHash $file).Hash.ToLower()
           $packHash=(Get-FileHash $pack).Hash.ToLower()
-          Add-Content portable104-notes.md "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
-          gh release create $tag $file $pack --target $env:GITHUB_SHA --prerelease --title "Veyra Together 10.4 Alpha · NVIDIA x64 · одно приглашение, видео в окне Veyra, автоснижение качества" --notes-file portable104-notes.md
+          Add-Content portable105-notes.md "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
+          gh release create $tag $file $pack --target $env:GITHUB_SHA --prerelease --title "Veyra Together 10.5 Alpha · x64 · без WebView2, качество во время показа, AMD, Intel и процессор" --notes-file portable105-notes.md

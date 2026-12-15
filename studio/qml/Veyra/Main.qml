@@ -687,6 +687,7 @@ Window {
         controllerPanelAvailable: root.controllerEntryAvailable
         controllerPanelOpen: controllerPanel.opened
         onRequestControllerPanel: root.toggleControllerPanel()
+        onRequestTogether: { root.goPage("home"); homePage.sourceViewport.contentY = 0 }
         // The node page is the professional mode's node view.
         currentPage: root.page === "node" ? "pro" : root.page
         maximized: root.maximized || root.fullscreen

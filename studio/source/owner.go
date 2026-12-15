@@ -53,6 +53,16 @@ type ownerState struct {
 	Version    string  `json:"version"`
 	Mode       string  `json:"mode"`   // 10.3: room (six digits over PeerJS) or invite (VC3, no server)
 	Invite     string  `json:"invite"` // the VC3 text while the owner waits for VR3
+	// 10.5: quality during the stream and the encoder in use
+	FPS     int          `json:"fps"`
+	Auto    bool         `json:"auto"`
+	Encoder string       `json:"encoder"`
+	Note    string       `json:"note"`    // the friend's last request
+	VHeight int          `json:"vheight"` // what the encoder sends now
+	VFPS    int          `json:"vfps"`
+	Target  int          `json:"target"` // Mbit/s the encoder aims at
+	Oberon  *oberonState `json:"oberon,omitempty"`
+	Turn    string       `json:"turn"` // 10.5: the saved TURN settings (turn.go), for the owner's screen
 }
 
 type ownerCommand struct {
@@ -64,6 +74,9 @@ type ownerCommand struct {
 	On     *bool  `json:"on"`
 	Invite bool   `json:"invite"` // owner-start: VC3 instead of a PeerJS room
 	Code   string `json:"code"`   // owner-reply: the guest's VR3 answer
+	FPS    int    `json:"fps"`    // 10.5: 30 or 60
+	Auto   *bool  `json:"auto"`   // 10.5: automatic quality (default on)
+	Slot   *int   `json:"slot"`   // owner-oberon: the friend's player number
 }
 
 type nativeOwner struct {
@@ -74,7 +87,7 @@ type nativeOwner struct {
 	cmds   chan func(*ownerSession)
 }
 
-var hostNative = &nativeOwner{st: ownerState{Phase: "idle", Route: "auto", Height: 1080, Bitrate: 20, Source: "frame", Version: togetherVersion}}
+var hostNative = &nativeOwner{st: ownerState{Phase: "idle", Route: "auto", Height: 1080, Bitrate: 20, Source: "frame", FPS: 60, Auto: true, Version: togetherVersion}}
 
 // nativeBusy: one Native video at a time, from the panel or from Qt.
 var nativeBusy atomic.Bool
@@ -108,20 +121,31 @@ func (o *nativeOwner) command(raw []byte) []byte {
 	switch c.Op {
 	case "owner-start":
 		route := "auto"
-		if c.Route == "lan" {
-			route = "lan"
+		if c.Route == "lan" || c.Route == "turn" {
+			route = c.Route
 		}
-		height, rate, source := 1080, 20, "frame"
-		if c.Height == 720 {
-			height = 720
+		v := videoChoice(c)
+		o.start(ownerConfig{Route: route, Height: v.Height, FPS: v.FPS, Rate: v.Rate, Source: v.Source, Manual: v.Manual, Invite: c.Invite})
+	case "owner-set":
+		// 10.5: the owner changes the picture, source, bitrate or automatic
+		// quality during the stream; before it, this is the next start's choice.
+		v := videoChoice(c)
+		o.update(func(x *ownerState) {
+			x.Height, x.FPS, x.Bitrate, x.Source, x.Auto = v.Height, v.FPS, v.Rate, v.Source, !v.Manual
+		})
+		o.do(func(s *ownerSession) { s.setVideo(v) })
+	case "owner-oberon":
+		// 10.5: Oberon Remote Input from the Qt screen (oberon.go), as in the panel.
+		if b := current; b != nil {
+			body, _ := json.Marshal(map[string]any{"on": c.On, "slot": c.Slot})
+			if c.On == nil && c.Slot == nil {
+				body = nil
+			}
+			b.Lock()
+			st := b.oberonAPI(body)
+			b.Unlock()
+			o.update(func(x *ownerState) { x.Oberon = &st })
 		}
-		if c.Rate >= 3 && c.Rate <= 150 {
-			rate = c.Rate
-		}
-		if c.Source == "window" {
-			source = "window"
-		}
-		o.start(ownerConfig{Route: route, Height: height, Rate: rate, Source: source, Invite: c.Invite})
 	case "owner-reply":
 		code := c.Code
 		o.do(func(s *ownerSession) { s.reply(code) })
@@ -143,9 +167,17 @@ func (o *nativeOwner) command(raw []byte) []byte {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.st.Available = nativeRTPAvailable || ownerVideo != nil
+	o.st.Turn = ""
+	if t, ok := loadTurn(); ok {
+		o.st.Turn = t.label()
+	}
 	if b := current; b != nil {
 		b.Lock()
 		o.st.Xbox = b.status()
+		if o.st.Oberon != nil {
+			st := b.oberonAPI(nil)
+			o.st.Oberon = &st
+		}
 		o.st.Background = b.background
 		b.Unlock()
 	}
@@ -156,13 +188,35 @@ func (o *nativeOwner) command(raw []byte) []byte {
 type ownerConfig struct {
 	Route  string
 	Height int
+	FPS    int // 10.5: 30 or 60 (0 = 60)
 	Rate   int
 	Source string
+	Manual bool            // 10.5: automatic quality off
+	ICE    []rtc.ICEServer // 10.5: TURN servers when Route is "turn"
 	Code   string
 	Secret string // resume: the secret of the session that was lost
 	Count  int
 	Since  time.Time
 	Invite bool
+}
+
+// videoChoice validates the picture settings of owner-start and owner-set.
+func videoChoice(c ownerCommand) ownerConfig {
+	v := ownerConfig{Height: 1080, FPS: 60, Rate: 20, Source: "frame"}
+	if c.Height == 720 {
+		v.Height = 720
+	}
+	if c.FPS == 30 {
+		v.FPS = 30
+	}
+	if c.Rate >= 3 && c.Rate <= 150 {
+		v.Rate = c.Rate
+	}
+	if c.Source == "window" {
+		v.Source = "window"
+	}
+	v.Manual = c.Auto != nil && !*c.Auto
+	return v
 }
 
 func roomCode() string {
@@ -191,7 +245,7 @@ func (o *nativeOwner) start(cfg ownerConfig) {
 	if cfg.Code == "" {
 		cfg.Code = roomCode()
 	}
-	o.st = ownerState{Phase: "opening", Text: "Открываем комнату…", Code: cfg.Code, Route: cfg.Route, Height: cfg.Height, Bitrate: cfg.Rate, Source: cfg.Source, Version: togetherVersion, Mode: "room"}
+	o.st = ownerState{Phase: "opening", Text: "Открываем комнату…", Code: cfg.Code, Route: cfg.Route, Height: cfg.Height, Bitrate: cfg.Rate, Source: cfg.Source, Version: togetherVersion, Mode: "room", FPS: cfg.FPS, Auto: !cfg.Manual, Oberon: o.st.Oberon}
 	if cfg.Invite {
 		o.st.Code, o.st.Mode, o.st.Text = "", "invite", "Готовим приглашение…"
 	}
@@ -327,7 +381,7 @@ func (s *ownerSession) send(v any) {
 	s.dc.Send(b) // PeerJS 1.5 "json" serialization reads binary
 }
 
-func ownerPC(route string) (*rtc.PeerConnection, error) {
+func ownerPC(cfg ownerConfig) (*rtc.PeerConnection, error) {
 	me := &rtc.MediaEngine{}
 	opus := rtc.RTPCodecParameters{RTPCodecCapability: rtc.RTPCodecCapability{MimeType: rtc.MimeTypeOpus, ClockRate: 48000, Channels: 2, SDPFmtpLine: "minptime=10;useinbandfec=1"}, PayloadType: 111}
 	if err := me.RegisterCodec(opus, rtc.RTPCodecTypeAudio); err != nil {
@@ -335,7 +389,16 @@ func ownerPC(route string) (*rtc.PeerConnection, error) {
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(fastLoopback)
-	return rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se)).NewPeerConnection(rtc.Configuration{ICEServers: guestICE(guestConfig{Route: route})})
+	c := rtc.Configuration{ICEServers: ownerICE(cfg)}
+	if cfg.Route == "turn" {
+		c.ICETransportPolicy = rtc.ICETransportPolicyRelay // 10.5: as the guest's TURN
+	}
+	return rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se)).NewPeerConnection(c)
+}
+
+// ownerICE (10.5): STUN, nothing on a LAN, or the TURN servers fetched at the start.
+func ownerICE(cfg ownerConfig) []rtc.ICEServer {
+	return guestICE(guestConfig{Route: cfg.Route, ICE: cfg.ICE})
 }
 
 // session keeps the room open and serves one guest. It returns the next
@@ -347,6 +410,22 @@ func (o *nativeOwner) session(ctx context.Context, cfg ownerConfig, cmds chan fu
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	fail := func(msg string) *ownerConfig { o.finish(run, msg, true); return nil }
+	if cfg.Route == "turn" && len(cfg.ICE) == 0 {
+		// 10.5: TURN for the owner too, from the same settings as the guest's (turn.go).
+		t, ok := loadTurn()
+		if !ok {
+			return fail("Настройте TURN: Metered или свой сервер.")
+		}
+		o.update(func(x *ownerState) { x.Text = "Запрашиваем TURN…" })
+		ice, err := t.servers(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fail(err.Error())
+		}
+		cfg.ICE = ice
+	}
 	var pj *peerJS
 	var pjIn chan peerMsg
 	// 10.4: the invitation also opens the room on the meeting server, in
@@ -551,7 +630,7 @@ func (o *nativeOwner) session(ctx context.Context, cfg ownerConfig, cmds chan fu
 				if s.roomPC != nil || s.dc != nil {
 					continue // one guest per room; a lost guest comes back to a new room run
 				}
-				pc, err := ownerPC(cfg.Route)
+				pc, err := ownerPC(cfg)
 				if err != nil {
 					return fail("Ошибка native WebRTC")
 				}
@@ -752,7 +831,10 @@ func (s *ownerSession) approve() {
 
 func (s *ownerSession) invite() {
 	s.vt6 = "invited"
-	fps := 60
+	fps := s.cfg.FPS
+	if fps == 0 {
+		fps = 60
+	}
 	s.send(map[string]any{"vt6": "invite", "codec": "h264", "rate": s.cfg.Rate, "height": s.cfg.Height, "rtp": true, "fps": fps})
 	s.o.update(func(x *ownerState) {
 		x.Phase = "starting"
@@ -849,8 +931,10 @@ type vidRequest struct {
 	Live, Player8         bool
 	Hardware              bool
 	GPU9                  bool
-	FEC                   bool // 10.2: the guest takes parity on a "vt-fec" channel (fec.go)
-	Embed                 bool // 10.4: VTPlay inside the Veyra window (embed_windows.go)
+	FEC                   bool            // 10.2: the guest takes parity on a "vt-fec" channel (fec.go)
+	Embed                 bool            // 10.4: VTPlay inside the Veyra window (embed_windows.go)
+	Encoder               string          // 10.5: nvenc (default), amf, qsv or x264 (encoder.go)
+	Relay                 []rtc.ICEServer `json:"-"` // 10.5: TURN only (mediaConfig); never from the panel
 }
 
 // ownerVideo serves the RTP video; serveRTP on Windows. Tests replace it.
@@ -872,7 +956,7 @@ func (s *ownerSession) vt6Message(kind string, m map[string]json.RawMessage) {
 			s.approved = false
 			s.o.update(func(x *ownerState) {
 				x.Phase = "check"
-				x.Error = "Друг отказался от Native RTP. Этот режим показывает видео только через Native RTP: используйте панель Together с WebView2."
+				x.Error = "Друг отказался от видео Native RTP. Попросите его обновить Veyra Together до этой версии."
 			})
 		}
 	case "answer":
@@ -899,6 +983,36 @@ func (s *ownerSession) vt6Message(kind string, m map[string]json.RawMessage) {
 		if s.vt6 != "" {
 			s.done, s.failed = "Второй ПК закрыл Native. Повторите сеанс.", true
 		}
+	case "quality":
+		// 10.5: the friend asks for a lighter or a better picture.
+		var dir string
+		json.Unmarshal(m["dir"], &dir)
+		if s.vt6 != "playing" || (dir != "down" && dir != "up") {
+			return
+		}
+		note := "Друг попросил снизить качество — снижаем."
+		if dir == "up" {
+			note = "Друг попросил повысить качество — повышаем, если позволяет ваш лимит."
+		}
+		s.o.update(func(x *ownerState) { x.Note = note })
+		select {
+		case s.videoIn <- vidRequest{Op: dir}:
+		default:
+		}
+	}
+}
+
+// setVideo (10.5) keeps the choice for the next start and, while the video
+// plays, hands it to the running encoder.
+func (s *ownerSession) setVideo(v ownerConfig) {
+	s.cfg.Height, s.cfg.FPS, s.cfg.Rate, s.cfg.Source, s.cfg.Manual = v.Height, v.FPS, v.Rate, v.Source, v.Manual
+	if s.vt6 != "playing" || s.videoIn == nil {
+		return
+	}
+	s.o.update(func(x *ownerState) { x.Note = "" })
+	select {
+	case s.videoIn <- vidRequest{Op: "set", Height: v.Height, FPS: v.FPS, Rate: v.Rate, Render: v.Source == "frame", Adaptive: !v.Manual}:
+	default:
 	}
 }
 
@@ -912,7 +1026,14 @@ func (s *ownerSession) startVideo() {
 		return
 	}
 	s.vt6 = "connecting"
-	req := vidRequest{Op: "host", Codec: "h264", HWND: veyraWindow(), Rate: s.cfg.Rate, Height: s.cfg.Height, FPS: 60, RTP: true, Live: true, Render: s.cfg.Source == "frame", Adaptive: true, FEC: s.fec}
+	fps := s.cfg.FPS
+	if fps == 0 {
+		fps = 60
+	}
+	req := vidRequest{Op: "host", Codec: "h264", HWND: veyraWindow(), Rate: s.cfg.Rate, Height: s.cfg.Height, FPS: fps, RTP: true, Live: true, Render: s.cfg.Source == "frame", Adaptive: !s.cfg.Manual, FEC: s.fec}
+	if s.cfg.Route == "turn" {
+		req.Relay = s.cfg.ICE
+	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.video = cancel
 	in := make(chan vidRequest, 2)
@@ -943,8 +1064,28 @@ func (s *ownerSession) startVideo() {
 				return
 			}
 			s.o.update(func(x *ownerState) {
-				x.Rate, _ = m["rate"].(float64)
-				x.Video, _ = m["details"].(string)
+				if v, ok := m["rate"].(float64); ok {
+					x.Rate = v
+				}
+				if v, ok := m["details"].(string); ok {
+					x.Video = v
+				}
+				// 10.5: what the encoder sends now (video7_windows.go, status)
+				if v, ok := m["height"].(int); ok {
+					x.VHeight = v
+				}
+				if v, ok := m["fps"].(int); ok {
+					x.VFPS = v
+				}
+				if v, ok := m["target"].(int); ok {
+					x.Target = v
+				}
+				if v, ok := m["auto"].(bool); ok {
+					x.Auto = v
+				}
+				if v, ok := m["encoder"].(string); ok {
+					x.Encoder = v
+				}
 			})
 		})
 		return true
@@ -954,7 +1095,7 @@ func (s *ownerSession) startVideo() {
 	go func() {
 		defer guard("owner-video")
 		if !nativeBusy.CompareAndSwap(false, true) {
-			fail("Native уже запущен в панели Together.")
+			fail("Видео уже идёт в другом сеансе Together.")
 			return
 		}
 		defer nativeBusy.Store(false)
@@ -1036,7 +1177,7 @@ func (s *ownerSession) startFast() {
 	b := current
 	go func() {
 		defer guard("owner-fast")
-		b.fastLink(ctx, fastRequest{Op: "host", ICE: guestICE(guestConfig{Route: s.cfg.Route}), LAN: s.cfg.Route == "lan"}, emit, in)
+		b.fastLink(ctx, fastRequest{Op: "host", ICE: ownerICE(s.cfg), LAN: s.cfg.Route == "lan"}, emit, in)
 		s.post(func() {
 			if s.fastIn == in {
 				s.fastIn, s.nativeIn = nil, false
@@ -1154,7 +1295,7 @@ func (s *ownerSession) second() {
 
 // makeInvite prepares the VC3 offer. It returns a message on failure.
 func (s *ownerSession) makeInvite(ctx context.Context, bind func(*rtc.PeerConnection, *rtc.DataChannel), watch func(*rtc.PeerConnection)) (string, string) {
-	pc, err := ownerPC(s.cfg.Route)
+	pc, err := ownerPC(s.cfg)
 	if err != nil {
 		return "", "Ошибка native WebRTC"
 	}
@@ -1173,7 +1314,7 @@ func (s *ownerSession) makeInvite(ctx context.Context, bind func(*rtc.PeerConnec
 		return "", "Не удалось согласовать соединение."
 	}
 	s.o.update(func(x *ownerState) { x.Text = "Готовим приглашение, до 12 секунд…" })
-	sdp, err := gatherAll(ctx, pc, false)
+	sdp, err := gatherAll(ctx, pc, s.cfg.Route == "turn")
 	if err != nil {
 		return "", err.Error()
 	}

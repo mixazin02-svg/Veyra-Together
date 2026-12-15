@@ -22,7 +22,7 @@ if (stage/'Native6/VTEncode.exe').is_file():
 import subprocess, sys
 subprocess.run([sys.executable,'studio/qml/sync_home.py','--check'],check=True)
 subprocess.run([sys.executable,'studio/i18n/build.py','--check'],check=True)
-for name in ['HomePage.qml','Main.qml']:
+for name in ['HomePage.qml','Main.qml','TopDock.qml']: # 10.5: the dock opens the Together screen
     updates['app/qml/Veyra/'+name]=Path('studio/qml/Veyra/'+name).read_bytes()
 if Path('out/TogetherPlugin.dll').is_file():
     updates['app/qml/Together/TogetherPlugin.dll']=Path('out/TogetherPlugin.dll').read_bytes()

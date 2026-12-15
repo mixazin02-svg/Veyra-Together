@@ -3,6 +3,26 @@
 Ветка `claude/optimistic-knuth-m14cu3`. Основа: `release/video9` (`74eccab`, v9.2.0-alpha.1).
 Сверено с ТЗ «Оптимизация удалённого управления и видеотрансляции» (версия 8.0 Alpha, 14.12.2026).
 
+## Что добавлено в 10.5 (без WebView2, качество во время показа, AMD, Intel и процессор)
+
+* **Together без WebView2.** `plugin/Panel.cpp` больше не создаёт WebView2: только загружает `VeyraLink.dll`
+  и передаёт команды экранов Qt. Сборка модуля не скачивает WebView2 SDK. Кнопка «Connect» (`TopDock.qml`,
+  `requestTogether`) открывает главную страницу. CI проверяет запуск без WebView2 (`verify_runtime.py`):
+  состояния гостя и владельца приходят через мост Qt, журнал панели не создаётся.
+* **TURN у владельца.** `owner.go`: маршрут `turn` берёт серверы из тех же настроек (`turn.go`), соединение
+  сеанса — только через ретранслятор. `mediaConfig` (`rtpguest.go`): видео Native RTP у владельца и гостя
+  тоже идёт только через TURN, когда выбран TURN.
+* **Oberon с экрана Qt.** Команда `owner-oberon` вызывает тот же `oberonAPI`, что и панель.
+* **Кодировщики без NVIDIA.** `encoder.go`: проба `h264_nvenc` → `h264_amf` → `h264_qsv`, иначе `libx264`
+  (один поток — один слайс на кадр, старт с 720p). Без NVENC видео идёт через FFmpeg (`encoderArgs`), с
+  NVENC — как раньше через VTEncode.
+* **Качество во время показа.** `video9.go`: `liveState.apply` — команды `set` (владелец), `down`/`up`
+  (гость, сообщение `vt6: quality`). Битрейт ниже предела VTEncode пишется в работающий кодировщик, иначе
+  кодировщик перезапускается. После `down` автоматический подъём ждёт минуту (`tierControl.hold`).
+  Владелец: `owner-set`; гость: `quality`.
+* **Исправлено:** 720p30 не принимали VTEncode, `encoderArgs` и `openFrames`; теперь 30 к/с разрешены.
+  Тесты: `TestTierLive`, `TestEncoderChoice`, `TestOwnerLiveQuality`.
+
 ## Что добавлено в 10.4 (одно приглашение, видео в окне Veyra, автоснижение качества)
 
 * **Одно приглашение `VT4.<код комнаты или 0>.<VC3>`.** `invite.go`: `makeInvitation` и `parseInvitation`

@@ -4,6 +4,8 @@ package main
 import (
 	"context"
 	"io"
+
+	rtc "github.com/pion/webrtc/v4"
 	"strconv"
 	"sync/atomic"
 )
@@ -64,6 +66,6 @@ func openAudioSink(ctx context.Context, volume int) (io.WriteCloser, error) {
 }
 
 // receiveNativeRTP answers the owner's Native RTP offer with the shared receiver (VTPlay).
-func receiveNativeRTP(ctx context.Context, b *bridge, sdp string, gpu bool, emit func(any) bool) {
-	b.receiveRTP(ctx, vidRequest{Op: "guest", RTP: true, SDP: sdp, GPU9: gpu, Embed: true}, emit, func(s string) { emit(map[string]any{"error": s}) })
+func receiveNativeRTP(ctx context.Context, b *bridge, sdp string, gpu bool, relay []rtc.ICEServer, emit func(any) bool) {
+	b.receiveRTP(ctx, vidRequest{Op: "guest", RTP: true, SDP: sdp, GPU9: gpu, Embed: true, Relay: relay}, emit, func(s string) { emit(map[string]any{"error": s}) })
 }

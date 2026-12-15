@@ -27,7 +27,7 @@ func mediaPC(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStat
 
 // mediaPCStamped also returns the 10.1 owner-time stamper (hostext.go).
 // With fec, video packets are also protected by parity (fec.go).
-func mediaPCStamped(local bool, codec string, fec *fecEncoder) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
+func mediaPCStamped(local bool, codec string, fec *fecEncoder, relay ...rtc.ICEServer) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
 	cap := rtc.RTPCodecCapability{MimeType: rtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", RTCPFeedback: []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}}}
 	if codec == "av1" {
 		cap.MimeType = rtc.MimeTypeAV1
@@ -57,10 +57,7 @@ func mediaPCStamped(local bool, codec string, fec *fecEncoder) (*rtc.PeerConnect
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
-	config := rtc.Configuration{}
-	if !local {
-		config.ICEServers = []rtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}
-	}
+	config := mediaConfig(local, relay)
 	pc, e := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(config)
 	if e != nil {
 		return nil, nil, nil, nil, e
@@ -211,6 +208,14 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	if r.FPS == 0 {
 		r.FPS = 60
 	}
+	// 10.5: without NVENC the picture goes through FFmpeg with AMF, Quick
+	// Sync or x264 (encoder.go); VTEncode is NVENC only.
+	if r.Codec == "h264" {
+		if r.Encoder = pickEncoder(); r.Encoder != encNVENC {
+			r.Live = false
+			r.Height = startHeight(r.Encoder, r.Height)
+		}
+	}
 	if _, e := encoderArgs(r, false); e != nil {
 		fail(e.Error())
 		return
@@ -219,7 +224,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	if r.FEC && r.Codec != "av1" {
 		fec = newFECEncoder()
 	}
-	pc, track, sender, stamp, e := mediaPCStamped(false, r.Codec, fec)
+	pc, track, sender, stamp, e := mediaPCStamped(false, r.Codec, fec, r.Relay...)
 	if e != nil {
 		fail("Ошибка RTP")
 		return
@@ -247,10 +252,13 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	// Live with the engine frame: VTEncode reads the virtual camera queue
 	// itself. If that fails stop rather than sharing a different source.
 	vcam := r.Live && r.Render
-	source := "окно (WGC)"
-	if vcam {
-		source = "кадр Veyra"
+	srcLabel := func() string {
+		if r.Render {
+			return "кадр Veyra"
+		}
+		return "окно (WGC)"
 	}
+	source := srcLabel()
 	var controls io.WriteCloser
 	var encodeTime atomic.Uint64
 	var priorTime uint64
@@ -279,7 +287,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	}()
 	var total, frames atomic.Uint64
 	rate := netControl{rate: r.Rate, limit: r.Rate}
-	tier := newTierControl(r.Height, r.FPS, time.Now())
+	ls := &liveState{height: r.Height, fps: r.FPS, render: r.Render, auto: r.Adaptive, cap: r.Rate, rate: &rate, tier: newTierControl(r.Height, r.FPS, time.Now())}
 	var stop context.CancelFunc
 	var done chan error
 	halt := func() {
@@ -307,6 +315,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				from = fmt.Sprintf("vcam:%d", os.Getpid())
 			}
 			cmd = nativeExe(sub, "VTEncode", from, fmt.Sprint(r.Height), fmt.Sprint(r.FPS), fmt.Sprint(rate.limit), r.Codec)
+			ls.encLimit = rate.limit
 			controls, e = cmd.StdinPipe()
 			if e != nil {
 				kill()
@@ -329,7 +338,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			if feed != nil {
 				feed.close()
 			}
-			return errors.New("Ошибка запуска NVENC")
+			return errors.New("Ошибка запуска кодировщика " + encoderLabel(r.Encoder))
 		}
 		stop = kill
 		done = make(chan error, 1)
@@ -369,6 +378,25 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	defer tick.Stop()
 	last := time.Now()
 	changed := last
+	// 10.5: what the owner's screen shows next to its quality controls.
+	status := func(m map[string]any) map[string]any {
+		m["height"], m["fps"], m["target"], m["limit"], m["auto"], m["encoder"], m["source"] = ls.height, ls.fps, rate.rate, rate.limit, r.Adaptive, encoderLabel(r.Encoder), map[bool]string{true: "frame", false: "window"}[r.Render]
+		return m
+	}
+	restart := func() error {
+		r.Height, r.FPS, r.Render = ls.height, ls.fps, ls.render
+		vcam = live && r.Render
+		source = srcLabel()
+		logEvent("rtp: %dp%d %s at %d Mbit/s", r.Height, r.FPS, source, rate.rate)
+		halt()
+		if e := launch(); e != nil {
+			return e
+		}
+		if live && controls != nil {
+			controls.Write([]byte{byte(rate.rate)}) // VTEncode starts at the limit
+		}
+		return nil
+	}
 	var sent, num uint64
 	var silent int
 	var loss uint8
@@ -379,15 +407,34 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		case <-done:
 			stop = nil
 			if vcam {
-				fail("Поток камеры Veyra остановлен. Проверь камеру и NVENC. Для смены источника открой новый предпросмотр.")
+				fail("Поток кадра Veyra остановлен. Проверьте камеру Veyra и драйвер NVIDIA или выберите источник «Окно Veyra».")
 				return
 			}
-			fail("Захват RTP остановлен. Отключи Live или выбери WebView2.")
+			fail("Захват видео остановлен (" + encoderLabel(r.Encoder) + "). Попробуйте другой источник или размер.")
 			return
+		case u := <-in:
+			act := ls.apply(u, time.Now())
+			r.Adaptive = ls.auto
+			switch act {
+			case liveRestart:
+				if e := restart(); e != nil {
+					fail(e.Error())
+					return
+				}
+			case liveRate:
+				if _, err := controls.Write([]byte{byte(rate.rate)}); err != nil {
+					fail("Ошибка настройки NVENC")
+					return
+				}
+			}
+			if act != liveNone {
+				changed = time.Now()
+			}
+			emit(status(map[string]any{}))
 		case <-refresh:
 			if controls != nil && time.Since(lastKey) > 400*time.Millisecond {
 				if _, err := controls.Write([]byte{0}); err != nil {
-					fail("NVENC недоступен. Отключи режим Live.")
+					fail("Кодировщик NVENC недоступен. Обновите драйвер NVIDIA или выберите другой источник.")
 					return
 				}
 				lastKey = time.Now()
@@ -401,18 +448,13 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			if !r.Adaptive || stop == nil || time.Since(changed) <= 5*time.Second {
 				rate.note(sample, time.Now())
 			} else if rate.feedback(sample, time.Now()) {
-				if tier.step(rate.rate, time.Now()) {
+				if ls.tier.step(rate.rate, time.Now()) {
 					// 10.4: a new size or frame rate needs a new encoder.
-					cur := tier.current()
-					r.Height, r.FPS = cur.height, cur.fps
-					logEvent("rtp: tier %dp%d at %d Mbit/s", cur.height, cur.fps, rate.rate)
-					halt()
-					if e := launch(); e != nil {
+					cur := ls.tier.current()
+					ls.height, ls.fps = cur.height, cur.fps
+					if e := restart(); e != nil {
 						fail(e.Error())
 						return
-					}
-					if live && controls != nil {
-						controls.Write([]byte{byte(rate.rate)}) // VTEncode starts at the limit
 					}
 				} else if live {
 					if _, err := controls.Write([]byte{byte(rate.rate)}); err != nil {
@@ -466,7 +508,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				timing = fmt.Sprintf(label, float64(us-priorTime)/1000/float64(f-num))
 				priorTime = us
 			}
-			if !emit(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + tier.note() + rate.summary() + timing + fecLine(fec)}) {
+			if !emit(status(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), encoderLabel(r.Encoder), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + ls.tier.note() + rate.summary() + timing + fecLine(fec)})) {
 				return
 			}
 			last = now
@@ -481,7 +523,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 // browser's video element. Errors marked retry ask the owner to restart RTP.
 func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bool, fail func(string)) {
 	retry := func(s string) { emit(map[string]any{"error": s, "retry": true}) }
-	pc, e := rtpGuestPC(false)
+	pc, e := rtpGuestPC(false, r.Relay...)
 	if e != nil {
 		fail("Ошибка RTP")
 		return
@@ -610,7 +652,7 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			}
 			if !playing {
 				if now.Sub(start) > 45*time.Second {
-					fail("Нет прямого соединения RTP. Используй WebView2.")
+					fail("Нет прямого соединения для видео. Попробуйте сеть TURN.")
 					return
 				}
 				continue

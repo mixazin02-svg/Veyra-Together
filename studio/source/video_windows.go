@@ -95,7 +95,7 @@ func encoderArgs(r vidRequest, preview bool) ([]string, error) {
 	if r.FPS == 0 {
 		r.FPS = 60
 	}
-	if r.FPS != 60 && r.FPS != 120 {
+	if r.FPS != 30 && r.FPS != 60 && r.FPS != 120 { // 10.5: 720p30 is the last quality step
 		return nil, errors.New("FPS")
 	}
 	if r.RTP && r.Codec == "hevc" {
@@ -105,6 +105,23 @@ func encoderArgs(r vidRequest, preview bool) ([]string, error) {
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
 	if preview {
 		return append(args, "-filter_complex", source+",hwdownload,format=bgra,scale=640:360,format=rgb24[out]", "-map", "[out]", "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"), nil
+	}
+	if r.Encoder != "" && r.Encoder != encNVENC {
+		// 10.5: AMD, Intel or the processor. The capture comes back to memory.
+		if r.Codec != "h264" {
+			return nil, errors.New("Без NVIDIA доступен только H.264")
+		}
+		pix := "nv12"
+		if r.Encoder == encX264 {
+			pix = "yuv420p"
+		}
+		args = append(args, "-init_hw_device", "d3d11va=dx", "-filter_hw_device", "dx", "-filter_complex", source+",hwdownload,format=bgra,format="+pix+"[out]", "-map", "[out]", "-an")
+		args = append(args, h264Args(r.Encoder, r.Rate, r.FPS)...)
+		args = append(args, "-fps_mode", "passthrough")
+		if r.RTP {
+			return append(args, "-f", "h264", "-flush_packets", "1", "pipe:1"), nil
+		}
+		return append(args, "-muxdelay", "0", "-muxpreload", "0", "-flush_packets", "1", "-f", "mpegts", "pipe:1"), nil
 	}
 	rate := fmt.Sprintf("%dM", r.Rate)
 	args = append(args, "-init_hw_device", "d3d11va=nv:,vendor_id=0x10de", "-filter_hw_device", "nv", "-filter_complex", source+"[out]", "-map", "[out]", "-an", "-c:v", r.Codec+"_nvenc", "-preset", "p3", "-tune", "ull", "-rc", "cbr", "-b:v", rate, "-maxrate", rate, "-bufsize", fmt.Sprintf("%dk", r.Rate*34), "-bf", "0", "-rc-lookahead", "0", "-zerolatency", "1", "-g", fmt.Sprint(r.FPS/2), "-fps_mode", "passthrough")

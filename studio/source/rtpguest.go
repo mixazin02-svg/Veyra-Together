@@ -65,7 +65,7 @@ func h264Capability() rtc.RTPCodecCapability {
 
 // rtpGuestPC receives one H.264 track. NACKs go out every 20 ms so a lost
 // packet usually returns well inside rtpLossWait.
-func rtpGuestPC(local bool) (*rtc.PeerConnection, error) {
+func rtpGuestPC(local bool, relay ...rtc.ICEServer) (*rtc.PeerConnection, error) {
 	me := &rtc.MediaEngine{}
 	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: h264Capability(), PayloadType: 105}, rtc.RTPCodecTypeVideo); e != nil {
 		return nil, e
@@ -82,11 +82,20 @@ func rtpGuestPC(local bool) (*rtc.PeerConnection, error) {
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
-	config := rtc.Configuration{}
-	if !local {
-		config.ICEServers = []rtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}
+	return rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(mediaConfig(local, relay))
+}
+
+// mediaConfig is the ICE setup of the Native RTP connection. 10.5: with TURN
+// the video goes through the relay only, like the session, so the address
+// stays hidden here too.
+func mediaConfig(local bool, relay []rtc.ICEServer) rtc.Configuration {
+	switch {
+	case len(relay) > 0:
+		return rtc.Configuration{ICEServers: relay, ICETransportPolicy: rtc.ICETransportPolicyRelay}
+	case local:
+		return rtc.Configuration{}
 	}
-	return rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(config)
+	return rtc.Configuration{ICEServers: []rtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}}
 }
 
 // applyRTPOffer accepts only the owner's single video section, and since

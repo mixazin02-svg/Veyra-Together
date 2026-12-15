@@ -1,10 +1,15 @@
-"""Open the guest action on an isolated verification copy, after archive creation."""
+"""10.5: Together without WebView2. Start the packed Veyra with a probe that
+asks VeyraLink for the guest and owner states through the Qt bridge and opens
+the Together screen from the dock action; nothing may create a browser."""
 from pathlib import Path
 import os,subprocess,sys
 from manifest import merge
 root=Path(sys.argv[1]).resolve()
 main=root/'app/qml/Veyra/Main.qml'
 manifest=root/'app/package-manifest.json'
+plugin=(root/'app/qml/Together/TogetherPlugin.dll').read_bytes()
+assert b'WebView2' not in plugin and b'CreateCoreWebView2' not in plugin, 'TogetherPlugin.dll still uses WebView2'
+assert not (root/'WebView2').exists(), 'WebView2 must not be bundled'
 source,inventory=main.read_bytes(),manifest.read_bytes()
 needle=b'    readonly property var studioAction:'
 assert source.count(needle)==1
@@ -14,33 +19,33 @@ probe=b'''
         running: true
         repeat: true
         onTriggered: {
-            if (!root.studioAction) return
+            if (!root.studioAction || !root.studioView) return
             stop()
-            console.warn("Guest probe started")
-            root.studioAction.text = "join"
+            console.warn("Together probe guest " + root.studioView.guest(JSON.stringify({ op: "state" })).slice(0, 60))
+            console.warn("Together probe owner " + root.studioView.guest(JSON.stringify({ op: "owner-state" })).slice(0, 60))
             root.studioAction.trigger()
-            root.studioAction.text = ""
+            console.warn("Together probe done")
         }
     }
 '''
 modified=source.replace(needle,probe+needle)
-# 9.3.1+: the ZIP relies on the system (Evergreen) WebView2; a WebView2 folder next to Veyra.exe still wins.
-bundled=(root/'WebView2/msedgewebview2.exe').is_file()
 try:
     main.write_bytes(modified)
     manifest.write_bytes(merge(inventory,{'app/qml/Veyra/Main.qml':modified}))
-    log=root/'logs/together-webview.log'
-    offset=log.stat().st_size if log.exists() else 0
-    env=dict(os.environ,QT_QUICK_BACKEND='software',WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--disable-gpu')
-    proc=subprocess.run([str(root/'Veyra.exe'),'--exit-after','23000'],cwd=root,env=env,timeout=85)
-    runtimeLog=log.read_bytes()[offset:].decode('utf8','replace') if log.exists() else ''
-    print('Browser status:',runtimeLog,flush=True)
-    for line in (root/'logs/veyra-qml.log').read_text(encoding="utf-8",errors="replace").splitlines()[-200:]:
-        if any(s in line for s in ['Guest probe','Main.qml:', 'StudioEntry','StudioLocal','stage=qml','TogetherPlugin','[ERROR]']):
-            print(line[:200].encode("ascii","replace").decode())
+    qml=root/'logs/veyra-qml.log'
+    offset=qml.stat().st_size if qml.exists() else 0
+    env=dict(os.environ,QT_QUICK_BACKEND='software')
+    proc=subprocess.run([str(root/'Veyra.exe'),'--exit-after','12000'],cwd=root,env=env,timeout=85)
+    text=qml.read_bytes()[offset:].decode('utf8','replace') if qml.exists() else ''
+    for line in text.splitlines():
+        if any(s in line for s in ['Together probe','Main.qml:','StudioEntry','StudioLocal','TogetherHome','TopDock','[ERROR]']):
+            print(line[:220].encode("ascii","replace").decode())
     assert proc.returncode==0,proc.returncode
-    expected='page-loaded bundled' if bundled else 'page-loaded system'
-    assert expected in runtimeLog, 'Guest page did not load: expected '+expected
+    assert 'Together probe guest {"phase":"idle"' in text, 'guest state missing'
+    assert 'Together probe owner {"phase":"idle"' in text, 'owner state missing'
+    assert 'Together probe done' in text
+    assert not (root/'logs/together-webview.log').exists(), 'a WebView2 panel was started'
+    print('Together runs without WebView2: guest and owner states over the Qt bridge',flush=True)
 finally:
     main.write_bytes(source)
     manifest.write_bytes(inventory)

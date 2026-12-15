@@ -2,6 +2,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,5 +37,62 @@ func TestTierControl(t *testing.T) {
 	}
 	if s := newTierControl(720, 60, now); len(s.tiers) != 2 || s.current().height != 720 {
 		t.Fatal("a 720p start never goes up to 1080p")
+	}
+}
+
+// 10.5: settings during the stream and the friend's requests.
+func TestTierLive(t *testing.T) {
+	now := time.Now()
+	rate := netControl{rate: 20, limit: 20}
+	l := &liveState{height: 1080, fps: 60, render: true, auto: true, cap: 20, encLimit: 20, rate: &rate, tier: newTierControl(1080, 60, now)}
+	if a := l.apply(vidRequest{Op: "set", Height: 1080, FPS: 60, Rate: 10, Render: true, Adaptive: true}, now); a != liveRate || rate.rate != 10 || rate.limit != 10 {
+		t.Fatal("a lower bitrate goes to the running encoder", a, rate.rate)
+	}
+	if a := l.apply(vidRequest{Op: "set", Height: 1080, FPS: 60, Rate: 35, Render: true, Adaptive: false}, now); a != liveRestart || l.auto || l.cap != 35 {
+		t.Fatal("above the encoder's limit the encoder restarts", a)
+	}
+	l.encLimit = 35
+	if a := l.apply(vidRequest{Op: "set", Height: 720, FPS: 30, Rate: 35, Render: false, Adaptive: true}, now); a != liveRestart || l.height != 720 || l.fps != 30 || l.render || l.tier.current().fps != 30 {
+		t.Fatal("a new picture or source restarts", a, l.tier.current())
+	}
+	if a := l.apply(vidRequest{Op: "set", Height: 900, FPS: 60, Rate: 20}, now); a != liveNone || l.height != 720 {
+		t.Fatal("a bad request changes nothing")
+	}
+	l.apply(vidRequest{Op: "set", Height: 1080, FPS: 60, Rate: 35, Adaptive: true}, now)
+	if a := l.apply(vidRequest{Op: "down"}, now); a != liveRestart || l.height != 720 || l.fps != 60 || rate.limit != 21 {
+		t.Fatal("down: a smaller picture and 60% of the limit", a, l.height, rate.limit)
+	}
+	if l.tier.step(30, now.Add(40*time.Second)) {
+		t.Fatal("automatic step up waits a minute after the friend's request")
+	}
+	if a := l.apply(vidRequest{Op: "up"}, now.Add(5*time.Second)); a != liveRestart || l.height != 1080 || rate.limit != 35 {
+		t.Fatal("up: back to the larger picture, up to the owner's limit", a, l.height, rate.limit)
+	}
+	if a := l.apply(vidRequest{Op: "up"}, now.Add(6*time.Second)); a != liveRate || rate.limit != 35 {
+		t.Fatal("up stays within the owner's limit", a, rate.limit)
+	}
+	l.tier = newTierControl(720, 30, now)
+	if a := l.apply(vidRequest{Op: "down"}, now); a != liveRate || rate.limit != 21 {
+		t.Fatal("at the last tier down only lowers the bitrate", a, rate.limit)
+	}
+	l.encLimit = 0
+	if a := l.apply(vidRequest{Op: "down"}, now); a != liveRestart {
+		t.Fatal("FFmpeg encoders restart for a new bitrate", a)
+	}
+}
+
+func TestEncoderChoice(t *testing.T) {
+	if e := chooseEncoder(func(n string) bool { return n == "h264_qsv" || n == "h264_amf" }); e != encAMF {
+		t.Fatal("AMF before Quick Sync", e)
+	}
+	if e := chooseEncoder(func(string) bool { return false }); e != encX264 || startHeight(e, 1080) != 720 || startHeight(encNVENC, 1080) != 1080 {
+		t.Fatal("x264 when no GPU encoder works, 720p at first", e)
+	}
+	a := strings.Join(h264Args(encX264, 10, 30), " ")
+	if !strings.Contains(a, "libx264") || !strings.Contains(a, "-threads 1") || !strings.Contains(a, "-g 15") || !strings.Contains(a, "-b:v 10M") {
+		t.Fatal(a)
+	}
+	if a := strings.Join(h264Args(encAMF, 20, 60), " "); !strings.Contains(a, "constrained_baseline") || !strings.Contains(a, "ultralowlatency") {
+		t.Fatal(a)
 	}
 }

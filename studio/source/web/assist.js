@@ -31,7 +31,7 @@ window.assist = (() => {
   const toast = (...a) => window.ui93?.toast(...a)
   const owner = () => typeof host !== 'undefined' && host
   const guestOnly = typeof browserGuest !== 'undefined' && browserGuest
-  const VERSION = '10.4.0-alpha.1'
+  const VERSION = '10.5.0-alpha.1'
   const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
   const icons = {
     help: icon('<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>'),

@@ -47,6 +47,7 @@ type guestPad struct {
 
 type guestState struct {
 	Phase   string  `json:"phase"` // idle, connecting, check, waiting, playing, resuming, ended
+	Note    string  `json:"note"`  // 10.5: the last quality request
 	Text    string  `json:"text"`
 	Error   string  `json:"error"`
 	Room    string  `json:"room"`
@@ -93,6 +94,7 @@ type guestCommand struct {
 	On     *bool       `json:"on"`   // keyboard
 	TURN   *turnConfig `json:"turn"` // turn: save (kind "" forgets)
 	View   *viewRect   `json:"view"` // 10.4: where the embedded video goes
+	Dir    string      `json:"dir"`  // 10.5: quality: down or up
 }
 
 type nativeGuest struct {
@@ -109,6 +111,7 @@ type nativeGuest struct {
 	audioUp chan struct{} // volume changed: restart the audio sink
 	keys    atomic.Bool
 	copied  chan struct{} // 10.3: the VR3 answer was copied (invite.go)
+	quality chan string   // 10.5: ask the owner for a lighter or better picture
 }
 
 var guest = &nativeGuest{slot: -1, st: guestState{Phase: "idle", Input: "off", Slot: -1, Volume: 100, Route: "auto", Version: togetherVersion}}
@@ -119,6 +122,7 @@ func init() {
 	guest.st.Keyboard = true
 	guest.audioUp = make(chan struct{}, 1)
 	guest.copied = make(chan struct{}, 1)
+	guest.quality = make(chan string, 1)
 }
 
 func (g *nativeGuest) update(f func(*guestState)) {
@@ -157,6 +161,13 @@ func (g *nativeGuest) command(raw []byte) []byte {
 	case "embed":
 		if c.On != nil {
 			embedOn.Store(*c.On)
+		}
+	case "quality":
+		if c.Dir == "down" || c.Dir == "up" {
+			select {
+			case g.quality <- c.Dir:
+			default:
+			}
 		}
 	case "copied":
 		select {
@@ -728,6 +739,15 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 				time.Sleep(150 * time.Millisecond)
 			}
 			return nil
+		case dir := <-g.quality:
+			if s.ready && s.vt6 == "playing" {
+				s.send(map[string]string{"vt6": "quality", "dir": dir})
+				text := "Попросили владельца снизить качество."
+				if dir == "up" {
+					text = "Попросили владельца повысить качество."
+				}
+				g.update(func(x *guestState) { x.Note = text })
+			}
 		case <-copied:
 			copied = nil
 			release = time.After(5 * time.Second)
@@ -1393,7 +1413,11 @@ func (s *guestSession) startRTP(sdp string) {
 	}
 	go func() {
 		defer guard("guest-rtp")
-		receiveNativeRTP(ctx, current, sdp, s.cfg.GPU, emit)
+		var relay []rtc.ICEServer
+		if s.cfg.Route == "turn" {
+			relay = s.cfg.ICE // 10.5: the video stays on the relay too
+		}
+		receiveNativeRTP(ctx, current, sdp, s.cfg.GPU, relay, emit)
 	}()
 }
 

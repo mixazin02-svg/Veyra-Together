@@ -34,6 +34,7 @@ Item {
     property bool controllerPanelAvailable: false
     property bool controllerPanelOpen: false
     signal requestControllerPanel()
+    signal requestTogether() // 10.5: open the Together screen (home page)
 
     property bool opened: false
     // Mirrors st.dockPinned in the design: pinned stays open regardless of hover.
@@ -306,7 +307,7 @@ Item {
                 visible: typeof vyTogether !== "undefined" && vyTogether !== null
                 text: "Connect"
                 tip: "Совместная игра"
-                onClicked: vyTogether.trigger()
+                onClicked: dockRoot.requestTogether() // 10.5: the Together screen on the home page, no panel
             }
             ControllerPanelButton {
                 objectName: "controller-panel-dock"

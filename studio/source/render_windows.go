@@ -75,7 +75,7 @@ type renderReader struct {
 var noRender = errors.New("Включи виртуальную камеру в этой Veyra и дождись изображения или выбери захват окна.")
 
 func openFrames(ctx context.Context, fps int) (*renderReader, error) {
-	if fps != 60 && fps != 120 {
+	if fps != 30 && fps != 60 && fps != 120 {
 		return nil, noRender
 	}
 	r := &renderReader{ctx: ctx, interval: time.Second / time.Duration(fps)}

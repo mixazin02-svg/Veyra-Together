@@ -52,7 +52,7 @@ func TestInvitePanelText(t *testing.T) {
 func TestInviteGoToGo(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	o, err := ownerPC("lan")
+	o, err := ownerPC(ownerConfig{Route: "lan"})
 	if err != nil {
 		t.Fatal(err)
 	}
