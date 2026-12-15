@@ -77,6 +77,7 @@ type guestState struct {
 	Keyboard bool       `json:"keyboard"` // 10.2: keys of the panel act as a gamepad
 	Relay    bool       `json:"relay"`    // 10.2: this session goes through TURN
 	Turn     string     `json:"turn"`     // saved TURN: application or server, never a key
+	Reply    string     `json:"reply"`    // 10.3: the VR3 answer to a VC3 invitation
 }
 
 type guestCommand struct {
@@ -105,6 +106,7 @@ type nativeGuest struct {
 	muted   atomic.Bool
 	audioUp chan struct{} // volume changed: restart the audio sink
 	keys    atomic.Bool
+	copied  chan struct{} // 10.3: the VR3 answer was copied (invite.go)
 }
 
 var guest = &nativeGuest{slot: -1, st: guestState{Phase: "idle", Input: "off", Slot: -1, Volume: 100, Route: "auto", Version: togetherVersion}}
@@ -114,6 +116,7 @@ func init() {
 	guest.keys.Store(true)
 	guest.st.Keyboard = true
 	guest.audioUp = make(chan struct{}, 1)
+	guest.copied = make(chan struct{}, 1)
 }
 
 func (g *nativeGuest) update(f func(*guestState)) {
@@ -133,6 +136,20 @@ func (g *nativeGuest) command(raw []byte) []byte {
 	}
 	switch c.Op {
 	case "start":
+		if text := strings.Join(strings.Fields(c.Code), ""); strings.HasPrefix(strings.ToUpper(text), "VC3") {
+			if _, _, err := unpackInvite(text, "VC3"); err != nil {
+				g.update(func(s *guestState) {
+					s.Error = "Вставьте приглашение VC3 целиком, от VC3. до последнего символа."
+				})
+				break
+			}
+			route := "auto"
+			if c.Route == "lan" || c.Route == "turn" {
+				route = c.Route
+			}
+			g.start(guestConfig{Invite: text, Route: route, GPU: c.GPU})
+			break
+		}
 		code := strings.Map(func(r rune) rune {
 			if r >= '0' && r <= '9' {
 				return r
@@ -150,6 +167,11 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		g.start(guestConfig{Code: code, Route: route, GPU: c.GPU})
 	case "stop":
 		g.stop("Сеанс завершён.")
+	case "copied":
+		select {
+		case g.copied <- struct{}{}:
+		default:
+		}
 	case "pads":
 		g.watchPads()
 	case "slot":
@@ -312,6 +334,7 @@ type guestConfig struct {
 	Secret string
 	Count  int
 	Since  time.Time
+	Invite string // 10.3: a VC3 invitation instead of a room code
 }
 
 func (g *nativeGuest) start(cfg guestConfig) {
@@ -325,12 +348,19 @@ func (g *nativeGuest) start(cfg guestConfig) {
 	g.run++
 	run := g.run
 	g.st = guestState{Phase: "connecting", Text: "Подключение к PeerJS…", Room: cfg.Code, Input: "off", Slot: g.slot, Volume: int(g.volume.Load()), Muted: g.muted.Load(), Route: cfg.Route, Version: togetherVersion, Keyboard: g.keys.Load(), Relay: cfg.Route == "turn"}
+	select {
+	case <-g.copied:
+	default:
+	}
+	if cfg.Invite != "" {
+		g.st.Text = "Готовим ответ на приглашение…"
+	}
 	if cfg.Secret != "" {
 		g.st.Phase = "resuming"
 		g.st.Text = "Восстанавливаем сеанс " + cfg.Code + "…"
 	}
 	g.mu.Unlock()
-	logEvent("guest: start room=%s route=%s resume=%v", cfg.Code, cfg.Route, cfg.Secret != "")
+	logEvent("guest: start room=%s route=%s resume=%v invite=%v", cfg.Code, cfg.Route, cfg.Secret != "", cfg.Invite != "")
 	go func() {
 		defer guard("guest-keys")
 		keyboardPad(ctx, g.keys.Load, padFocused)
@@ -453,6 +483,12 @@ func guestPC(cfg guestConfig) (*rtc.PeerConnection, error) {
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(fastLoopback)
+	if cfg.Invite != "" {
+		// VC3: ICE starts with the answer, while the owner may still be
+		// pasting it; Pion would give up after 30 s of checks. A lost link
+		// is still noticed by the session ping within 12 s.
+		se.SetICETimeouts(5*time.Second, 10*time.Minute, 2*time.Second)
+	}
 	api := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithInterceptorRegistry(ir), rtc.WithSettingEngine(se))
 	c := rtc.Configuration{ICEServers: guestICE(cfg)}
 	if cfg.Route == "turn" {
@@ -494,21 +530,38 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		}
 		cfg.ICE = ice
 	}
-	pj, err := dialPeerJS(ctx, "vcg10-"+randomUUID())
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil
+	var pj *peerJS
+	var pjIn chan peerMsg
+	if cfg.Invite == "" {
+		var err error
+		pj, err = dialPeerJSRetry(ctx, "vcg10-"+randomUUID(), func(n int) {
+			if n > 1 {
+				g.update(func(s *guestState) {
+					s.Text = fmt.Sprintf("Сервер встреч не ответил · попытка %d из 3…", n)
+				})
+			}
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return resumeOrFail("Сервер встреч PeerJS недоступен: " + peerJSReason(err) + ". Попросите владельца прислать приглашение VC3 — оно работает без сервера.")
 		}
-		return resumeOrFail("Сервер PeerJS недоступен. Проверьте интернет или попросите владельца создать приглашение без PeerJS.")
+		defer pj.close()
+		pjIn = pj.in
 	}
-	defer pj.close()
 	pc, err := guestPC(cfg)
 	if err != nil {
 		return fail("Ошибка native WebRTC")
 	}
 	defer pc.Close()
-	ordered := true
-	dc, err := pc.CreateDataChannel("vc10", &rtc.DataChannelInit{Ordered: &ordered})
+	var dc *rtc.DataChannel
+	if cfg.Invite != "" {
+		dc, err = sessionChannel(pc)
+	} else {
+		ordered := true
+		dc, err = pc.CreateDataChannel("vc10", &rtc.DataChannelInit{Ordered: &ordered})
+	}
 	if err != nil {
 		return fail("Ошибка native WebRTC")
 	}
@@ -523,44 +576,78 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		case <-ctx.Done():
 		}
 	}
-	var offerSent atomic.Bool
-	var early []json.RawMessage
-	var earlyMu sync.Mutex
-	sendCandidate := func(raw json.RawMessage) {
-		payload, _ := json.Marshal(pjCandidate{Candidate: raw, Type: "data", ConnectionID: conn})
-		pj.send(peerMsg{Type: "CANDIDATE", Payload: payload, Dst: room})
-	}
-	pc.OnICECandidate(func(c *rtc.ICECandidate) {
-		if c == nil {
-			return
+	var inviteCands []string
+	if cfg.Invite != "" {
+		id, offer, err := unpackInvite(cfg.Invite, "VC3")
+		if err != nil {
+			return fail("Проверьте приглашение VC3.")
 		}
-		raw, _ := json.Marshal(c.ToJSON())
+		// As the panel does: the owner's candidates wait until the answer
+		// was copied, so ICE does not time out while the owner pastes it.
+		inviteCands = sdpCandLine.FindAllString(offer, -1)
+		if pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeOffer, SDP: sdpCandDrop.ReplaceAllString(offer, "")}) != nil {
+			return fail("Проверьте приглашение VC3.")
+		}
+		answer, err := pc.CreateAnswer(nil)
+		if err == nil {
+			err = pc.SetLocalDescription(answer)
+		}
+		if err != nil {
+			return fail("Не удалось согласовать соединение.")
+		}
+		g.update(func(s *guestState) { s.Text = "Собираем сетевые адреса, до 12 секунд…" })
+		local, err := gatherAll(ctx, pc, cfg.Route == "turn")
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fail(err.Error())
+		}
+		reply := packInvite("VR3", id, local)
+		g.update(func(s *guestState) {
+			s.Phase, s.Reply = "reply", reply
+			s.Text = "Отправьте ответ VR3 владельцу и оставьте окно открытым. Когда он вставит ответ, появится число для сверки."
+		})
+	} else {
+		var offerSent atomic.Bool
+		var early []json.RawMessage
+		var earlyMu sync.Mutex
+		sendCandidate := func(raw json.RawMessage) {
+			payload, _ := json.Marshal(pjCandidate{Candidate: raw, Type: "data", ConnectionID: conn})
+			pj.send(peerMsg{Type: "CANDIDATE", Payload: payload, Dst: room})
+		}
+		pc.OnICECandidate(func(c *rtc.ICECandidate) {
+			if c == nil {
+				return
+			}
+			raw, _ := json.Marshal(c.ToJSON())
+			earlyMu.Lock()
+			defer earlyMu.Unlock()
+			if !offerSent.Load() {
+				early = append(early, raw)
+				return
+			}
+			sendCandidate(raw)
+		})
+		offer, err := pc.CreateOffer(nil)
+		if err == nil {
+			err = pc.SetLocalDescription(offer)
+		}
+		if err != nil {
+			return fail("Ошибка native WebRTC")
+		}
+		payload, _ := json.Marshal(pjOffer{SDP: pjSDP{Type: "offer", SDP: offer.SDP}, Type: "data", ConnectionID: conn, Label: "vc10", Reliable: true, Serialization: "json"})
+		if pj.send(peerMsg{Type: "OFFER", Payload: payload, Dst: room}) != nil {
+			return resumeOrFail("Сервер PeerJS недоступен.")
+		}
 		earlyMu.Lock()
-		defer earlyMu.Unlock()
-		if !offerSent.Load() {
-			early = append(early, raw)
-			return
+		offerSent.Store(true)
+		for _, raw := range early {
+			sendCandidate(raw)
 		}
-		sendCandidate(raw)
-	})
-	offer, err := pc.CreateOffer(nil)
-	if err == nil {
-		err = pc.SetLocalDescription(offer)
+		early = nil
+		earlyMu.Unlock()
 	}
-	if err != nil {
-		return fail("Ошибка native WebRTC")
-	}
-	payload, _ := json.Marshal(pjOffer{SDP: pjSDP{Type: "offer", SDP: offer.SDP}, Type: "data", ConnectionID: conn, Label: "vc10", Reliable: true, Serialization: "json"})
-	if pj.send(peerMsg{Type: "OFFER", Payload: payload, Dst: room}) != nil {
-		return resumeOrFail("Сервер PeerJS недоступен.")
-	}
-	earlyMu.Lock()
-	offerSent.Store(true)
-	for _, raw := range early {
-		sendCandidate(raw)
-	}
-	early = nil
-	earlyMu.Unlock()
 	g.update(func(s *guestState) {
 		if s.Phase == "connecting" {
 			s.Text = "Устанавливаем защищённое соединение…"
@@ -609,7 +696,13 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 
 	var remoteSet bool
 	var pending []rtc.ICECandidateInit
-	deadline := time.NewTimer(35 * time.Second)
+	limit := 35 * time.Second
+	var release <-chan time.Time
+	var copied chan struct{}
+	if cfg.Invite != "" {
+		limit, release, copied = 10*time.Minute, time.After(45*time.Second), g.copied
+	}
+	deadline := time.NewTimer(limit)
 	defer deadline.Stop()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -624,7 +717,23 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 				time.Sleep(150 * time.Millisecond)
 			}
 			return nil
-		case m := <-pj.in:
+		case <-copied:
+			copied = nil
+			release = time.After(5 * time.Second)
+		case <-release:
+			release, copied = nil, nil
+			zero := uint16(0)
+			for _, row := range inviteCands {
+				pc.AddICECandidate(rtc.ICECandidateInit{Candidate: row[2:], SDPMLineIndex: &zero})
+			}
+			if !s.open {
+				g.update(func(x *guestState) {
+					if x.Phase == "reply" {
+						x.Text = "Ждём, когда владелец вставит ответ VR3…"
+					}
+				})
+			}
+		case m := <-pjIn:
 			switch m.Type {
 			case "ANSWER":
 				var a pjAnswer
@@ -684,6 +793,9 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		case <-deadline.C:
 			if cfg.Secret != "" {
 				return resumeOrFail("Второй ПК не вернулся. Начните новый сеанс.")
+			}
+			if cfg.Invite != "" {
+				return fail("Соединение не установлено. Проверьте, что владелец вставил ответ VR3; если не помогает, нужен TURN.")
 			}
 			return fail("Не удалось связать два ПК. Проверьте сеть, доступность PeerJS и ограничения NAT.")
 		case <-ping.C:
@@ -749,7 +861,11 @@ func (s *guestSession) send(v any) {
 	if err != nil || len(b) >= 16300 {
 		return
 	}
-	s.dc.Send(b)
+	if s.cfg.Invite != "" {
+		s.dc.SendText(string(b)) // VC3 "session" channel: the panel reads text only
+		return
+	}
+	s.dc.Send(b) // PeerJS 1.5 "json" serialization reads binary
 }
 
 func (s *guestSession) close() {
@@ -853,7 +969,7 @@ func (s *guestSession) checkProof(proof string) {
 // lost resumes a verified session that already showed video, as the panel does.
 func (s *guestSession) lost(reason string) *guestConfig {
 	count := s.cfg.Count
-	if s.ready && s.secret != "" && !s.farewell && count < 3 {
+	if s.ready && s.secret != "" && !s.farewell && count < 3 && s.cfg.Invite == "" {
 		next := guestConfig{Code: s.cfg.Code, Route: s.cfg.Route, GPU: s.cfg.GPU, ICE: s.cfg.ICE, Secret: s.secret, Count: count + 1, Since: time.Now()}
 		s.g.update(func(x *guestState) {
 			x.Phase, x.Armed = "resuming", false

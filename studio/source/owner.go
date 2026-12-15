@@ -51,6 +51,8 @@ type ownerState struct {
 	Source     string  `json:"source"` // frame (Veyra engine frame) or window
 	Available  bool    `json:"available"`
 	Version    string  `json:"version"`
+	Mode       string  `json:"mode"`   // 10.3: room (six digits over PeerJS) or invite (VC3, no server)
+	Invite     string  `json:"invite"` // the VC3 text while the owner waits for VR3
 }
 
 type ownerCommand struct {
@@ -60,6 +62,8 @@ type ownerCommand struct {
 	Rate   int    `json:"rate"`
 	Source string `json:"source"`
 	On     *bool  `json:"on"`
+	Invite bool   `json:"invite"` // owner-start: VC3 instead of a PeerJS room
+	Code   string `json:"code"`   // owner-reply: the guest's VR3 answer
 }
 
 type nativeOwner struct {
@@ -117,7 +121,10 @@ func (o *nativeOwner) command(raw []byte) []byte {
 		if c.Source == "window" {
 			source = "window"
 		}
-		o.start(ownerConfig{Route: route, Height: height, Rate: rate, Source: source})
+		o.start(ownerConfig{Route: route, Height: height, Rate: rate, Source: source, Invite: c.Invite})
+	case "owner-reply":
+		code := c.Code
+		o.do(func(s *ownerSession) { s.reply(code) })
 	case "owner-approve":
 		o.do(func(s *ownerSession) { s.approve() })
 	case "owner-arm":
@@ -155,6 +162,7 @@ type ownerConfig struct {
 	Secret string // resume: the secret of the session that was lost
 	Count  int
 	Since  time.Time
+	Invite bool
 }
 
 func roomCode() string {
@@ -183,13 +191,16 @@ func (o *nativeOwner) start(cfg ownerConfig) {
 	if cfg.Code == "" {
 		cfg.Code = roomCode()
 	}
-	o.st = ownerState{Phase: "opening", Text: "Открываем комнату…", Code: cfg.Code, Route: cfg.Route, Height: cfg.Height, Bitrate: cfg.Rate, Source: cfg.Source, Version: togetherVersion}
+	o.st = ownerState{Phase: "opening", Text: "Открываем комнату…", Code: cfg.Code, Route: cfg.Route, Height: cfg.Height, Bitrate: cfg.Rate, Source: cfg.Source, Version: togetherVersion, Mode: "room"}
+	if cfg.Invite {
+		o.st.Code, o.st.Mode, o.st.Text = "", "invite", "Готовим приглашение…"
+	}
 	if cfg.Secret != "" {
 		o.st.Phase, o.st.Text = "resuming", "Ждём друга в той же комнате…"
 	}
 	o.mu.Unlock()
 	ownerActive.Store(true)
-	logEvent("owner: start room=%s route=%s resume=%v", cfg.Code, cfg.Route, cfg.Secret != "")
+	logEvent("owner: start room=%s route=%s resume=%v invite=%v", cfg.Code, cfg.Route, cfg.Secret != "", cfg.Invite)
 	go func() {
 		defer guard("owner")
 		next := o.session(ctx, cfg, cmds)
@@ -292,6 +303,10 @@ type ownerSession struct {
 	audio    *rtc.TrackLocalStaticRTP
 	stopSink func()
 	cleanup  []func()
+
+	inviteID  string    // VC3: the id the VR3 answer must carry
+	answered  bool      // VC3: the answer was applied
+	connectBy time.Time // VC3: give up when the channel is not open by then
 }
 
 func (s *ownerSession) send(v any) {
@@ -302,7 +317,11 @@ func (s *ownerSession) send(v any) {
 	if err != nil || len(b) >= 16300 {
 		return
 	}
-	s.dc.Send(b)
+	if s.cfg.Invite {
+		s.dc.SendText(string(b)) // VC3 "session" channel: the panel reads text only
+		return
+	}
+	s.dc.Send(b) // PeerJS 1.5 "json" serialization reads binary
 }
 
 func ownerPC(route string) (*rtc.PeerConnection, error) {
@@ -326,29 +345,39 @@ func (o *nativeOwner) session(ctx context.Context, cfg ownerConfig, cmds chan fu
 	defer cancel()
 	fail := func(msg string) *ownerConfig { o.finish(run, msg, true); return nil }
 	var pj *peerJS
-	var err error
-	for attempt := 0; attempt < 3; attempt++ {
-		pj, err = dialPeerJS(ctx, "vc10-"+cfg.Code)
-		if err == nil || ctx.Err() != nil || cfg.Secret != "" || err.Error() != "unavailable-id" {
-			break
+	var pjIn chan peerMsg
+	if !cfg.Invite {
+		var err error
+		for attempt := 0; attempt < 3; attempt++ {
+			pj, err = dialPeerJSRetry(ctx, "vc10-"+cfg.Code, func(n int) {
+				if n > 1 {
+					o.update(func(s *ownerState) {
+						s.Text = fmt.Sprintf("Сервер встреч не ответил · попытка %d из 3…", n)
+					})
+				}
+			})
+			if err == nil || ctx.Err() != nil || cfg.Secret != "" || err.Error() != "unavailable-id" {
+				break
+			}
+			cfg.Code = roomCode()
+			o.update(func(s *ownerState) { s.Code = cfg.Code })
 		}
-		cfg.Code = roomCode()
-		o.update(func(s *ownerState) { s.Code = cfg.Code })
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			if cfg.Secret != "" && time.Since(cfg.Since) < 90*time.Second {
+				return &cfg // the old room id may still be held by the server
+			}
+			return fail("Сервер встреч PeerJS недоступен: " + peerJSReason(err) + ". Выберите способ «Приглашение» — оно работает без сервера.")
 		}
-		if cfg.Secret != "" && time.Since(cfg.Since) < 90*time.Second {
-			return &cfg // the old room id may still be held by the server
+		defer pj.close()
+		pjIn = pj.in
+		if cfg.Secret == "" {
+			o.update(func(s *ownerState) {
+				s.Phase, s.Text = "waiting", "Назовите другу код комнаты. Он вводит его в Veyra Together как гость."
+			})
 		}
-		return fail("Сервер PeerJS недоступен. Проверьте интернет или создайте приглашение в панели Together.")
-	}
-	defer pj.close()
-	if cfg.Secret == "" {
-		o.update(func(s *ownerState) {
-			s.Phase, s.Text = "waiting", "Назовите другу код комнаты. Он вводит его в Veyra Together как гость."
-		})
 	}
 
 	events := make(chan func(), 64)
@@ -366,9 +395,43 @@ func (o *nativeOwner) session(ctx context.Context, cfg ownerConfig, cmds chan fu
 	opened := make(chan struct{})
 	closed := make(chan struct{})
 	var closeOnce sync.Once
+	bind := func(dc *rtc.DataChannel) {
+		s.dc = dc
+		dc.OnOpen(func() {
+			select {
+			case <-opened:
+			default:
+				close(opened)
+			}
+		})
+		dc.OnMessage(func(m rtc.DataChannelMessage) {
+			var v map[string]json.RawMessage
+			if len(m.Data) > 65536 || json.Unmarshal(m.Data, &v) != nil {
+				return
+			}
+			post(func() { s.receive(v) })
+		})
+		dc.OnClose(func() { closeOnce.Do(func() { close(closed) }) })
+	}
+	watch := func(pc *rtc.PeerConnection) {
+		pc.OnConnectionStateChange(func(st rtc.PeerConnectionState) {
+			if st == rtc.PeerConnectionStateFailed || st == rtc.PeerConnectionStateClosed {
+				closeOnce.Do(func() { close(closed) })
+			}
+		})
+	}
 	var wait <-chan time.Time
 	if cfg.Secret != "" {
 		wait = time.After(90 * time.Second)
+	}
+	if cfg.Invite {
+		if msg := s.makeInvite(ctx, bind, watch); msg != "" {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fail(msg)
+		}
+		wait = time.After(10 * time.Minute)
 	}
 	ping := time.NewTicker(1500 * time.Millisecond)
 	defer ping.Stop()
@@ -383,8 +446,11 @@ func (o *nativeOwner) session(ctx context.Context, cfg ownerConfig, cmds chan fu
 			}
 			return nil
 		case <-wait:
+			if cfg.Invite {
+				return fail("Время ожидания истекло. Создайте новое приглашение.")
+			}
 			return fail("Друг не вернулся. Создайте комнату заново.")
-		case m := <-pj.in:
+		case m := <-pjIn:
 			switch m.Type {
 			case "OFFER":
 				var off pjOffer
@@ -413,32 +479,12 @@ func (o *nativeOwner) session(ctx context.Context, cfg ownerConfig, cmds chan fu
 						return
 					}
 					post(func() {
-						if s.dc != nil {
-							return
+						if s.dc == nil {
+							bind(dc)
 						}
-						s.dc = dc
-						dc.OnOpen(func() {
-							select {
-							case <-opened:
-							default:
-								close(opened)
-							}
-						})
-						dc.OnMessage(func(m rtc.DataChannelMessage) {
-							var v map[string]json.RawMessage
-							if len(m.Data) > 65536 || json.Unmarshal(m.Data, &v) != nil {
-								return
-							}
-							post(func() { s.receive(v) })
-						})
-						dc.OnClose(func() { closeOnce.Do(func() { close(closed) }) })
 					})
 				})
-				pc.OnConnectionStateChange(func(st rtc.PeerConnectionState) {
-					if st == rtc.PeerConnectionStateFailed || st == rtc.PeerConnectionStateClosed {
-						closeOnce.Do(func() { close(closed) })
-					}
-				})
+				watch(pc)
 				if pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeOffer, SDP: off.SDP.SDP}) != nil {
 					return fail("Не удалось согласовать соединение.")
 				}
@@ -497,6 +543,9 @@ func (o *nativeOwner) session(ctx context.Context, cfg ownerConfig, cmds chan fu
 			}
 			s.send(map[string]any{"ping": float64(time.Since(s.epoch).Microseconds()) / 1000})
 		case <-tick.C:
+			if !s.open && !s.connectBy.IsZero() && time.Now().After(s.connectBy) {
+				return fail("Соединение не установлено. Проверьте сеть обоих ПК; если не помогает, гостю нужен TURN.")
+			}
 			s.second()
 		}
 		if s.done != "" {
@@ -526,7 +575,7 @@ func (s *ownerSession) close() {
 func (s *ownerSession) lost(reason string) *ownerConfig {
 	ownerRelease()
 	ownerActive.Store(true)
-	if s.ready && s.secret != "" && !s.farewell && s.cfg.Count < 3 {
+	if s.ready && s.secret != "" && !s.farewell && s.cfg.Count < 3 && !s.cfg.Invite {
 		next := s.cfg
 		next.Secret, next.Count, next.Since = s.secret, s.cfg.Count+1, time.Now()
 		s.o.update(func(x *ownerState) {
@@ -1009,5 +1058,65 @@ func (s *ownerSession) second() {
 		if x.Input == "" {
 			x.Input = "panel"
 		}
+	})
+}
+
+// makeInvite prepares the VC3 offer. It returns a message on failure.
+func (s *ownerSession) makeInvite(ctx context.Context, bind func(*rtc.DataChannel), watch func(*rtc.PeerConnection)) string {
+	pc, err := ownerPC(s.cfg.Route)
+	if err != nil {
+		return "Ошибка native WebRTC"
+	}
+	s.pc = pc
+	watch(pc)
+	dc, err := sessionChannel(pc)
+	if err != nil {
+		return "Ошибка native WebRTC"
+	}
+	bind(dc)
+	offer, err := pc.CreateOffer(nil)
+	if err == nil {
+		err = pc.SetLocalDescription(offer)
+	}
+	if err != nil {
+		return "Не удалось согласовать соединение."
+	}
+	s.o.update(func(x *ownerState) { x.Text = "Собираем сетевые адреса, до 12 секунд…" })
+	sdp, err := gatherAll(ctx, pc, false)
+	if err != nil {
+		return err.Error()
+	}
+	s.inviteID = randomHex(8)
+	code := packInvite("VC3", s.inviteID, sdp)
+	s.o.update(func(x *ownerState) {
+		x.Phase, x.Invite, x.Error = "invite", code, ""
+		x.Text = "Отправьте приглашение другу. Когда он пришлёт ответ VR3, вставьте его ниже."
+	})
+	logEvent("owner: invite ready (%d chars)", len(code))
+	return ""
+}
+
+// reply applies the guest's VR3 answer to the VC3 invitation.
+func (s *ownerSession) reply(code string) {
+	if s.inviteID == "" || s.answered {
+		return
+	}
+	id, sdp, err := unpackInvite(code, "VR3")
+	if err == nil && id != s.inviteID {
+		err = errInvite
+	}
+	if err == nil {
+		err = s.pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeAnswer, SDP: sdp})
+	}
+	if err != nil {
+		s.o.update(func(x *ownerState) {
+			x.Error = "Нужен полный ответ VR3 именно на это приглашение."
+		})
+		return
+	}
+	s.answered = true
+	s.connectBy = time.Now().Add(50 * time.Second)
+	s.o.update(func(x *ownerState) {
+		x.Phase, x.Error, x.Text = "connecting", "", "Ждём соединения со вторым ПК…"
 	})
 }
