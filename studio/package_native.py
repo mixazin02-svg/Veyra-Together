@@ -29,6 +29,9 @@ for path in sorted(Path('studio/qml/Veyra/pads').rglob('*')):
     if path.is_file():
         updates['app/qml/Veyra/'+path.relative_to('studio/qml/Veyra').as_posix()]=path.read_bytes()
 assert 'app/qml/Veyra/pads/series/base.png' in updates
+# 11.0: the Together screens in their own files, loaded by URL from HomePage.qml
+for path in sorted(Path('studio/qml/Veyra/together').rglob('*.qml')):
+    updates['app/qml/Veyra/'+path.relative_to('studio/qml/Veyra').as_posix()]=path.read_bytes()
 if Path('out/TogetherPlugin.dll').is_file():
     updates['app/qml/Together/TogetherPlugin.dll']=Path('out/TogetherPlugin.dll').read_bytes()
 updates['app/package-manifest.json']=merge(original,updates)

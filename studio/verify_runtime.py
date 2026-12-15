@@ -40,7 +40,7 @@ try:
     proc=subprocess.run([str(root/'Veyra.exe'),'--exit-after','12000'],cwd=root,env=env,timeout=85)
     text=qml.read_bytes()[offset:].decode('utf8','replace') if qml.exists() else ''
     for line in text.splitlines():
-        if any(s in line for s in ['Together probe','Main.qml:','StudioEntry','StudioLocal','TogetherHome','TopDock','[ERROR]']):
+        if any(s in line for s in ['Together probe','Main.qml:','StudioEntry','StudioLocal','TogetherHome','TopDock','together/','[ERROR]']):
             print(line[:220].encode("ascii","replace").decode())
     assert proc.returncode==0,proc.returncode
     assert 'Together probe guest {"phase":"idle"' in text, 'guest state missing'
