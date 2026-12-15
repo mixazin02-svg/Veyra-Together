@@ -52,3 +52,17 @@ func TestPadViewOps(t *testing.T) {
 		t.Fatalf("owner-pad: %v %+v", err, o)
 	}
 }
+
+// TestOwnerFreshBridge: Veyra's start marks the bridge ended (VeyraPanel(0));
+// the owner's session must clear it, or the video stops at once (10.6.1).
+func TestOwnerFreshBridge(t *testing.T) {
+	old := current
+	defer func() { current = old }()
+	current = &bridge{ended: true}
+	freshBridge()
+	if current.ended || current.beat.IsZero() {
+		t.Fatalf("bridge still ended: %+v", current.ended)
+	}
+	current = nil
+	freshBridge() // no bridge yet: nothing to do
+}

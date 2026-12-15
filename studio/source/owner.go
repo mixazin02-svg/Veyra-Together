@@ -256,6 +256,7 @@ func (o *nativeOwner) start(cfg ownerConfig) {
 	}
 	o.mu.Unlock()
 	ownerActive.Store(true)
+	freshBridge()
 	logEvent("owner: start room=%s route=%s resume=%v invite=%v", cfg.Code, cfg.Route, cfg.Secret != "", cfg.Invite)
 	go func() {
 		defer guard("owner")
@@ -737,6 +738,18 @@ func (s *ownerSession) close() {
 		if pc != nil {
 			pc.Close()
 		}
+	}
+}
+
+// freshBridge (10.6.1) clears "the session ended" left by Veyra's start: the
+// Together module reports a closed panel (VeyraPanel(0)), and without the
+// panel nothing reopened it, so the video stopped at once with "Сеанс прерван
+// или окно свёрнуто". Ctrl+Alt+F12 still ends the session after this.
+func freshBridge() {
+	if b := current; b != nil {
+		b.Lock()
+		b.ended, b.beat = false, time.Now()
+		b.Unlock()
 	}
 }
 
