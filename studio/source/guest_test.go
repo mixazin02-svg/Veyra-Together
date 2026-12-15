@@ -74,7 +74,7 @@ func TestGuestAudio(t *testing.T) {
 	}
 	defer func() { openAudioSink = saved }()
 
-	owner, err := guestPC("lan")
+	owner, err := guestPC(guestConfig{Route: "lan"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestGuestAudio(t *testing.T) {
 	if _, err := owner.AddTrack(track); err != nil {
 		t.Fatal(err)
 	}
-	pc, err := guestPC("lan")
+	pc, err := guestPC(guestConfig{Route: "lan"})
 	if err != nil {
 		t.Fatal(err)
 	}

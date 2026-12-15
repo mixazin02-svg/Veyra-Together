@@ -19,8 +19,8 @@ func VeyraStart(out *C.char, capacity C.int) C.int {
 
 //export VeyraPanel
 func VeyraPanel(open C.int) {
-	if current == nil {
-		return
+	if current == nil || ownerActive.Load() {
+		return // 10.2: the native owner holds the bridge (owner.go)
 	}
 	current.Lock()
 	defer current.Unlock()

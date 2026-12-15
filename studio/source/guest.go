@@ -74,16 +74,22 @@ type guestState struct {
 	Slot     int64      `json:"slot"`
 	Route    string     `json:"route"`
 	Version  string     `json:"version"`
+	Keyboard bool       `json:"keyboard"` // 10.2: keys of the panel act as a gamepad
+	Relay    bool       `json:"relay"`    // 10.2: this session goes through TURN
+	Turn     string     `json:"turn"`     // saved TURN: application or server, never a key
 }
 
 type guestCommand struct {
-	Op     string `json:"op"` // state, start, stop, pads, slot, audio, rumble
-	Code   string `json:"code"`
-	Route  string `json:"route"` // auto, lan
-	GPU    bool   `json:"gpu"`
-	Slot   *int64 `json:"slot"`
-	Mute   *bool  `json:"mute"`
-	Volume *int   `json:"volume"`
+	Op     string      `json:"op"` // state, start, stop, pads, slot, audio, rumble
+	Code   string      `json:"code"`
+	Route  string      `json:"route"` // auto, lan
+	GPU    bool        `json:"gpu"`
+	Slot   *int64      `json:"slot"`
+	Mute   *bool       `json:"mute"`
+	Volume *int        `json:"volume"`
+	Tag    string      `json:"tag"`  // update-start
+	On     *bool       `json:"on"`   // keyboard
+	TURN   *turnConfig `json:"turn"` // turn: save (kind "" forgets)
 }
 
 type nativeGuest struct {
@@ -98,12 +104,15 @@ type nativeGuest struct {
 	volume  atomic.Int32
 	muted   atomic.Bool
 	audioUp chan struct{} // volume changed: restart the audio sink
+	keys    atomic.Bool
 }
 
 var guest = &nativeGuest{slot: -1, st: guestState{Phase: "idle", Input: "off", Slot: -1, Volume: 100, Route: "auto", Version: togetherVersion}}
 
 func init() {
 	guest.volume.Store(100)
+	guest.keys.Store(true)
+	guest.st.Keyboard = true
 	guest.audioUp = make(chan struct{}, 1)
 }
 
@@ -119,6 +128,9 @@ func (g *nativeGuest) command(raw []byte) []byte {
 	if len(raw) > 0 && json.Unmarshal(raw, &c) != nil {
 		c.Op = "state"
 	}
+	if strings.HasPrefix(c.Op, "owner-") {
+		return hostNative.command(raw) // 10.2: the native owner (owner.go)
+	}
 	switch c.Op {
 	case "start":
 		code := strings.Map(func(r rune) rune {
@@ -132,8 +144,8 @@ func (g *nativeGuest) command(raw []byte) []byte {
 			break
 		}
 		route := "auto"
-		if c.Route == "lan" {
-			route = "lan"
+		if c.Route == "lan" || c.Route == "turn" {
+			route = c.Route
 		}
 		g.start(guestConfig{Code: code, Route: route, GPU: c.GPU})
 	case "stop":
@@ -163,9 +175,28 @@ func (g *nativeGuest) command(raw []byte) []byte {
 			}
 			g.update(func(s *guestState) { s.Volume = v })
 		}
+	case "turn":
+		if c.TURN != nil {
+			if err := saveTurn(*c.TURN); err != nil {
+				g.update(func(s *guestState) { s.Error = err.Error() })
+			} else {
+				g.update(func(s *guestState) { s.Error = "" })
+			}
+		}
+	case "lang":
+		setViewLang(c.Code)
+	case "keyboard":
+		if c.On != nil {
+			g.keys.Store(*c.On)
+			g.update(func(s *guestState) { s.Keyboard = *c.On })
+		}
 	case "rumble":
 		g.watchPads()
 		g.rumble(160, 160, 300)
+	case "update", "update-check", "update-start":
+		// 10.2: the Qt home screen also offers the one-click update (updater.go),
+		// so a guest who never opens the panel gets it too.
+		return qtUpdate(c.Op, c.Tag)
 	case "measure":
 		// A snapshot for the home latency measurement (MEASURE-RU.md).
 		g.mu.Lock()
@@ -183,6 +214,10 @@ func (g *nativeGuest) command(raw []byte) []byte {
 	g.st.Pads = g.st.Pads[:0]
 	for _, p := range g.pads {
 		g.st.Pads = append(g.st.Pads, guestPad{Slot: p.Slot, Name: p.Name, Buttons: p.Buttons, Axes: p.Axes})
+	}
+	g.st.Turn = ""
+	if t, ok := loadTurn(); ok {
+		g.st.Turn = t.label()
 	}
 	out, _ := json.Marshal(g.st)
 	return out
@@ -270,8 +305,9 @@ func (g *nativeGuest) regate() {
 
 type guestConfig struct {
 	Code  string
-	Route string
+	Route string // auto, lan, turn
 	GPU   bool
+	ICE   []rtc.ICEServer // turn: resolved once, kept for a resume
 	// resume
 	Secret string
 	Count  int
@@ -288,13 +324,17 @@ func (g *nativeGuest) start(cfg guestConfig) {
 	g.cancel = cancel
 	g.run++
 	run := g.run
-	g.st = guestState{Phase: "connecting", Text: "Подключение к PeerJS…", Room: cfg.Code, Input: "off", Slot: g.slot, Volume: int(g.volume.Load()), Muted: g.muted.Load(), Route: cfg.Route, Version: togetherVersion}
+	g.st = guestState{Phase: "connecting", Text: "Подключение к PeerJS…", Room: cfg.Code, Input: "off", Slot: g.slot, Volume: int(g.volume.Load()), Muted: g.muted.Load(), Route: cfg.Route, Version: togetherVersion, Keyboard: g.keys.Load(), Relay: cfg.Route == "turn"}
 	if cfg.Secret != "" {
 		g.st.Phase = "resuming"
 		g.st.Text = "Восстанавливаем сеанс " + cfg.Code + "…"
 	}
 	g.mu.Unlock()
 	logEvent("guest: start room=%s route=%s resume=%v", cfg.Code, cfg.Route, cfg.Secret != "")
+	go func() {
+		defer guard("guest-keys")
+		keyboardPad(ctx, g.keys.Load, padFocused)
+	}()
 	go func() {
 		defer guard("guest")
 		next := g.session(ctx, cfg)
@@ -377,15 +417,18 @@ func resumeProofHex(secret, who, prints string) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-func guestICE(route string) []rtc.ICEServer {
-	if route == "lan" {
+func guestICE(cfg guestConfig) []rtc.ICEServer {
+	if cfg.Route == "lan" {
 		return nil
+	}
+	if cfg.Route == "turn" {
+		return cfg.ICE
 	}
 	return []rtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"}}}
 }
 
 // guestPC receives the owner's browser tracks: H.264 (any common profile) and Opus.
-func guestPC(route string) (*rtc.PeerConnection, error) {
+func guestPC(cfg guestConfig) (*rtc.PeerConnection, error) {
 	me := &rtc.MediaEngine{}
 	fb := []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}, {Type: "transport-cc"}}
 	for i, profile := range []string{"42e01f", "42001f", "4d001f", "64001f"} {
@@ -411,7 +454,12 @@ func guestPC(route string) (*rtc.PeerConnection, error) {
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(fastLoopback)
 	api := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithInterceptorRegistry(ir), rtc.WithSettingEngine(se))
-	return api.NewPeerConnection(rtc.Configuration{ICEServers: guestICE(route)})
+	c := rtc.Configuration{ICEServers: guestICE(cfg)}
+	if cfg.Route == "turn" {
+		// As in the panel: TURN means relay only, the address stays hidden.
+		c.ICETransportPolicy = rtc.ICETransportPolicyRelay
+	}
+	return api.NewPeerConnection(c)
 }
 
 // session runs one connection to the room. It returns the configuration of a
@@ -431,6 +479,21 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		return fail(reason)
 	}
 
+	if cfg.Route == "turn" && len(cfg.ICE) == 0 {
+		t, ok := loadTurn()
+		if !ok {
+			return fail("Настройте TURN: Metered или свой сервер.")
+		}
+		g.update(func(s *guestState) { s.Text = "Запрашиваем TURN…" })
+		ice, err := t.servers(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fail(err.Error())
+		}
+		cfg.ICE = ice
+	}
 	pj, err := dialPeerJS(ctx, "vcg10-"+randomUUID())
 	if err != nil {
 		if ctx.Err() != nil {
@@ -439,7 +502,7 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		return resumeOrFail("Сервер PeerJS недоступен. Проверьте интернет или попросите владельца создать приглашение без PeerJS.")
 	}
 	defer pj.close()
-	pc, err := guestPC(cfg.Route)
+	pc, err := guestPC(cfg)
 	if err != nil {
 		return fail("Ошибка native WebRTC")
 	}
@@ -791,7 +854,7 @@ func (s *guestSession) checkProof(proof string) {
 func (s *guestSession) lost(reason string) *guestConfig {
 	count := s.cfg.Count
 	if s.ready && s.secret != "" && !s.farewell && count < 3 {
-		next := guestConfig{Code: s.cfg.Code, Route: s.cfg.Route, GPU: s.cfg.GPU, Secret: s.secret, Count: count + 1, Since: time.Now()}
+		next := guestConfig{Code: s.cfg.Code, Route: s.cfg.Route, GPU: s.cfg.GPU, ICE: s.cfg.ICE, Secret: s.secret, Count: count + 1, Since: time.Now()}
 		s.g.update(func(x *guestState) {
 			x.Phase, x.Armed = "resuming", false
 			x.Text = reason + " Переподключаемся автоматически…"
@@ -964,7 +1027,7 @@ func (s *guestSession) track(t *rtc.TrackRemote) {
 		pc := s.pc
 		go func() {
 			defer guard("guest-video")
-			err := pumpRTP(s.ctx, t, feed.w, func() { sendPLI(pc, t) }, feed.stats)
+			err := pumpRTP(s.ctx, t, feed.w, func() { sendPLI(pc, t) }, feed.stats, nil)
 			feed.w.Close()
 			if s.ctx.Err() == nil && !errors.Is(err, io.EOF) {
 				s.post(func() { s.g.update(func(x *guestState) { x.Error = "Ошибка видеодекодера." }) })
@@ -1102,7 +1165,7 @@ func (s *guestSession) startFast(offer string) {
 	}
 	go func() {
 		defer guard("guest-fast")
-		current.fastLink(ctx, fastRequest{Op: "guest", SDP: offer, ICE: guestICE(s.cfg.Route), LAN: s.cfg.Route == "lan"}, emit, in)
+		current.fastLink(ctx, fastRequest{Op: "guest", SDP: offer, ICE: guestICE(s.cfg), LAN: s.cfg.Route == "lan"}, emit, in)
 		s.post(func() {
 			if s.fastIn == in {
 				s.fastIn, s.fastOpen = nil, false
@@ -1134,7 +1197,7 @@ func (s *guestSession) vt6Message(kind string, m map[string]json.RawMessage) {
 			return
 		}
 		s.vt6 = "accepted"
-		s.send(map[string]string{"vt6": "accept"})
+		s.send(map[string]any{"vt6": "accept", "fec": true}) // 10.2: parity for Native RTP (fec.go)
 		s.g.update(func(x *guestState) { x.Text = "Подключение Native RTP…" })
 	case "offer":
 		var sdp string

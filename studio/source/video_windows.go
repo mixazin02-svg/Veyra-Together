@@ -23,7 +23,6 @@ import (
 )
 
 var nativeViewer atomic.Uint32
-var nativeBusy atomic.Bool
 var videoVisible = user.NewProc("IsWindowVisible")
 var minimized = user.NewProc("IsIconic")
 var getTitle = user.NewProc("GetWindowTextW")
@@ -36,15 +35,6 @@ type videoWindow struct {
 	HWND          uintptr
 	Title         string
 	Width, Height int32
-}
-type vidRequest struct {
-	Op, Codec, SDP        string
-	HWND                  uintptr
-	Rate, Height, FPS     int
-	RTP, Adaptive, Render bool
-	Live, Player8         bool
-	Hardware              bool
-	GPU9                  bool
 }
 
 func ownedWindow(h uintptr) bool {

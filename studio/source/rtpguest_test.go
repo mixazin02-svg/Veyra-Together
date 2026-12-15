@@ -214,7 +214,7 @@ func TestRTPGuestLoopback(t *testing.T) {
 	done := make(chan error, 1)
 	guest.OnTrack(func(tr *rtc.TrackRemote, rr *rtc.RTPReceiver) {
 		stats.hostID.Store(hostExtID(rr))
-		done <- pumpRTP(ctx, tr, out, func() { sendPLI(guest, tr) }, stats)
+		done <- pumpRTP(ctx, tr, out, func() { sendPLI(guest, tr) }, stats, nil)
 	})
 	offer, err := videoDescription(ctx, owner, true)
 	if err != nil {

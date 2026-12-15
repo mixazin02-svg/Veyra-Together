@@ -415,13 +415,58 @@ window.assist = (() => {
       }
       s.body.append(el('h4', '', 'Файлы'), files)
     }
+    // 10.2: one-click update (updater.go). The pack is checked against the
+    // SHA-256 in the release notes and swapped in; Veyra restarts afterwards.
+    const hasPack = (latest.assets || []).some((x) => /-update\.zip$/.test(x.name))
+    const progress = el('p', 'note updateProgress')
+    const bar = el('div', 'updateBar')
+    const fill = el('i')
+    bar.append(fill)
+    bar.hidden = true
+    s.body.append(progress, bar)
+    let polling = 0
+    async function poll() {
+      clearTimeout(polling)
+      try {
+        const st = JSON.parse(await bridge('update', ''))
+        bar.hidden = st.phase !== 'downloading'
+        if (st.total) fill.style.width = Math.floor((100 * st.got) / st.total) + '%'
+        if (st.phase === 'downloading') progress.textContent = 'Загрузка ' + (st.total ? Math.floor((100 * st.got) / st.total) + '% из ' + size(st.total) : '…')
+        else if (st.phase === 'installing') progress.textContent = 'Установка…'
+        else if (st.phase === 'ready') {
+          progress.textContent = 'Готово: заменено файлов ' + st.files + '. Перезапустите Veyra — на главном экране Together есть кнопка «Перезапустить».'
+          toast('ok', 'Обновление установлено', 'Перезапустите Veyra, чтобы открыть версию ' + st.tag.replace(/^v/, ''), { ms: 15000 })
+          return
+        } else if (st.phase === 'error') {
+          progress.textContent = st.error
+          auto.disabled = false
+          return
+        }
+        if (document.body.contains(progress)) polling = setTimeout(poll, 500)
+      } catch (e) {
+        progress.textContent = e.message
+        auto.disabled = false
+      }
+    }
+    const auto = button('Обновить сейчас', 'primary', async () => {
+      auto.disabled = true
+      progress.textContent = 'Запрос к GitHub…'
+      try {
+        await bridge('update', latest.tag, 15000)
+        poll()
+      } catch (e) {
+        progress.textContent = e.message
+        auto.disabled = false
+      }
+    })
     const row = el('div', 'row sheetActions')
+    if (hasPack) row.append(auto)
     row.append(
       button('Не напоминать об этой версии', 'ghost', () => {
         store.set('vt932SkipTag', latest.tag)
         closeSheet()
       }),
-      button('Открыть страницу релиза', 'primary', async () => {
+      button('Открыть страницу релиза', hasPack ? 'ghost' : 'primary', async () => {
         try {
           await bridge('open-release', latest.url)
           closeSheet()

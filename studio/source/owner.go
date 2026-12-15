@@ -1,0 +1,1013 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	rtc "github.com/pion/webrtc/v4"
+)
+
+// Native owner (10.2, stage 2 of the plan "Veyra Together без WebView2").
+//
+// The owner's PC needs no browser either: Go opens the PeerJS room, answers
+// the guest's "vc10" connection and runs the owner half of the session
+// protocol the panel runs in app.js (check number, caps, native input
+// channel, Native RTP invite, media offer with game sound, armed, focused,
+// buzz, resume secret and proof). Video is Native RTP from VTEncode (the
+// Veyra frame or the Veyra window), game sound is the Veyra process captured
+// by WASAPI and encoded to Opus by ffmpeg, input goes to the bridge exactly
+// as from the panel. Qt shows the screen through VeyraGuest ("owner-…" ops).
+// The panel stays available for everything else (TURN, WebView2 video,
+// other windows, the quality lab).
+
+type ownerState struct {
+	Phase      string  `json:"phase"` // idle, opening, waiting, check, starting, live, resuming, ended
+	Text       string  `json:"text"`
+	Error      string  `json:"error"`
+	Code       string  `json:"code"`
+	Check      string  `json:"check"`
+	Resumed    bool    `json:"resumed"`
+	RTT        int     `json:"rtt"`
+	Armed      bool    `json:"armed"`
+	Background bool    `json:"background"`
+	Xbox       string  `json:"xbox"` // bridge status: idle, loading, ready…
+	Input      string  `json:"input"`
+	InputAt    int64   `json:"inputAgeMs"`
+	Video      string  `json:"video"`
+	Rate       float64 `json:"rate"`
+	Audio      bool    `json:"audio"`
+	Route      string  `json:"route"`
+	Height     int     `json:"height"`
+	Bitrate    int     `json:"bitrate"`
+	Source     string  `json:"source"` // frame (Veyra engine frame) or window
+	Available  bool    `json:"available"`
+	Version    string  `json:"version"`
+}
+
+type ownerCommand struct {
+	Op     string `json:"op"` // owner-state, owner-start, owner-approve, owner-arm, owner-background, owner-stop
+	Route  string `json:"route"`
+	Height int    `json:"height"`
+	Rate   int    `json:"rate"`
+	Source string `json:"source"`
+	On     *bool  `json:"on"`
+}
+
+type nativeOwner struct {
+	mu     sync.Mutex
+	st     ownerState
+	cancel context.CancelFunc
+	run    uint64
+	cmds   chan func(*ownerSession)
+}
+
+var hostNative = &nativeOwner{st: ownerState{Phase: "idle", Route: "auto", Height: 1080, Bitrate: 20, Source: "frame", Version: togetherVersion}}
+
+// nativeBusy: one Native video at a time, from the panel or from Qt.
+var nativeBusy atomic.Bool
+
+// ownerActive keeps the panel from taking the bridge while Qt runs the room.
+var ownerActive atomic.Bool
+
+func (o *nativeOwner) update(f func(*ownerState)) {
+	o.mu.Lock()
+	f(&o.st)
+	o.mu.Unlock()
+}
+
+// do runs f on the session goroutine, if a session is running.
+func (o *nativeOwner) do(f func(*ownerSession)) {
+	o.mu.Lock()
+	c := o.cmds
+	o.mu.Unlock()
+	if c == nil {
+		return
+	}
+	select {
+	case c <- f:
+	default:
+	}
+}
+
+func (o *nativeOwner) command(raw []byte) []byte {
+	var c ownerCommand
+	json.Unmarshal(raw, &c)
+	switch c.Op {
+	case "owner-start":
+		route := "auto"
+		if c.Route == "lan" {
+			route = "lan"
+		}
+		height, rate, source := 1080, 20, "frame"
+		if c.Height == 720 {
+			height = 720
+		}
+		if c.Rate >= 3 && c.Rate <= 150 {
+			rate = c.Rate
+		}
+		if c.Source == "window" {
+			source = "window"
+		}
+		o.start(ownerConfig{Route: route, Height: height, Rate: rate, Source: source})
+	case "owner-approve":
+		o.do(func(s *ownerSession) { s.approve() })
+	case "owner-arm":
+		if c.On != nil {
+			on := *c.On
+			o.do(func(s *ownerSession) { s.arm(on) })
+		}
+	case "owner-background":
+		if c.On != nil {
+			on := *c.On
+			o.do(func(s *ownerSession) { s.background(on) })
+		}
+	case "owner-stop":
+		o.stop("Сеанс завершён.")
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.st.Available = nativeRTPAvailable || ownerVideo != nil
+	if b := current; b != nil {
+		b.Lock()
+		o.st.Xbox = b.status()
+		o.st.Background = b.background
+		b.Unlock()
+	}
+	out, _ := json.Marshal(o.st)
+	return out
+}
+
+type ownerConfig struct {
+	Route  string
+	Height int
+	Rate   int
+	Source string
+	Code   string
+	Secret string // resume: the secret of the session that was lost
+	Count  int
+	Since  time.Time
+}
+
+func roomCode() string {
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%06d", n.Int64())
+}
+
+func (o *nativeOwner) start(cfg ownerConfig) {
+	if current == nil {
+		o.update(func(s *ownerState) { s.Error = "VeyraLink не запущен." })
+		return
+	}
+	o.mu.Lock()
+	if o.cancel != nil {
+		o.cancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	o.cancel = cancel
+	o.run++
+	run := o.run
+	cmds := make(chan func(*ownerSession), 16)
+	o.cmds = cmds
+	if cfg.Code == "" {
+		cfg.Code = roomCode()
+	}
+	o.st = ownerState{Phase: "opening", Text: "Открываем комнату…", Code: cfg.Code, Route: cfg.Route, Height: cfg.Height, Bitrate: cfg.Rate, Source: cfg.Source, Version: togetherVersion}
+	if cfg.Secret != "" {
+		o.st.Phase, o.st.Text = "resuming", "Ждём друга в той же комнате…"
+	}
+	o.mu.Unlock()
+	ownerActive.Store(true)
+	logEvent("owner: start room=%s route=%s resume=%v", cfg.Code, cfg.Route, cfg.Secret != "")
+	go func() {
+		defer guard("owner")
+		next := o.session(ctx, cfg, cmds)
+		o.mu.Lock()
+		cur := o.run == run
+		o.mu.Unlock()
+		if cur && next != nil {
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Second):
+				o.start(*next)
+			}
+		}
+	}()
+}
+
+func (o *nativeOwner) stop(reason string) {
+	o.mu.Lock()
+	cancel := o.cancel
+	o.cancel = nil
+	o.cmds = nil
+	o.run++
+	if o.st.Phase != "idle" {
+		o.st.Phase, o.st.Text, o.st.Armed = "ended", reason, false
+	}
+	o.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	ownerRelease()
+}
+
+// finish ends the run with a message unless a newer run replaced it.
+func (o *nativeOwner) finish(run uint64, reason string, failed bool) {
+	o.mu.Lock()
+	if o.run != run {
+		o.mu.Unlock()
+		return
+	}
+	o.cancel = nil
+	o.cmds = nil
+	o.st.Phase, o.st.Armed = "ended", false
+	if failed {
+		o.st.Error, o.st.Text = reason, ""
+	} else {
+		o.st.Text = reason
+	}
+	o.mu.Unlock()
+	ownerRelease()
+}
+
+// ownerRelease gives the bridge back: buttons released, control off.
+func ownerRelease() {
+	ownerActive.Store(false)
+	if b := current; b != nil {
+		b.Lock()
+		b.grant++
+		b.armed, b.background = false, false
+		b.neutral()
+		b.engine.reset()
+		b.status8 = ""
+		b.Unlock()
+	}
+}
+
+// ---- one connection --------------------------------------------------------------
+
+type ownerSession struct {
+	o        *nativeOwner
+	run      uint64
+	cfg      ownerConfig
+	ctx      context.Context
+	pc       *rtc.PeerConnection
+	dc       *rtc.DataChannel
+	pad      *rtc.DataChannel
+	post     func(func())
+	open     bool
+	approved bool // check confirmed (or resume proof): video may start
+	offered  bool // media offer sent
+	ready    bool // guest answered the media offer
+	armed    bool
+	farewell bool
+	resumed  bool
+	secret   string
+	prints   string
+	proof    string // guest proof that arrived before the check number
+	epoch    time.Time
+	pong     time.Time
+	lastIn   time.Time
+	echoAt   time.Time
+	done     string
+	failed   bool
+	nativeIn bool
+
+	fastIn   chan fastRequest
+	vt6      string // invited, connecting, waiting, playing
+	fec      bool
+	video    context.CancelFunc
+	videoIn  chan vidRequest
+	audio    *rtc.TrackLocalStaticRTP
+	stopSink func()
+	cleanup  []func()
+}
+
+func (s *ownerSession) send(v any) {
+	if !s.open || s.dc.ReadyState() != rtc.DataChannelStateOpen {
+		return
+	}
+	b, err := json.Marshal(v)
+	if err != nil || len(b) >= 16300 {
+		return
+	}
+	s.dc.Send(b)
+}
+
+func ownerPC(route string) (*rtc.PeerConnection, error) {
+	me := &rtc.MediaEngine{}
+	opus := rtc.RTPCodecParameters{RTPCodecCapability: rtc.RTPCodecCapability{MimeType: rtc.MimeTypeOpus, ClockRate: 48000, Channels: 2, SDPFmtpLine: "minptime=10;useinbandfec=1"}, PayloadType: 111}
+	if err := me.RegisterCodec(opus, rtc.RTPCodecTypeAudio); err != nil {
+		return nil, err
+	}
+	se := rtc.SettingEngine{}
+	se.SetIncludeLoopbackCandidate(fastLoopback)
+	return rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se)).NewPeerConnection(rtc.Configuration{ICEServers: guestICE(guestConfig{Route: route})})
+}
+
+// session keeps the room open and serves one guest. It returns the next
+// configuration when a verified session was lost and should be resumed.
+func (o *nativeOwner) session(ctx context.Context, cfg ownerConfig, cmds chan func(*ownerSession)) *ownerConfig {
+	o.mu.Lock()
+	run := o.run
+	o.mu.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	fail := func(msg string) *ownerConfig { o.finish(run, msg, true); return nil }
+	var pj *peerJS
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		pj, err = dialPeerJS(ctx, "vc10-"+cfg.Code)
+		if err == nil || ctx.Err() != nil || cfg.Secret != "" || err.Error() != "unavailable-id" {
+			break
+		}
+		cfg.Code = roomCode()
+		o.update(func(s *ownerState) { s.Code = cfg.Code })
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if cfg.Secret != "" && time.Since(cfg.Since) < 90*time.Second {
+			return &cfg // the old room id may still be held by the server
+		}
+		return fail("Сервер PeerJS недоступен. Проверьте интернет или создайте приглашение в панели Together.")
+	}
+	defer pj.close()
+	if cfg.Secret == "" {
+		o.update(func(s *ownerState) {
+			s.Phase, s.Text = "waiting", "Назовите другу код комнаты. Он вводит его в Veyra Together как гость."
+		})
+	}
+
+	events := make(chan func(), 64)
+	post := func(f func()) {
+		select {
+		case events <- f:
+		case <-ctx.Done():
+		}
+	}
+	s := &ownerSession{o: o, run: run, cfg: cfg, ctx: ctx, post: post, secret: cfg.Secret}
+	defer s.close()
+	var conn, peer string
+	var remoteSet bool
+	var pending []rtc.ICECandidateInit
+	opened := make(chan struct{})
+	closed := make(chan struct{})
+	var closeOnce sync.Once
+	var wait <-chan time.Time
+	if cfg.Secret != "" {
+		wait = time.After(90 * time.Second)
+	}
+	ping := time.NewTicker(1500 * time.Millisecond)
+	defer ping.Stop()
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			if s.open && !s.farewell {
+				s.send(map[string]any{"bye": true})
+				time.Sleep(150 * time.Millisecond)
+			}
+			return nil
+		case <-wait:
+			return fail("Друг не вернулся. Создайте комнату заново.")
+		case m := <-pj.in:
+			switch m.Type {
+			case "OFFER":
+				var off pjOffer
+				if json.Unmarshal(m.Payload, &off) != nil || off.Label != "vc10" || off.SDP.Type != "offer" || len(off.SDP.SDP) > 65536 {
+					continue
+				}
+				if s.pc != nil {
+					continue // one guest per room; a lost guest comes back to a new room run
+				}
+				pc, err := ownerPC(cfg.Route)
+				if err != nil {
+					return fail("Ошибка native WebRTC")
+				}
+				s.pc = pc
+				conn, peer = off.ConnectionID, m.Src
+				pc.OnICECandidate(func(c *rtc.ICECandidate) {
+					if c == nil {
+						return
+					}
+					raw, _ := json.Marshal(c.ToJSON())
+					payload, _ := json.Marshal(pjCandidate{Candidate: raw, Type: "data", ConnectionID: conn})
+					pj.send(peerMsg{Type: "CANDIDATE", Payload: payload, Dst: peer})
+				})
+				pc.OnDataChannel(func(dc *rtc.DataChannel) {
+					if dc.Label() != "vc10" {
+						return
+					}
+					post(func() {
+						if s.dc != nil {
+							return
+						}
+						s.dc = dc
+						dc.OnOpen(func() {
+							select {
+							case <-opened:
+							default:
+								close(opened)
+							}
+						})
+						dc.OnMessage(func(m rtc.DataChannelMessage) {
+							var v map[string]json.RawMessage
+							if len(m.Data) > 65536 || json.Unmarshal(m.Data, &v) != nil {
+								return
+							}
+							post(func() { s.receive(v) })
+						})
+						dc.OnClose(func() { closeOnce.Do(func() { close(closed) }) })
+					})
+				})
+				pc.OnConnectionStateChange(func(st rtc.PeerConnectionState) {
+					if st == rtc.PeerConnectionStateFailed || st == rtc.PeerConnectionStateClosed {
+						closeOnce.Do(func() { close(closed) })
+					}
+				})
+				if pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeOffer, SDP: off.SDP.SDP}) != nil {
+					return fail("Не удалось согласовать соединение.")
+				}
+				answer, err := pc.CreateAnswer(nil)
+				if err == nil {
+					err = pc.SetLocalDescription(answer)
+				}
+				if err != nil {
+					return fail("Не удалось согласовать соединение.")
+				}
+				payload, _ := json.Marshal(pjAnswer{SDP: pjSDP{Type: "answer", SDP: answer.SDP}, Type: "data", ConnectionID: conn})
+				pj.send(peerMsg{Type: "ANSWER", Payload: payload, Dst: peer})
+				remoteSet = true
+				for _, c := range pending {
+					pc.AddICECandidate(c)
+				}
+				pending = nil
+				o.update(func(x *ownerState) { x.Text = "Друг подключается…" })
+			case "CANDIDATE":
+				var c struct {
+					Candidate    rtc.ICECandidateInit `json:"candidate"`
+					ConnectionID string               `json:"connectionId"`
+				}
+				if json.Unmarshal(m.Payload, &c) != nil || (conn != "" && c.ConnectionID != conn) {
+					continue
+				}
+				if remoteSet {
+					s.pc.AddICECandidate(c.Candidate)
+				} else if len(pending) < 64 {
+					pending = append(pending, c.Candidate)
+				}
+			}
+		case <-opened:
+			opened = nil
+			wait = nil
+			if !s.connected() {
+				return fail("Не удалось согласовать соединение.")
+			}
+		case f := <-events:
+			f()
+		case f := <-cmds:
+			f(s)
+		case <-closed:
+			closed = nil
+			if s.farewell {
+				o.finish(run, "Друг завершил сеанс.", false)
+				return nil
+			}
+			return s.lost("Связь с другом потеряна.")
+		case <-ping.C:
+			if !s.open {
+				continue
+			}
+			if time.Since(s.pong) > 12*time.Second {
+				return s.lost("Нет ответа от второго ПК.")
+			}
+			s.send(map[string]any{"ping": float64(time.Since(s.epoch).Microseconds()) / 1000})
+		case <-tick.C:
+			s.second()
+		}
+		if s.done != "" {
+			if s.failed {
+				return fail(s.done)
+			}
+			o.finish(run, s.done, false)
+			return nil
+		}
+	}
+}
+
+func (s *ownerSession) close() {
+	for i := len(s.cleanup) - 1; i >= 0; i-- {
+		s.cleanup[i]()
+	}
+	if s.video != nil {
+		s.video()
+	}
+	if s.pc != nil {
+		s.pc.Close()
+	}
+}
+
+// lost keeps the room for a verified session: the guest comes back with the
+// resume secret, as between two panels.
+func (s *ownerSession) lost(reason string) *ownerConfig {
+	ownerRelease()
+	ownerActive.Store(true)
+	if s.ready && s.secret != "" && !s.farewell && s.cfg.Count < 3 {
+		next := s.cfg
+		next.Secret, next.Count, next.Since = s.secret, s.cfg.Count+1, time.Now()
+		s.o.update(func(x *ownerState) {
+			x.Phase, x.Armed = "resuming", false
+			x.Text = reason + " Ждём друга в той же комнате…"
+		})
+		logEvent("owner: lost (%s), resuming #%d", reason, next.Count)
+		return &next
+	}
+	s.o.finish(s.run, reason, true)
+	return nil
+}
+
+// connected runs once the "vc10" channel opened.
+func (s *ownerSession) connected() bool {
+	check, prints := checkNumber(s.pc.LocalDescription().SDP, s.pc.RemoteDescription().SDP)
+	if check == "" {
+		return false
+	}
+	s.open, s.prints, s.epoch, s.pong = true, prints, time.Now(), time.Now()
+	ordered, negotiated, retransmits := false, true, uint16(0)
+	id := uint16(42)
+	if pad, err := s.pc.CreateDataChannel("pad", &rtc.DataChannelInit{Ordered: &ordered, Negotiated: &negotiated, MaxRetransmits: &retransmits, ID: &id}); err == nil {
+		s.pad = pad
+		pad.OnMessage(func(m rtc.DataChannelMessage) {
+			if m.IsString {
+				return
+			}
+			data := m.Data
+			s.post(func() { s.input(data) })
+		})
+	}
+	inOrder := true
+	id44 := uint16(44)
+	if diag, err := s.pc.CreateDataChannel("diagnostics", &rtc.DataChannelInit{Ordered: &inOrder, Negotiated: &negotiated, ID: &id44}); err == nil {
+		diag.OnMessage(func(rtc.DataChannelMessage) {}) // the quality lab lives in the panel
+	}
+	s.o.update(func(x *ownerState) {
+		x.Phase, x.Check = "check", check
+		x.Text = "Сверьте число с другом. Если совпало, начните показ."
+		if s.cfg.Secret != "" {
+			x.Phase, x.Text = "resuming", "Проверяем ключ прошлого сеанса…"
+		}
+	})
+	logEvent("owner: connected check=%s", check)
+	s.send(map[string]any{"caps": map[string]any{"input": 2, "native": true}})
+	if s.cfg.Secret != "" {
+		s.send(map[string]any{"resumeProof": resumeProofHex(s.cfg.Secret, "owner", prints)})
+		if s.proof != "" {
+			s.checkProof(s.proof)
+		}
+	}
+	return true
+}
+
+func (s *ownerSession) checkProof(proof string) {
+	if s.cfg.Secret == "" || s.resumed {
+		return
+	}
+	if s.prints == "" {
+		s.proof = proof
+		return
+	}
+	want := resumeProofHex(s.cfg.Secret, "guest", s.prints)
+	if subtle.ConstantTimeCompare([]byte(want), []byte(proof)) != 1 {
+		return
+	}
+	s.resumed = true
+	s.o.update(func(x *ownerState) {
+		x.Resumed = true
+		x.Text = "Сеанс восстановлен: ключ совпал. Показ продолжается, управление у вас."
+	})
+	s.approve()
+}
+
+// approve starts the video once the owner confirmed the check number.
+func (s *ownerSession) approve() {
+	if !s.open || s.approved {
+		return
+	}
+	s.approved = true
+	s.invite()
+}
+
+func (s *ownerSession) invite() {
+	s.vt6 = "invited"
+	fps := 60
+	s.send(map[string]any{"vt6": "invite", "codec": "h264", "rate": s.cfg.Rate, "height": s.cfg.Height, "rtp": true, "fps": fps})
+	s.o.update(func(x *ownerState) {
+		x.Phase = "starting"
+		x.Text = "Ждём согласия друга на видеоканал Native RTP…"
+	})
+}
+
+func (s *ownerSession) receive(m map[string]json.RawMessage) {
+	str := func(k string) (string, bool) {
+		var v string
+		raw, ok := m[k]
+		return v, ok && json.Unmarshal(raw, &v) == nil
+	}
+	if raw, ok := m["vt6"]; ok {
+		var v string
+		json.Unmarshal(raw, &v)
+		s.vt6Message(v, m)
+		return
+	}
+	if _, ok := m["vx"]; ok {
+		return
+	}
+	var bye bool
+	if raw, ok := m["bye"]; ok && json.Unmarshal(raw, &bye) == nil && bye {
+		s.farewell = true
+		return
+	}
+	if v, ok := str("resumeProof"); ok {
+		s.checkProof(v)
+		return
+	}
+	if _, ok := m["caps"]; ok {
+		return
+	}
+	if raw, ok := m["ni"]; ok {
+		var n struct {
+			Want   bool   `json:"want"`
+			Answer string `json:"answer"`
+		}
+		if json.Unmarshal(raw, &n) != nil {
+			return
+		}
+		if n.Want && s.fastIn == nil {
+			s.startFast()
+		} else if n.Answer != "" && s.fastIn != nil {
+			select {
+			case s.fastIn <- fastRequest{Op: "answer", SDP: n.Answer}:
+			default:
+			}
+		}
+		return
+	}
+	if raw, ok := m["ping"]; ok {
+		s.send(map[string]json.RawMessage{"pong": raw})
+		return
+	}
+	if raw, ok := m["pong"]; ok {
+		var at float64
+		if json.Unmarshal(raw, &at) == nil {
+			s.pong = time.Now()
+			rtt := float64(time.Since(s.epoch).Microseconds())/1000 - at
+			if rtt >= 0 && rtt < 60000 {
+				s.o.update(func(x *ownerState) { x.RTT = int(rtt + 0.5) })
+			}
+		}
+		return
+	}
+	if v, ok := str("answer"); ok && s.offered && !s.ready {
+		if s.pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeAnswer, SDP: v}) != nil {
+			s.done, s.failed = "Друг не принял трансляцию.", true
+			return
+		}
+		s.ready = true
+		s.secret = randomHex(32)
+		s.send(map[string]any{"resume": s.secret})
+		s.o.update(func(x *ownerState) {
+			x.Phase = "live"
+			x.Text = "Идёт показ. Передавайте управление только тому, кому доверяете."
+			if s.resumed {
+				x.Text = "Показ восстановлен. Управление у вас: передайте его снова, когда будете готовы."
+			}
+		})
+	}
+}
+
+// ---- video (Native RTP) ---------------------------------------------------------
+
+// vidRequest is one request on /native6 (video_windows.go), shared since 10.2.
+type vidRequest struct {
+	Op, Codec, SDP        string
+	HWND                  uintptr
+	Rate, Height, FPS     int
+	RTP, Adaptive, Render bool
+	Live, Player8         bool
+	Hardware              bool
+	GPU9                  bool
+	FEC                   bool // 10.2: the guest takes parity on a "vt-fec" channel (fec.go)
+}
+
+// ownerVideo serves the RTP video; serveRTP on Windows. Tests replace it.
+var ownerVideo func(ctx context.Context, b *bridge, r vidRequest, in <-chan vidRequest, emit func(any) bool, fail func(string))
+
+func (s *ownerSession) vt6Message(kind string, m map[string]json.RawMessage) {
+	switch kind {
+	case "accept":
+		if s.vt6 != "invited" {
+			return
+		}
+		var fec bool
+		json.Unmarshal(m["fec"], &fec)
+		s.fec = fec
+		s.startVideo()
+	case "decline":
+		if s.vt6 == "invited" {
+			s.vt6 = ""
+			s.approved = false
+			s.o.update(func(x *ownerState) {
+				x.Phase = "check"
+				x.Error = "Друг отказался от Native RTP. Этот режим показывает видео только через Native RTP: используйте панель Together с WebView2."
+			})
+		}
+	case "answer":
+		var sdp string
+		json.Unmarshal(m["sdp"], &sdp)
+		if s.vt6 == "connecting" && sdp != "" && len(sdp) <= 32768 {
+			s.vt6 = "waiting"
+			select {
+			case s.videoIn <- vidRequest{Op: "answer", SDP: sdp}:
+			default:
+			}
+		}
+	case "received":
+		if s.vt6 == "waiting" {
+			s.vt6 = "playing"
+			s.offerMedia()
+		}
+	case "retry":
+		if s.vt6 == "waiting" || s.vt6 == "playing" || s.vt6 == "connecting" {
+			s.o.update(func(x *ownerState) { x.Text = "Восстанавливаем RTP…" })
+			s.startVideo()
+		}
+	case "failed":
+		if s.vt6 != "" {
+			s.done, s.failed = "Второй ПК закрыл Native. Повторите сеанс.", true
+		}
+	}
+}
+
+func (s *ownerSession) startVideo() {
+	if s.video != nil {
+		s.video()
+	}
+	if ownerVideo == nil {
+		s.send(map[string]string{"vt6": "failed"})
+		s.done, s.failed = "Native RTP недоступен на этом ПК.", true
+		return
+	}
+	s.vt6 = "connecting"
+	req := vidRequest{Op: "host", Codec: "h264", HWND: veyraWindow(), Rate: s.cfg.Rate, Height: s.cfg.Height, FPS: 60, RTP: true, Live: true, Render: s.cfg.Source == "frame", Adaptive: true, FEC: s.fec}
+	ctx, cancel := context.WithCancel(s.ctx)
+	s.video = cancel
+	in := make(chan vidRequest, 2)
+	s.videoIn = in
+	emit := func(v any) bool {
+		m, _ := v.(map[string]any)
+		if sm, ok := v.(map[string]string); ok {
+			m = map[string]any{}
+			for k, x := range sm {
+				m[k] = x
+			}
+		}
+		if m == nil {
+			return true
+		}
+		s.post(func() {
+			if s.videoIn != in {
+				return
+			}
+			if sdp, ok := m["sdp"].(string); ok {
+				s.send(map[string]string{"vt6": "offer", "sdp": sdp})
+				s.o.update(func(x *ownerState) { x.Text = "Согласуем зашифрованный видеоканал…" })
+				return
+			}
+			if msg, ok := m["error"].(string); ok {
+				s.send(map[string]string{"vt6": "failed"})
+				s.done, s.failed = msg, true
+				return
+			}
+			s.o.update(func(x *ownerState) {
+				x.Rate, _ = m["rate"].(float64)
+				x.Video, _ = m["details"].(string)
+			})
+		})
+		return true
+	}
+	fail := func(msg string) { emit(map[string]any{"error": msg}) }
+	b := current
+	go func() {
+		defer guard("owner-video")
+		if !nativeBusy.CompareAndSwap(false, true) {
+			fail("Native уже запущен в панели Together.")
+			return
+		}
+		defer nativeBusy.Store(false)
+		ownerVideo(ctx, b, req, in, emit, fail)
+	}()
+}
+
+// offerMedia renegotiates the session connection, as sendApprovedStream()
+// in app.js: with Native RTP it carries only the game sound, if any.
+func (s *ownerSession) offerMedia() {
+	if s.offered {
+		return
+	}
+	if track := ownerAudio(s.ctx); track != nil {
+		if _, err := s.pc.AddTransceiverFromTrack(track, rtc.RTPTransceiverInit{Direction: rtc.RTPTransceiverDirectionSendonly}); err == nil {
+			s.audio = track
+			s.o.update(func(x *ownerState) { x.Audio = true })
+		}
+	}
+	offer, err := s.pc.CreateOffer(nil)
+	if err == nil {
+		err = s.pc.SetLocalDescription(offer)
+	}
+	if err != nil {
+		s.done, s.failed = "Не удалось начать показ.", true
+		return
+	}
+	s.offered = true
+	s.send(map[string]string{"offer": s.pc.LocalDescription().SDP})
+}
+
+// ---- input ------------------------------------------------------------------------
+
+// input is one packet from channel 42 (the guest's panel path).
+func (s *ownerSession) input(data []byte) {
+	if !s.armed || !s.ready {
+		return
+	}
+	b := current
+	b.Lock()
+	b.beat = time.Now()
+	_, ok := b.feed(srcPanel, data)
+	b.Unlock()
+	if !ok {
+		return
+	}
+	s.lastIn = time.Now()
+	// Echo the sequence number now and then: the guest measures input RTT.
+	if len(data) >= 4 && time.Since(s.echoAt) > 500*time.Millisecond && s.pad.BufferedAmount() == 0 {
+		s.echoAt = time.Now()
+		s.pad.Send(data[:4])
+	}
+}
+
+// startFast opens the native input channel the guest asked for (fastpad.go).
+func (s *ownerSession) startFast() {
+	in := make(chan fastRequest, 4)
+	s.fastIn = in
+	ctx, cancel := context.WithCancel(s.ctx)
+	s.cleanup = append(s.cleanup, cancel)
+	emit := func(v any) bool {
+		switch m := v.(type) {
+		case map[string]string:
+			s.post(func() {
+				switch {
+				case m["sdp"] != "":
+					s.send(map[string]any{"ni": map[string]string{"offer": m["sdp"]}})
+				case m["state"] == "open":
+					s.nativeIn = true
+					s.o.update(func(x *ownerState) { x.Input = "native" })
+				case m["state"] == "closed" || m["state"] == "failed":
+					s.nativeIn = false
+					s.o.update(func(x *ownerState) { x.Input = "panel" })
+				}
+			})
+		}
+		return true
+	}
+	b := current
+	go func() {
+		defer guard("owner-fast")
+		b.fastLink(ctx, fastRequest{Op: "host", ICE: guestICE(guestConfig{Route: s.cfg.Route}), LAN: s.cfg.Route == "lan"}, emit, in)
+		s.post(func() {
+			if s.fastIn == in {
+				s.fastIn, s.nativeIn = nil, false
+			}
+		})
+	}()
+}
+
+// arm hands control to the guest or takes it back (the panel's "control" button).
+func (s *ownerSession) arm(on bool) {
+	if !s.ready {
+		return
+	}
+	b := current
+	b.Lock()
+	if on {
+		b.ended = false
+		if msg := b.prepare(); msg != "" {
+			b.Unlock()
+			s.o.update(func(x *ownerState) { x.Error = msg })
+			return
+		}
+		b.grant++
+		b.armed = true
+		b.engine.reset()
+		b.status8 = ""
+		if b.sink == nil || s.stopSink == nil {
+			sink := newSink()
+			b.sink = sink
+			stop := make(chan struct{})
+			s.stopSink = func() { close(stop) }
+			s.cleanup = append(s.cleanup, func() {
+				if s.stopSink != nil {
+					s.stopSink()
+					s.stopSink = nil
+				}
+			})
+			go s.drain(sink, stop)
+		}
+	} else {
+		b.grant++
+		b.armed, b.background = false, false
+		b.neutral()
+		b.engine.reset()
+		b.status8 = ""
+	}
+	b.beat = time.Now()
+	b.Unlock()
+	s.armed = on
+	s.send(map[string]any{"armed": on})
+	s.o.update(func(x *ownerState) {
+		x.Armed, x.Error = on, ""
+		if on {
+			x.Text = "Управление у друга. Держите окно Veyra активным или включите управление в фоне."
+		} else {
+			x.Text = "Управление у вас."
+		}
+	})
+}
+
+func (s *ownerSession) background(on bool) {
+	b := current
+	b.Lock()
+	defer b.Unlock()
+	if !b.armed || b.pad == nil || !b.pad.ready() {
+		return
+	}
+	b.background = on
+	if !b.focusOK() {
+		b.neutral()
+	}
+}
+
+// drain carries the bridge's notices to the guest: focus state and rumble.
+func (s *ownerSession) drain(sink *hostSink, stop chan struct{}) {
+	for {
+		select {
+		case <-stop:
+			return
+		case <-sink.wake:
+		}
+		status, rumble, _ := sink.take()
+		s.post(func() {
+			if status == "ok" || status == "wait" {
+				s.send(map[string]any{"focused": status == "ok"})
+			}
+			if rumble != nil {
+				s.send(map[string]any{"buzz": []int{int(rumble[0]), int(rumble[1]), int(binary.LittleEndian.Uint16(rumble[2:]))}})
+			}
+		})
+	}
+}
+
+// second keeps the bridge alive and the state fresh.
+func (s *ownerSession) second() {
+	if !s.open {
+		return
+	}
+	if b := current; b != nil && s.ready {
+		b.Lock()
+		b.beat = time.Now()
+		b.Unlock()
+	}
+	s.o.update(func(x *ownerState) {
+		if s.lastIn.IsZero() {
+			x.InputAt = -1
+		} else {
+			x.InputAt = time.Since(s.lastIn).Milliseconds()
+		}
+		if x.Input == "" {
+			x.Input = "panel"
+		}
+	})
+}

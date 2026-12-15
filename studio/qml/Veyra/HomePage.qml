@@ -593,6 +593,21 @@ VPage {
         readonly property bool nativeGuest: !!vyView && typeof vyView.guest === "function"
         property var gs: ({ phase: "idle", pads: [], slot: -1, volume: 100 })
         property string guestRoute: "auto"
+        // 10.2: English for the Qt screens (the panel's language, view.json)
+        readonly property bool en: !!vyView && vyView.lang === "en"
+        readonly property var enWords: ({" · кадр ": " · frame ", " · обновление в один клик": " · one-click update", " Гц": " Hz", " Мбит/с": " Mbit/s", " к/с · ": " fps · ", " мс": " ms", " установлена — перезапустите Veyra": " installed — restart Veyra", ". Настройки и друзья сохранятся.": ". Settings and friends are kept.", "Metered не вернул адреса TURN. Проверьте ключ TURN в кабинете.": "Metered returned no TURN addresses. Check the TURN key in your dashboard.", "Metered не выдал настройки TURN. Проверьте имя приложения, ключ и доступ к сервису.": "Metered gave no TURN settings. Check the app name, the key and access to the service.", "USB или Bluetooth: Xbox, DualSense, Switch Pro и другие": "USB or Bluetooth: Xbox, DualSense, Switch Pro and others", "В описании релиза нет контрольной суммы пакета. Скачайте его вручную.": "The release notes have no pack checksum. Download it manually.", "В релизе нет пакета обновления.": "The release has no update pack.", "Введите шесть цифр кода комнаты.": "Enter the six digits of the room code.", "Введите шесть цифр от владельца. Видео откроется в окне плеера, звук игры — без браузера и WebView2.": "Enter the six digits from the owner. Video opens in the player window, game sound plays without a browser or WebView2.", "Ввести код и проверить геймпад": "Enter the code and test the gamepad", "Ввод": "Input", "Ввод обнаружен": "Input detected", "Вернуться к видео": "Back to video", "Версия ": "Version ", "Видео": "Video", "Видео с карты захвата и управление через Xbox V2": "Video from the capture card and control through Xbox V2", "Включить звук": "Unmute", "Войти по коду": "Join with a code", "Войти по коду друга": "Join with a friend's code", "Восстанавливаем RTP…": "Restoring RTP…", "Все источники": "All sources", "Второй ПК закрыл Native. Повторите сеанс.": "The other PC closed Native. Start the session again.", "Второй ПК не вернулся. Начните новый сеанс.": "The other PC did not come back. Start a new session.", "Вы управляете": "You are in control", "Вы управляете Xbox.": "You are controlling the Xbox.", "Выбери роль": "Choose a role", "Выберите Metered или свой TURN.": "Choose Metered or your own TURN.", "Выключить звук": "Mute", "Вышла версия ": "Version available: ", "ГОСТЬ · БЕЗ БРАУЗЕРА": "GUEST · NO BROWSER", "Геймпад найден": "Gamepad found", "Геймпады": "Gamepads", "Данные для замера": "Measurement data", "Друг завершил сеанс.": "Your friend ended the session.", "Другой геймпад": "Next gamepad", "Если Xbox подключён к этому ПК, выбери владельца. Есть код от друга? Заходи как гость.": "If the Xbox is connected to this PC, choose owner. Got a code from a friend? Join as a guest.", "Забыть": "Forget", "Завершить": "End", "Загрузка обновления ": "Downloading update ", "Загрузка прервалась.": "The download stopped.", "Загрузка прервалась: нет связи.": "The download stopped: no connection.", "Задержка по участкам": "Latency by stage", "Заменено файлов: ": "Files replaced: ", "Запрашиваем TURN…": "Requesting TURN…", "Захват экрана": "Screen capture", "Играть с консоли": "Play from the console", "Идёт воспроизведение": "Playing", "Идёт показ": "Streaming", "Изменить": "Change", "Изображение": "Picture", "Имя приложения или имя.metered.live": "App name or name.metered.live", "Интернет": "Internet", "Источник выбран": "Source selected", "Источник не выбран": "No source selected", "Карта захвата": "Capture card", "Клавиатура выключена": "Keyboard off", "Клавиатура как геймпад": "Keyboard as gamepad", "Кнопки, стики и вибрация": "Buttons, sticks and rumble", "Код комнаты": "Room code", "Комната": "Room", "Контрольная сумма не совпала. Пакет не установлен.": "The checksum did not match. The pack was not installed.", "Логин": "Username", "Локальная сеть": "Local network", "Масштаб, цвет и эффекты": "Scale, colour and effects", "Назовите владельцу число «Сверка» и дождитесь показа.": "Tell the owner the “Check” number and wait for the stream.", "Настроить Xbox и пригласить друга": "Set up the Xbox and invite a friend", "Настройки": "Settings", "Настройте TURN: Metered или свой сервер.": "Set up TURN: Metered or your own server.", "Не удалось записать файл обновления.": "Could not write the update file.", "Не удалось открыть проигрыватель.": "Could not open the player.", "Не удалось распаковать пакет: нет места или доступа.": "Could not unpack: no space or no access.", "Не удалось связать два ПК. Проверьте сеть, доступность PeerJS и ограничения NAT.": "Could not connect the two PCs. Check the network, PeerJS access and NAT limits.", "Не удалось согласовать соединение.": "Could not negotiate the connection.", "Не удалось согласовать трансляцию. Попробуйте подключиться заново.": "Could not negotiate the stream. Try connecting again.", "Не удалось сохранить настройки TURN.": "Could not save the TURN settings.", "Не хватает места на диске.": "Not enough disk space.", "Неверный размер пакета.": "Wrong pack size.", "Нет доступа к папке настроек.": "No access to the settings folder.", "Нет доступа на запись в папку Veyra.": "No write access to the Veyra folder.", "Нет ответа от второго ПК.": "No answer from the other PC.", "Нет связи с GitHub.": "No connection to GitHub.", "Нужна панель в браузере? ": "Need the browser panel? ", "Обновить": "Update", "Обновление работает только в сборке Veyra Together.": "Updating works only in the Veyra Together build.", "Обновление уже идёт.": "An update is already running.", "Окно VTPlay закрыто. Завершите сеанс и подключитесь снова.": "The VTPlay window is closed. End the session and connect again.", "Открыть видео": "Open video", "Открыть панель Together": "Open the Together panel", "Ошибка native WebRTC": "Native WebRTC error", "Ошибка видеодекодера.": "Video decoder error.", "Пакет больше заявленного размера.": "The pack is larger than stated.", "Пакет повреждён.": "The pack is damaged.", "Пакет скачан не полностью.": "The pack was not fully downloaded.", "Пароль": "Password", "Пауза. Попросите владельца проверить активное окно.": "Paused. Ask the owner to check the active window.", "Перезапустить": "Restart", "Переподключение": "Reconnecting", "Повторить": "Retry", "Подключение Native RTP…": "Connecting Native RTP…", "Подключение к PeerJS…": "Connecting to PeerJS…", "Подключение…": "Connecting…", "Подключите геймпад": "Connect a gamepad", "Подключиться": "Connect", "Показ начался. Дождитесь передачи управления.": "The stream has started. Wait for control to be handed over.", "Пригласить друга": "Invite a friend", "Пробел — A, C/X/V — B/X/Y, WASD и IJKL — стики, стрелки — крестовина, Q/E — бамперы, Shift/R — курки, Enter — Menu, Backspace — View.": "Space — A, C/X/V — B/X/Y, WASD and IJKL — sticks, arrows — D-pad, Q/E — bumpers, Shift/R — triggers, Enter — Menu, Backspace — View.", "Проверьте адрес TURN. Например, turns:relay.example.org:443?transport=tcp": "Check the TURN address. For example, turns:relay.example.org:443?transport=tcp", "Проверьте код. Если он верный, попросите владельца нажать «Если код не работает».": "Check the code. If it is right, ask the owner to press “If the code does not work”.", "Работает, когда активно окно Veyra или плеера.": "Works while the Veyra or player window is active.", "Релиз не найден.": "Release not found.", "Роли": "Roles", "СОВМЕСТНАЯ ИГРА": "PLAY TOGETHER", "Сверка": "Check", "Сверка · ключ ✓": "Check · key ✓", "Сверьте число": "Compare the number", "Свой TURN": "Own TURN", "Связь прервалась · кнопки отпущены · восстанавливаем…": "Connection lost · buttons released · restoring…", "Связь с другом потеряна.": "Lost the connection to your friend.", "Сеанс восстановлен: ключ прошлого сеанса совпал. Ждём показ, управление снова у владельца.": "Session restored: the previous session key matched. Waiting for the stream; control is back with the owner.", "Сеанс завершён.": "Session ended.", "Сервер PeerJS недоступен.": "The PeerJS server is unreachable.", "Сервер PeerJS недоступен. Проверьте интернет или попросите владельца создать приглашение без PeerJS.": "The PeerJS server is unreachable. Check the Internet or ask the owner for an invitation without PeerJS.", "Сеть": "Network", "Скачаем только файлы Together и проверим контрольную сумму.": "Only the Together files are downloaded, and the checksum is verified.", "Скопировано": "Copied", "Сменить карту": "Change card", "Сменить роль": "Change role", "Создать комнату": "Create a room", "Сохранить": "Save", "Стать гостем": "Join as guest", "Тест вибрации": "Rumble test", "Только через TURN: адрес ПК не виден другу. Ключи хранятся на этом ПК и не попадают в приглашение.": "Relay only: your PC's address stays hidden. Keys stay on this PC and never go into an invitation.", "Укажите имя приложения Metered и TURN API Key.": "Enter the Metered app name and the TURN API Key.", "Управление передано вам.": "Control handed to you.", "Управление у владельца.": "Control is with the owner.", "Устанавливаем защищённое соединение…": "Setting up a secure connection…", "Установка обновления…": "Installing update…", "Файл": "File", "Эта версия не новее установленной.": "This version is not newer than the installed one.", "Это не пакет обновления Veyra Together.": "This is not a Veyra Together update pack.", "Я владелец": "I'm the owner", "Я гость": "I'm a guest", "Язык": "Language", "владелец ": "owner ", "ждём кадры": "waiting for frames", "напрямую": "direct", "сеть ≈ ": "network ≈ ", "у владельца": "with the owner", "через TURN": "via TURN", "через канал сеанса": "through the session channel"})
+        function tr(s) { return en && enWords[s] !== undefined ? enWords[s] : s }
+        // Messages from VeyraLink: whole texts, then the few with a room code or a number.
+        function trGo(s) {
+            if (!en || !s) return s
+            if (enWords[s] !== undefined) return enWords[s]
+            let m
+            if ((m = /^Восстанавливаем сеанс (\d+)…$/.exec(s))) return "Restoring session " + m[1] + "…"
+            if ((m = /^Ждём второй ПК в комнате (\d+)…$/.exec(s))) return "Waiting for the other PC in room " + m[1] + "…"
+            if ((m = /^Связь восстановлена через ([\d.]+) с$/.exec(s))) return "Connection restored in " + m[1] + " s"
+            if ((m = /^(.*) Переподключаемся автоматически…$/.exec(s))) return trGo(m[1]) + " Reconnecting automatically…"
+            return s
+        }
         function guestCall(cmd) {
             if (!nativeGuest) return
             try { gs = JSON.parse(vyView.guest(JSON.stringify(cmd))) } catch (e) {}
@@ -609,6 +624,20 @@ VPage {
             repeat: true
             triggeredOnStart: true
             onTriggered: hub.guestCall({ op: "state" })
+        }
+        // 10.2: one-click update (updater.go), through the same VeyraLink channel
+        property var up: ({ current: "", latest: "", name: "", state: { phase: "idle" } })
+        readonly property bool upBusy: ["downloading", "installing"].indexOf(up.state.phase) >= 0
+        function upCall(cmd) {
+            if (!nativeGuest) return
+            try { up = Object.assign({}, up, JSON.parse(vyView.guest(JSON.stringify(cmd)))) } catch (e) {}
+        }
+        Timer {
+            interval: hub.upBusy ? 500 : 15000
+            running: hub.visible && hub.nativeGuest
+            repeat: true
+            triggeredOnStart: true
+            onTriggered: hub.upCall({ op: hub.upBusy || hub.up.state.phase === "ready" ? "update" : "update-check" })
         }
         color: bg
         signal page(string route)
@@ -770,6 +799,15 @@ VPage {
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
         }
+        component Field: TextField {
+            id: f
+            width: parent.width; height: 36
+            font.family: "Segoe UI"; font.pixelSize: 13
+            color: hub.ink
+            placeholderTextColor: hub.light ? "#9aa3ad" : "#5d656e"
+            background: Rectangle { radius: 9; color: hub.light ? "#f1f3f6" : "#0f1113"; border.color: f.activeFocus ? hub.mint : hub.line }
+            leftPadding: 10
+        }
         component Card: Rectangle {
             radius: 16
             color: hub.light ? "#ffffff" : "#181b1f"
@@ -794,13 +832,14 @@ VPage {
             Card {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
-                Layout.preferredHeight: sessionCard.Layout.preferredHeight
+                Layout.preferredHeight: Math.max(sessionCard.Layout.preferredHeight, padCol.implicitHeight + 40)
                 Column {
+                    id: padCol
                     anchors.fill: parent; anchors.margins: 20; spacing: 12
                     Row {
                         spacing: 8
                         Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: gp.pad ? hub.mint : "#a8b8b4" }
-                        LabelText { text: gp.pad ? (gp.pressed ? "Ввод обнаружен" : "Геймпад найден") : "Подключите геймпад"; color: gp.pad ? hub.mintInk : hub.dim; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        LabelText { text: gp.pad ? (gp.pressed ? hub.tr("Ввод обнаружен") : hub.tr("Геймпад найден")) : hub.tr("Подключите геймпад"); color: gp.pad ? hub.mintInk : hub.dim; font.pixelSize: 13; font.weight: Font.DemiBold }
                     }
                     Canvas {
                         id: padArt
@@ -843,13 +882,20 @@ VPage {
                             dot(80, 14, 4, on(4)); dot(180, 14, 4, on(5))
                         }
                     }
-                    LabelText { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: gp.pad ? gp.pad.name : "USB или Bluetooth: Xbox, DualSense, Switch Pro и другие"; color: gp.pad ? hub.ink : hub.dim; font.weight: gp.pad ? Font.DemiBold : Font.Normal; font.pixelSize: 13 }
-                    Row {
-                        anchors.horizontalCenter: parent.horizontalCenter
+                    LabelText {
+                        // 10.2: the panel's keys (keypad.go)
+                        visible: !!hub.gs.keyboard
+                        width: parent.width; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; font.pixelSize: 11; color: hub.dim
+                        text: hub.tr("Пробел — A, C/X/V — B/X/Y, WASD и IJKL — стики, стрелки — крестовина, Q/E — бамперы, Shift/R — курки, Enter — Menu, Backspace — View.") + " " + hub.tr("Работает, когда активно окно Veyra или плеера.")
+                    }
+                    LabelText { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: gp.pad ? gp.pad.name : hub.tr("USB или Bluetooth: Xbox, DualSense, Switch Pro и другие"); color: gp.pad ? hub.ink : hub.dim; font.weight: gp.pad ? Font.DemiBold : Font.Normal; font.pixelSize: 13 }
+                    Flow {
+                        width: parent.width
                         spacing: 6
-                        Btn { flat: true; glyph: "gamepad"; text: "Тест вибрации"; enabled: !!gp.pad; onClicked: hub.guestCall({ op: "rumble" }) }
+                        Btn { flat: true; glyph: "gamepad"; text: hub.tr("Тест вибрации"); enabled: !!gp.pad; onClicked: hub.guestCall({ op: "rumble" }) }
+                        Btn { objectName: "guestKeys"; flat: !hub.gs.keyboard; glyph: "settings"; text: hub.gs.keyboard ? hub.tr("Клавиатура как геймпад") : hub.tr("Клавиатура выключена"); onClicked: hub.guestCall({ op: "keyboard", on: !hub.gs.keyboard }) }
                         Btn {
-                            visible: (hub.gs.pads || []).length > 1; flat: true; glyph: "right"; text: "Другой геймпад"
+                            visible: (hub.gs.pads || []).length > 1; flat: true; glyph: "right"; text: hub.tr("Другой геймпад")
                             onClicked: {
                                 const pads = hub.gs.pads, cur = gp.pad ? pads.findIndex(x => x.slot === gp.pad.slot) : -1
                                 hub.guestCall({ op: "slot", slot: pads[(cur + 1) % pads.length].slot })
@@ -862,12 +908,13 @@ VPage {
                 id: sessionCard
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
-                Layout.preferredHeight: hub.guestLive ? Math.max(268, liveCol.implicitHeight + 40) : 268
+                Layout.preferredHeight: Math.max(268, (hub.guestLive ? liveCol.implicitHeight : prepCol.implicitHeight) + 40)
                 // before the session: code and connect
                 Column {
+                    id: prepCol
                     visible: !hub.guestLive
                     anchors.fill: parent; anchors.margins: 20; spacing: 12
-                    LabelText { text: "Код комнаты"; color: hub.dim; font.pixelSize: 13 }
+                    LabelText { text: hub.tr("Код комнаты"); color: hub.dim; font.pixelSize: 13 }
                     TextField {
                         id: codeField
                         objectName: "guestCode"
@@ -885,26 +932,68 @@ VPage {
                     }
                     Row {
                         spacing: 6
-                        LabelText { text: "Сеть"; color: hub.dim; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter; rightPadding: 6 }
+                        LabelText { text: hub.tr("Сеть"); color: hub.dim; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter; rightPadding: 6 }
                         Repeater {
-                            model: [{ v: "auto", t: "Интернет" }, { v: "lan", t: "Локальная сеть" }]
+                            model: [{ v: "auto", t: hub.tr("Интернет") }, { v: "lan", t: hub.tr("Локальная сеть") }, { v: "turn", t: "TURN" }]
                             Btn { flat: hub.guestRoute !== modelData.v; text: modelData.t; implicitHeight: 32; onClicked: hub.guestRoute = modelData.v }
                         }
+                    }
+                    // 10.2: TURN without the panel (turn.go); keys stay on this PC
+                    Column {
+                        visible: hub.guestRoute === "turn"
+                        width: parent.width; spacing: 8
+                        Row {
+                            visible: !!hub.gs.turn && !turnForm.editing
+                            spacing: 8
+                            LabelText { text: "TURN: " + (hub.gs.turn || ""); color: hub.mintInk; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, 220) }
+                            Btn { flat: true; implicitHeight: 30; text: hub.tr("Изменить"); onClicked: turnForm.editing = true }
+                            Btn { flat: true; implicitHeight: 30; text: hub.tr("Забыть"); onClicked: hub.guestCall({ op: "turn", turn: { kind: "" } }) }
+                        }
+                        Column {
+                            id: turnForm
+                            property bool editing: false
+                            property string kind: "metered"
+                            visible: !hub.gs.turn || editing
+                            width: parent.width; spacing: 6
+                            Row {
+                                spacing: 6
+                                Repeater {
+                                    model: [{ v: "metered", t: "Metered" }, { v: "custom", t: hub.tr("Свой TURN") }]
+                                    Btn { flat: turnForm.kind !== modelData.v; text: modelData.t; implicitHeight: 30; onClicked: turnForm.kind = modelData.v }
+                                }
+                            }
+                            Field { id: turnProject; visible: turnForm.kind === "metered"; placeholderText: hub.tr("Имя приложения или имя.metered.live") }
+                            Field { id: turnKey; visible: turnForm.kind === "metered"; placeholderText: "TURN API Key"; echoMode: TextInput.Password }
+                            Field { id: turnUrl; visible: turnForm.kind === "custom"; placeholderText: "turns:relay.example.org:443?transport=tcp" }
+                            Row {
+                                visible: turnForm.kind === "custom"; width: parent.width; spacing: 6
+                                Field { id: turnUser; width: (parent.width - 6) / 2; placeholderText: hub.tr("Логин") }
+                                Field { id: turnPass; width: (parent.width - 6) / 2; placeholderText: hub.tr("Пароль"); echoMode: TextInput.Password }
+                            }
+                            Btn {
+                                implicitHeight: 32; glyph: "settings"; text: hub.tr("Сохранить")
+                                onClicked: {
+                                    hub.guestCall({ op: "turn", turn: { kind: turnForm.kind, project: turnProject.text, apiKey: turnKey.text, url: turnUrl.text, user: turnUser.text, pass: turnPass.text } })
+                                    if (!hub.gs.error) { turnForm.editing = false; turnKey.text = ""; turnPass.text = "" }
+                                }
+                            }
+                        }
+                        LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 11; color: hub.dim; text: hub.tr("Только через TURN: адрес ПК не виден другу. Ключи хранятся на этом ПК и не попадают в приглашение.") }
                     }
                     Btn {
                         id: connectBtn
                         objectName: "guestConnect"
                         width: parent.width
-                        highlight: true; glyph: "right"; text: "Подключиться"
-                        enabled: codeField.text.replace(/\D/g, "").length === 6
+                        highlight: true; glyph: "right"; text: hub.tr("Подключиться")
+                        enabled: codeField.text.replace(/\D/g, "").length === 6 && (hub.guestRoute !== "turn" || !!hub.gs.turn)
                         onClicked: hub.guestCall({ op: "start", code: codeField.text, route: hub.guestRoute })
                     }
                     LabelText {
                         width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
-                        text: "Нужна панель в браузере (клавиатура, TURN, другие кодеки)? "
+                        text: hub.tr("Нужна панель в браузере? ")
                     }
                     LabelText {
-                        text: "Открыть панель Together"; color: hub.mintInk; font.pixelSize: 12; font.underline: true
+                        text: hub.tr("Открыть панель Together"); color: hub.mintInk; font.pixelSize: 12; font.underline: true
                         TapHandler { onTapped: hub.open("join") }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                     }
@@ -916,25 +1005,25 @@ VPage {
                     anchors.fill: parent; anchors.margins: 20; spacing: 14
                     Row {
                         spacing: 18
-                        Stat { label: "Комната"; value: hub.gs.room || "—" }
-                        Stat { label: hub.gs.resumed ? "Сверка · ключ ✓" : "Сверка"; value: hub.gs.check ? hub.gs.check.slice(0, 3) + " " + hub.gs.check.slice(3) : "······"; tint: hub.mintInk }
-                        Stat { label: "RTT"; value: hub.gs.rtt ? hub.gs.rtt + " мс" : "—" }
+                        Stat { label: hub.tr("Комната"); value: hub.gs.room || "—" }
+                        Stat { label: hub.gs.resumed ? hub.tr("Сверка · ключ ✓") : hub.tr("Сверка"); value: hub.gs.check ? hub.gs.check.slice(0, 3) + " " + hub.gs.check.slice(3) : "······"; tint: hub.mintInk }
+                        Stat { label: "RTT"; value: (hub.gs.rtt ? hub.gs.rtt + hub.tr(" мс") : "—") + (hub.gs.relay ? " · " + hub.tr("через TURN") : "") }
                     }
                     Row {
                         spacing: 18
-                        Stat { label: "Видео"; value: hub.gs.frames ? Math.round(hub.gs.fps) + " к/с · " + hub.gs.rate.toFixed(1) + " Мбит/с" : "ждём кадры" }
-                        Stat { label: "Ввод"; value: hub.gs.armed ? (hub.gs.input === "native" ? "напрямую" : "через канал сеанса") + (hub.gs.inputRtt ? " · " + hub.gs.inputRtt + " мс" : "") + (hub.gs.pollHz ? " · " + hub.gs.pollHz + " Гц" : "") : "у владельца"; tint: hub.gs.armed ? hub.mintInk : hub.ink }
+                        Stat { label: hub.tr("Видео"); value: hub.gs.frames ? Math.round(hub.gs.fps) + hub.tr(" к/с · ") + hub.gs.rate.toFixed(1) + hub.tr(" Мбит/с") : hub.tr("ждём кадры") }
+                        Stat { label: hub.tr("Ввод"); value: hub.gs.armed ? (hub.gs.input === "native" ? hub.tr("напрямую") : hub.tr("через канал сеанса")) + (hub.gs.inputRtt ? " · " + hub.gs.inputRtt + hub.tr(" мс") : "") + (hub.gs.pollHz ? " · " + hub.gs.pollHz + hub.tr(" Гц") : "") : hub.tr("у владельца"); tint: hub.gs.armed ? hub.mintInk : hub.ink }
                     }
                     // 10.1: where the time goes (MEASURE-RU.md)
                     Stat {
                         visible: !!hub.gs.frames
-                        label: "Задержка по участкам"
-                        value: (hub.gs.ownerMs ? "владелец " + hub.gs.ownerMs.toFixed(1) + " · " : "") + "сеть ≈ " + Math.round((hub.gs.rtt || 0) / 2) + (hub.gs.spreadMs ? " · кадр " + hub.gs.spreadMs.toFixed(1) : "") + " мс"
+                        label: hub.tr("Задержка по участкам")
+                        value: (hub.gs.ownerMs ? hub.tr("владелец ") + hub.gs.ownerMs.toFixed(1) + " · " : "") + hub.tr("сеть ≈ ") + Math.round((hub.gs.rtt || 0) / 2) + (hub.gs.spreadMs ? hub.tr(" · кадр ") + hub.gs.spreadMs.toFixed(1) : "") + hub.tr(" мс")
                     }
                     Row {
                         spacing: 10
                         visible: !!hub.gs.audio
-                        Btn { flat: true; implicitHeight: 34; glyph: "music"; text: hub.gs.muted ? "Включить звук" : "Выключить звук"; onClicked: hub.guestCall({ op: "audio", mute: !hub.gs.muted }) }
+                        Btn { flat: true; implicitHeight: 34; glyph: "music"; text: hub.gs.muted ? hub.tr("Включить звук") : hub.tr("Выключить звук"); onClicked: hub.guestCall({ op: "audio", mute: !hub.gs.muted }) }
                         Slider {
                             width: 130; from: 0; to: 100; stepSize: 5
                             value: hub.gs.volume
@@ -945,9 +1034,9 @@ VPage {
                     LabelText { visible: !!hub.gs.player; width: parent.width; text: hub.gs.player || ""; color: hub.dim; font.pixelSize: 11; elide: Text.ElideRight }
                     Row {
                         spacing: 9
-                        Btn { objectName: "guestEnd"; glyph: "x"; text: "Завершить"; onClicked: hub.guestCall({ op: "stop" }) }
+                        Btn { objectName: "guestEnd"; glyph: "x"; text: hub.tr("Завершить"); onClicked: hub.guestCall({ op: "stop" }) }
                         Btn {
-                            flat: true; glyph: "info"; text: copied ? "Скопировано" : "Данные для замера"
+                            flat: true; glyph: "info"; text: copied ? hub.tr("Скопировано") : hub.tr("Данные для замера")
                             property bool copied: false
                             // MEASURE-RU.md: versions, RTT, input and video counters as JSON in the clipboard
                             onClicked: {
@@ -1006,11 +1095,66 @@ VPage {
                     LabelText { text: "Veyra Together"; font.pixelSize: 22; font.weight: Font.DemiBold; font.letterSpacing: -0.5 }
                     Rectangle {
                         implicitWidth: ver.implicitWidth + 14; implicitHeight: 21; radius: 6; color: hub.light ? "#e3e7ec" : "#2a2f35"
-                        LabelText { id: ver; anchors.centerIn: parent; text: "10.1 α"; font.pixelSize: 11; color: hub.dim }
+                        LabelText { id: ver; anchors.centerIn: parent; text: "10.2 α"; font.pixelSize: 11; color: hub.dim }
                     }
                     Item { Layout.fillWidth: true }
-                    Btn { visible: !hub.choosing && !hub.guestLive; objectName:"backRoles"; text: hub.narrow ? "Роли" : "Сменить роль"; glyph:"layers"; flat:true; onClicked: { hub.guesting = false; hub.choosing = true } }
-                    Btn { visible: !hub.choosing && !hub.guesting && !hub.narrow; text: hub.narrow ? "" : "Настройки"; glyph: "settings"; flat: true; objectName: "settings"; Accessible.name: "Настройки"; onClicked: hub.page("set") }
+                    // 10.2: a guest without the panel chooses the language here (view.json)
+                    Btn { visible: hub.nativeGuest && !hub.guestLive; objectName: "lang"; flat: true; implicitHeight: 34; text: hub.en ? "RU" : "EN"; Accessible.name: hub.tr("Язык"); onClicked: hub.guestCall({ op: "lang", code: hub.en ? "ru" : "en" }) }
+                    Btn { visible: !hub.choosing && !hub.guestLive; objectName:"backRoles"; text: hub.narrow ? hub.tr("Роли") : hub.tr("Сменить роль"); glyph:"layers"; flat:true; onClicked: { hub.guesting = false; hub.choosing = true } }
+                    Btn { visible: !hub.choosing && !hub.guesting && !hub.narrow; text: hub.narrow ? "" : hub.tr("Настройки"); glyph: "settings"; flat: true; objectName: "settings"; Accessible.name: hub.tr("Настройки"); onClicked: hub.page("set") }
+                }
+                Rectangle {
+                    id: updateBar
+                    objectName: "updateBar"
+                    readonly property string phase: hub.up.state.phase
+                    visible: !hub.guestLive && (phase === "ready" || hub.upBusy || !!hub.up.latest)
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 58
+                    radius: 14
+                    color: Qt.tint(hub.light ? "#ffffff" : "#16191c", Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.12))
+                    border.color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.35)
+                    RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 10; spacing: 12
+                        VIcon { name: "play"; size: 18; color: hub.mintInk }
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            LabelText {
+                                width: parent.width; elide: Text.ElideRight; font.weight: Font.DemiBold
+                                text: updateBar.phase === "ready" ? hub.tr("Версия ") + (hub.up.state.tag || "").replace(/^v/, "") + hub.tr(" установлена — перезапустите Veyra")
+                                    : updateBar.phase === "downloading" ? hub.tr("Загрузка обновления ") + (hub.up.state.tag || "").replace(/^v/, "") + (hub.up.state.total ? " · " + Math.floor(100 * hub.up.state.got / hub.up.state.total) + "%" : "…")
+                                    : updateBar.phase === "installing" ? hub.tr("Установка обновления…")
+                                    : hub.tr("Вышла версия ") + (hub.up.latest || "").replace(/^v/, "") + hub.tr(" · обновление в один клик")
+                            }
+                            LabelText {
+                                width: parent.width; elide: Text.ElideRight; font.pixelSize: 12
+                                color: updateBar.phase === "error" ? "#e06c6c" : hub.dim
+                                visible: text !== ""
+                                text: updateBar.phase === "error" ? hub.trGo(hub.up.state.error)
+                                    : hub.up.startError ? hub.trGo(hub.up.startError)
+                                    : updateBar.phase === "ready" ? hub.tr("Заменено файлов: ") + hub.up.state.files + hub.tr(". Настройки и друзья сохранятся.")
+                                    : updateBar.phase === "idle" ? hub.tr("Скачаем только файлы Together и проверим контрольную сумму.") : ""
+                            }
+                            Rectangle {
+                                visible: updateBar.phase === "downloading"
+                                width: parent.width; height: 4; radius: 2; color: hub.line
+                                Rectangle { height: 4; radius: 2; color: hub.mint; width: hub.up.state.total ? parent.width * hub.up.state.got / hub.up.state.total : 0 }
+                            }
+                        }
+                        Btn {
+                            objectName: "updateNow"
+                            visible: updateBar.phase === "idle" || updateBar.phase === "error"
+                            highlight: true; glyph: "right"
+                            text: updateBar.phase === "error" ? hub.tr("Повторить") : hub.tr("Обновить")
+                            onClicked: hub.upCall({ op: "update-start", tag: hub.up.state.tag && updateBar.phase === "error" ? hub.up.state.tag : hub.up.latest })
+                        }
+                        Btn {
+                            objectName: "restartVeyra"
+                            visible: updateBar.phase === "ready" && !!hub.vyView && typeof hub.vyView.restart === "function"
+                            highlight: true; glyph: "play"; text: hub.tr("Перезапустить")
+                            onClicked: hub.vyView.restart()
+                        }
+                    }
                 }
                 Rectangle {
                     Layout.fillWidth: true
@@ -1074,9 +1218,9 @@ VPage {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width * (hub.narrow ? 1 : 0.61) - x*2
                         spacing: 15
-                        LabelText { text: "СОВМЕСТНАЯ ИГРА"; color: hub.mintInk; font.pixelSize: 12; font.letterSpacing: 1.8; font.weight: Font.DemiBold }
-                        LabelText { text: "Выбери роль"; font.weight: Font.DemiBold; font.pixelSize: hub.slim ? 30 : 40; font.letterSpacing: -1 }
-                        LabelText { width: parent.width; text: "Если Xbox подключён к этому ПК, выбери владельца. Есть код от друга? Заходи как гость."; color: hub.sub; wrapMode: Text.Wrap; font.pixelSize: 15; lineHeight: 1.25 }
+                        LabelText { text: hub.tr("СОВМЕСТНАЯ ИГРА"); color: hub.mintInk; font.pixelSize: 12; font.letterSpacing: 1.8; font.weight: Font.DemiBold }
+                        LabelText { text: hub.tr("Выбери роль"); font.weight: Font.DemiBold; font.pixelSize: hub.slim ? 30 : 40; font.letterSpacing: -1 }
+                        LabelText { width: parent.width; text: hub.tr("Если Xbox подключён к этому ПК, выбери владельца. Есть код от друга? Заходи как гость."); color: hub.sub; wrapMode: Text.Wrap; font.pixelSize: 15; lineHeight: 1.25 }
                     }
                     Column {
                         id: guestText
@@ -1085,15 +1229,15 @@ VPage {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width * (hub.narrow ? 1 : 0.61) - x*2
                         spacing: 13
-                        LabelText { text: "ГОСТЬ · БЕЗ БРАУЗЕРА"; color: hub.mintInk; font.pixelSize: 12; font.letterSpacing: 1.8; font.weight: Font.DemiBold }
+                        LabelText { text: hub.tr("ГОСТЬ · БЕЗ БРАУЗЕРА"); color: hub.mintInk; font.pixelSize: 12; font.letterSpacing: 1.8; font.weight: Font.DemiBold }
                         LabelText {
                             width: parent.width; wrapMode: Text.Wrap
-                            text: hub.gs.phase === "playing" ? (hub.gs.armed ? "Вы управляете" : "Идёт показ") : hub.gs.phase === "check" ? "Сверьте число" : hub.gs.phase === "resuming" ? "Переподключение" : hub.guestLive ? "Подключение…" : "Войти по коду"
+                            text: hub.gs.phase === "playing" ? (hub.gs.armed ? hub.tr("Вы управляете") : hub.tr("Идёт показ")) : hub.gs.phase === "check" ? hub.tr("Сверьте число") : hub.gs.phase === "resuming" ? hub.tr("Переподключение") : hub.guestLive ? hub.tr("Подключение…") : hub.tr("Войти по коду")
                             font.pixelSize: hub.slim ? 27 : 36; font.weight: Font.DemiBold; font.letterSpacing: -0.7
                         }
                         LabelText {
                             width: parent.width; color: hub.gs.error ? "#ff9d94" : hub.sub; wrapMode: Text.Wrap; maximumLineCount: 4; font.pixelSize: 15; lineHeight: 1.2
-                            text: hub.gs.error || hub.gs.text || "Введите шесть цифр от владельца. Видео откроется в окне плеера, звук игры — без браузера и WebView2."
+                            text: hub.trGo(hub.gs.error || hub.gs.text) || hub.tr("Введите шесть цифр от владельца. Видео откроется в окне плеера, звук игры — без браузера и WebView2.")
                         }
                     }
                     Column {
@@ -1106,19 +1250,19 @@ VPage {
                         Row {
                             spacing: 8
                             Rectangle { width:8; height:8; radius:4; anchors.verticalCenter: parent.verticalCenter; color: veyra.running ? hub.mint : "#a8b8b4" }
-                            LabelText { color: hub.sub; font.pixelSize:13; text: veyra.running ? "Идёт воспроизведение" : veyra.hasSource ? "Источник выбран" : "Источник не выбран" }
+                            LabelText { color: hub.sub; font.pixelSize:13; text: veyra.running ? hub.tr("Идёт воспроизведение") : veyra.hasSource ? hub.tr("Источник выбран") : hub.tr("Источник не выбран") }
                         }
-                        LabelText { text: veyra.hasSource ? "Вернуться к видео" : "Играть с консоли"; font.pixelSize: hub.slim ? 27 : 36; font.weight: Font.DemiBold; font.letterSpacing: -0.7 }
-                        LabelText { width: parent.width*(hub.narrow ? 1 : 0.61); color: hub.sub; text: veyra.hasCaptureSession ? veyra.captureSessionSummary : "Видео с карты захвата и управление через Xbox V2" ; wrapMode: Text.Wrap; maximumLineCount: 2 }
+                        LabelText { text: veyra.hasSource ? hub.tr("Вернуться к видео") : hub.tr("Играть с консоли"); font.pixelSize: hub.slim ? 27 : 36; font.weight: Font.DemiBold; font.letterSpacing: -0.7 }
+                        LabelText { width: parent.width*(hub.narrow ? 1 : 0.61); color: hub.sub; text: veyra.hasCaptureSession ? veyra.captureSessionSummary : hub.tr("Видео с карты захвата и управление через Xbox V2") ; wrapMode: Text.Wrap; maximumLineCount: 2 }
                         Flow {
                             // The order of work for the owner; the first step reflects the real source state.
                             width: parent.width
                             spacing: 6
                             Repeater {
                                 model: [
-                                    { n: "1", t: "Карта захвата", done: veyra.hasSource },
+                                    { n: "1", t: hub.tr("Карта захвата"), done: veyra.hasSource },
                                     { n: "2", t: "Xbox V2", done: false },
-                                    { n: "3", t: "Пригласить друга", done: false }
+                                    { n: "3", t: hub.tr("Пригласить друга"), done: false }
                                 ]
                                 Row {
                                     spacing: 6
@@ -1137,7 +1281,7 @@ VPage {
                         Item { width: 1; height: 2 }
                         Row {
                             spacing: 9
-                            Btn { objectName:"capture"; glyph: veyra.hasSource ? "play" : "video"; highlight:true; text: veyra.hasSource ? "Открыть видео" : "Карта захвата"; onClicked: veyra.hasSource ? hub.page("min") : veyra.openCaptureDialog() }
+                            Btn { objectName:"capture"; glyph: veyra.hasSource ? "play" : "video"; highlight:true; text: veyra.hasSource ? hub.tr("Открыть видео") : hub.tr("Карта захвата"); onClicked: veyra.hasSource ? hub.page("min") : veyra.openCaptureDialog() }
                             Btn { objectName:"xbox"; glyph:"gamepad"; text:"Xbox V2"; onClicked: veyra.openXboxDialog() }
                         }
                     }
@@ -1148,25 +1292,25 @@ VPage {
                     columns: hub.narrow ? 1 : 2
                     columnSpacing: 14
                     rowSpacing: 12
-                    Tile { objectName:"chooseHost"; glyph:"cast"; art:"owner"; text:"Я владелец"; hint:"Настроить Xbox и пригласить друга"; onClicked: hub.choosing = false }
-                    Tile { objectName:"chooseGuest"; glyph:"gamepad"; art:"guest"; tint:"#b8b1ff"; text:"Я гость"; hint:"Ввести код и проверить геймпад"; onClicked: hub.nativeGuest ? (hub.choosing = false, hub.guesting = true) : hub.open("join") }
+                    Tile { objectName:"chooseHost"; glyph:"cast"; art:"owner"; text:hub.tr("Я владелец"); hint:hub.tr("Настроить Xbox и пригласить друга"); onClicked: hub.choosing = false }
+                    Tile { objectName:"chooseGuest"; glyph:"gamepad"; art:"guest"; tint:"#b8b1ff"; text:hub.tr("Я гость"); hint:hub.tr("Ввести код и проверить геймпад"); onClicked: hub.nativeGuest ? (hub.choosing = false, hub.guesting = true) : hub.open("join") }
                 }
                 GuestPanel { visible: hub.guesting; Layout.fillWidth: true }
                 GridLayout {
                     visible: !hub.choosing && !hub.guesting
                     Layout.fillWidth: true; columns: hub.slim ? 2 : 4; columnSpacing: 12; rowSpacing: 12
-                    Tile { objectName:"host"; glyph:"cast"; art:"invite"; primary: true; text:"Пригласить друга"; hint:"Создать комнату"; onClicked: hub.open("host") }
-                    Tile { objectName:"join"; glyph:"right"; art:"join"; text:"Стать гостем"; hint:"Войти по коду друга"; tint:"#b8b1ff"; onClicked: hub.open("join") }
-                    Tile { objectName:"pad"; glyph:"gamepad"; art:"pad"; text:"Геймпады"; hint:"Кнопки, стики и вибрация"; tint:"#a8c9ff"; onClicked: hub.open("pad") }
-                    Tile { objectName:"image"; glyph:"sliders"; art:"image"; text:"Изображение"; hint:"Масштаб, цвет и эффекты"; tint:"#f3ca93"; onClicked: hub.page("pro") }
+                    Tile { objectName:"host"; glyph:"cast"; art:"invite"; primary: true; text:hub.tr("Пригласить друга"); hint:hub.tr("Создать комнату"); onClicked: hub.open("host") }
+                    Tile { objectName:"join"; glyph:"right"; art:"join"; text:hub.tr("Стать гостем"); hint:hub.tr("Войти по коду друга"); tint:"#b8b1ff"; onClicked: hub.open("join") }
+                    Tile { objectName:"pad"; glyph:"gamepad"; art:"pad"; text:hub.tr("Геймпады"); hint:hub.tr("Кнопки, стики и вибрация"); tint:"#a8c9ff"; onClicked: hub.open("pad") }
+                    Tile { objectName:"image"; glyph:"sliders"; art:"image"; text:hub.tr("Изображение"); hint:hub.tr("Масштаб, цвет и эффекты"); tint:"#f3ca93"; onClicked: hub.page("pro") }
                 }
                 Flow {
                     visible: !hub.choosing && !hub.guesting
                     Layout.fillWidth: true; spacing: 4
-                    Btn { glyph:"folder"; text:"Файл"; flat:true; onClicked: veyra.openFileDialog() }
-                    Btn { glyph:"monitor"; text:"Захват экрана"; flat:true; onClicked: veyra.openScreenCaptureDialog() }
-                    Btn { visible: veyra.hasSource; glyph:"video"; text:"Сменить карту"; flat:true; onClicked: veyra.openCaptureDialog() }
-                    Btn { glyph:"layers"; text:"Все источники"; flat:true; onClicked: hub.classic() }
+                    Btn { glyph:"folder"; text:hub.tr("Файл"); flat:true; onClicked: veyra.openFileDialog() }
+                    Btn { glyph:"monitor"; text:hub.tr("Захват экрана"); flat:true; onClicked: veyra.openScreenCaptureDialog() }
+                    Btn { visible: veyra.hasSource; glyph:"video"; text:hub.tr("Сменить карту"); flat:true; onClicked: veyra.openCaptureDialog() }
+                    Btn { glyph:"layers"; text:hub.tr("Все источники"); flat:true; onClicked: hub.classic() }
                 }
             }
         }

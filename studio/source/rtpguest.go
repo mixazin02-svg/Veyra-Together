@@ -89,9 +89,10 @@ func rtpGuestPC(local bool) (*rtc.PeerConnection, error) {
 	return rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(config)
 }
 
-// applyRTPOffer accepts only the owner's single video section.
+// applyRTPOffer accepts only the owner's single video section, and since
+// 10.2 one data section for the FEC parity channel.
 func applyRTPOffer(pc *rtc.PeerConnection, sdp string) error {
-	if len(sdp) > 32768 || strings.Count(sdp, "m=video ") != 1 || strings.Contains(sdp, "m=audio ") || strings.Contains(sdp, "m=application ") || !strings.Contains(strings.ToLower(sdp), "h264/90000") {
+	if len(sdp) > 32768 || strings.Count(sdp, "m=video ") != 1 || strings.Contains(sdp, "m=audio ") || strings.Count(sdp, "m=application ") > 1 || !strings.Contains(strings.ToLower(sdp), "h264/90000") {
 		return errors.New("Неверное приглашение RTP")
 	}
 	return pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeOffer, SDP: sdp})
@@ -325,7 +326,9 @@ func (s *h264Sink) frame(packets []*rtp.Packet, lost bool) (data []byte, need bo
 
 // pumpRTP reads the track until it ends and writes frames to w. pli asks
 // the owner for a keyframe; it is called at most every pliEvery.
-func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(), stats *rtpStats) error {
+func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(), stats *rtpStats, fec *fecDecoder) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	frames := make(chan []byte, 8)
 	failed := make(chan error, 1)
 	go func() {
@@ -358,22 +361,53 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 			pli()
 		}
 	}
+	// 10.2: packets come from the track and, rebuilt by FEC (fec.go), from
+	// the parity channel; one goroutine reads the track so both can wait here.
+	packets := make(chan *rtp.Packet, 64)
+	readErr := make(chan error, 1)
+	go func() {
+		for {
+			p, _, err := track.ReadRTP()
+			if err != nil {
+				readErr <- err
+				return
+			}
+			select {
+			case packets <- p:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	var rebuilt chan *rtp.Packet
+	if fec != nil {
+		rebuilt = fec.out
+	}
 	for {
+		var p *rtp.Packet
+		real := true
 		select {
 		case err := <-failed:
 			return err
-		default:
-		}
-		p, _, err := track.ReadRTP()
-		if err != nil {
+		case err := <-readErr:
 			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		case p = <-packets:
+		case p = <-rebuilt:
+			real = false
 		}
 		now := time.Now()
-		if firstAt.IsZero() || p.Timestamp != curTS && newerTS(p.Timestamp, curTS) {
-			curTS, firstAt = p.Timestamp, now
-		}
-		if p.Marker && p.Timestamp == curTS {
-			stats.timing.add(hostStamp(p, stats.hostID.Load()), ms(now.Sub(firstAt)))
+		if real {
+			if firstAt.IsZero() || p.Timestamp != curTS && newerTS(p.Timestamp, curTS) {
+				curTS, firstAt = p.Timestamp, now
+			}
+			if p.Marker && p.Timestamp == curTS {
+				stats.timing.add(hostStamp(p, stats.hostID.Load()), ms(now.Sub(firstAt)))
+			}
+			if fec != nil {
+				fec.push(fec.media(p))
+			}
 		}
 		for _, f := range asm.push(p, now) {
 			data, need := sink.frame(f, asm.takeLoss())

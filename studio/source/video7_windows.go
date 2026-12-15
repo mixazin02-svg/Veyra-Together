@@ -21,12 +21,13 @@ import (
 // Keep only a single primary codec in the offer. Pion default interceptors
 // handle NACK retransmission. Audio and input stay on the paired session.
 func mediaPC(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, error) {
-	pc, track, sender, _, e := mediaPCStamped(local, codec)
+	pc, track, sender, _, e := mediaPCStamped(local, codec, nil)
 	return pc, track, sender, e
 }
 
 // mediaPCStamped also returns the 10.1 owner-time stamper (hostext.go).
-func mediaPCStamped(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
+// With fec, video packets are also protected by parity (fec.go).
+func mediaPCStamped(local bool, codec string, fec *fecEncoder) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
 	cap := rtc.RTPCodecCapability{MimeType: rtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", RTCPFeedback: []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}}}
 	if codec == "av1" {
 		cap.MimeType = rtc.MimeTypeAV1
@@ -51,6 +52,9 @@ func mediaPCStamped(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLo
 		return nil, nil, nil, nil, e
 	}
 	ir.Add(stamp)
+	if fec != nil {
+		ir.Add(fec)
+	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
 	config := rtc.Configuration{}
@@ -70,6 +74,23 @@ func mediaPCStamped(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLo
 	if e != nil {
 		pc.Close()
 		return nil, nil, nil, nil, e
+	}
+	if fec != nil {
+		dc, e := fecChannel(pc)
+		if e != nil {
+			pc.Close()
+			return nil, nil, nil, nil, e
+		}
+		dc.OnOpen(func() {
+			send := func(b []byte) {
+				// Parity is only worth it while it is fresh: drop it behind a queue.
+				if dc.BufferedAmount() < 256<<10 {
+					dc.Send(b)
+				}
+			}
+			fec.send.Store(&send)
+		})
+		dc.OnClose(func() { fec.send.Store(nil) })
 	}
 	return pc, track, tr.Sender(), stamp, nil
 }
@@ -194,7 +215,11 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		fail(e.Error())
 		return
 	}
-	pc, track, sender, stamp, e := mediaPCStamped(false, r.Codec)
+	var fec *fecEncoder
+	if r.FEC && r.Codec != "av1" {
+		fec = newFECEncoder()
+	}
+	pc, track, sender, stamp, e := mediaPCStamped(false, r.Codec, fec)
 	if e != nil {
 		fail("Ошибка RTP")
 		return
@@ -211,7 +236,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		fail("Нет ответа RTP")
 		return
 	case ans := <-in:
-		if len(ans.SDP) > 32768 || strings.Count(ans.SDP, "m=video ") != 1 || strings.Contains(ans.SDP, "m=audio ") || strings.Contains(ans.SDP, "m=application ") || pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeAnswer, SDP: ans.SDP}) != nil {
+		if len(ans.SDP) > 32768 || strings.Count(ans.SDP, "m=video ") != 1 || strings.Contains(ans.SDP, "m=audio ") || (strings.Contains(ans.SDP, "m=application ") && fec == nil) || pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeAnswer, SDP: ans.SDP}) != nil {
 			fail("Гость не поддерживает кодек. Попробуй H.264.")
 			return
 		}
@@ -368,6 +393,9 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			}
 		case rr := <-reports:
 			loss = rr.FractionLost
+			if fec != nil {
+				fec.adapt(loss)
+			}
 			sample := netSample{loss: loss, rtt: roundTrip(time.Now(), rr.LastSenderReport, rr.Delay), jitter: time.Duration(rr.Jitter) * time.Second / 90000}
 			if !r.Adaptive || stop == nil || time.Since(changed) <= 5*time.Second {
 				rate.note(sample, time.Now())
@@ -424,7 +452,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				timing = fmt.Sprintf(label, float64(us-priorTime)/1000/float64(f-num))
 				priorTime = us
 			}
-			if !emit(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + rate.summary() + timing}) {
+			if !emit(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + rate.summary() + timing + fecLine(fec)}) {
 				return
 			}
 			last = now
@@ -470,6 +498,21 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			abort(lost, "Соединение RTP потеряно.")
 		}
 	})
+	// 10.2: parity from a 10.2 owner (fec.go)
+	var fec *fecDecoder
+	if strings.Contains(r.SDP, "m=application ") {
+		dc, err := fecChannel(pc)
+		if err != nil {
+			fail("Ошибка RTP")
+			return
+		}
+		fec = newFECDecoder()
+		dc.OnMessage(func(m rtc.DataChannelMessage) {
+			if !m.IsString {
+				fec.push(fec.parity(m.Data))
+			}
+		})
+	}
 	if applyRTPOffer(pc, r.SDP) != nil {
 		fail("Ошибка приглашения RTP")
 		return
@@ -525,7 +568,7 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			}()
 			stats.hostID.Store(extID.Load())
 			go func() {
-				err := pumpRTP(ctx, t, stdin, func() { sendPLI(pc, t) }, stats)
+				err := pumpRTP(ctx, t, stdin, func() { sendPLI(pc, t) }, stats, fec)
 				stdin.Close()
 				if ctx.Err() == nil {
 					if errors.Is(err, io.EOF) {
@@ -572,6 +615,9 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			}
 			if timed {
 				details += fmt.Sprintf(" · приход кадра %.1f мс", spread)
+			}
+			if fec != nil {
+				details += fmt.Sprintf(" · FEC восстановил %d", fec.recovered.Load())
 			}
 			if stats.waiting.Load() {
 				details += " · ждём ключевой кадр"

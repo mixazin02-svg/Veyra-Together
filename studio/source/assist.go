@@ -191,12 +191,7 @@ var viewAccent atomic.Value // "rrggbb"
 var accentPattern = regexp.MustCompile(`^[0-9a-f]{6}$`)
 
 func saveView(w http.ResponseWriter, r *http.Request) {
-	var v struct {
-		Theme  string `json:"theme"`
-		Accent string `json:"accent"`
-		Color  string `json:"color"`
-		Lang   string `json:"lang"`
-	}
+	var v viewFile
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&v) != nil || !accentPattern.MatchString(v.Color) || (v.Theme != "dark" && v.Theme != "light") {
 		http.Error(w, "Некорректные настройки вида.", 400)
 		return
@@ -205,6 +200,18 @@ func saveView(w http.ResponseWriter, r *http.Request) {
 		v.Lang = "ru"
 	}
 	viewAccent.Store(v.Color)
+	writeView(v)
+	fmt.Fprint(w, "ok")
+}
+
+type viewFile struct {
+	Theme  string `json:"theme"`
+	Accent string `json:"accent"`
+	Color  string `json:"color"`
+	Lang   string `json:"lang"`
+}
+
+func writeView(v viewFile) {
 	dir, e := togetherDir()
 	if e == nil && os.MkdirAll(dir, 0700) == nil {
 		data, _ := json.Marshal(v)
@@ -213,7 +220,22 @@ func saveView(w http.ResponseWriter, r *http.Request) {
 			os.Rename(tmp, filepath.Join(dir, "view.json"))
 		}
 	}
-	fmt.Fprint(w, "ok")
+}
+
+// setViewLang switches the language from the Qt screen (10.2): a guest who
+// never opens the panel can still choose English. Theme and accent are kept.
+func setViewLang(lang string) {
+	if lang != "en" {
+		lang = "ru"
+	}
+	v := viewFile{Theme: "dark", Color: "9af4c0"}
+	if dir, e := togetherDir(); e == nil {
+		if raw, e := os.ReadFile(filepath.Join(dir, "view.json")); e == nil {
+			json.Unmarshal(raw, &v)
+		}
+	}
+	v.Lang = lang
+	writeView(v)
 }
 
 // playerEnv hands the accent colour to VTPlay.
@@ -355,6 +377,8 @@ func (b *bridge) assistRoutes(w http.ResponseWriter, r *http.Request) bool {
 		b.problemReport(w, r)
 	case "/report-reveal":
 		revealReport(w)
+	case "/update":
+		updateAPI(w, r)
 	case "/ng":
 		body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 		w.Header().Set("Content-Type", "application/json")

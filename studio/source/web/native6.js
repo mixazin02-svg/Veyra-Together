@@ -430,6 +430,8 @@ const nativeVideo = (() => {
       return
     }
     if (host && phase === 'invited' && m.vt6 === 'accept') {
+      // 10.2: a 10.2 guest with the Together player takes FEC parity (fec.go)
+      params = { ...params, FEC: params.RTP && m.fec === true }
       phase = 'connecting'
       status('Согласование зашифрованного видеоканала…')
       deadline(55000, 'Native не подключился. Выберите WebView2.')
@@ -484,7 +486,10 @@ const nativeVideo = (() => {
       localStorage.setItem('vt931RtpWindow', $('rtpWindow').checked ? '1' : '0')
     show('nativeAsk', false)
     status('Подключение Native…')
-    send({ vt6: 'accept' })
+    send({
+      vt6: 'accept',
+      fec: integrated && remoteCodec === 'h264' && $('rtpWindow').checked,
+    })
     deadline(55000, 'Видеоканал Native недоступен. Выбери WebView2.')
   }
   $('rtpWindow').onchange = () => {

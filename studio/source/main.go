@@ -119,6 +119,41 @@ func (b *bridge) tick(now time.Time) {
 		b.seenAt = time.Time{}
 	}
 }
+
+// prepare picks the input backend for the console: Oberon when the owner
+// turned it on, otherwise Xbox V2. Returns a message when not ready. Caller holds b.
+func (b *bridge) prepare() string {
+	if b.oberon != nil {
+		if !b.oberon.ready() {
+			return "Oberon на Xbox ещё не подключился к этому ПК. Открой Oberon на консоли и укажи адрес этого ПК."
+		}
+		if _, ok := b.pad.(*oberonPad); !ok {
+			if b.pad != nil {
+				b.stop()
+			}
+			b.pad = &oberonPad{b.oberon}
+		}
+		return ""
+	}
+	if b.client == nil {
+		if playerFailed.Load() {
+			return "Не удалось подготовить модуль Xbox V2. Проверь доступ к временной папке Windows и перезапусти Veyra."
+		}
+		return "Xbox V2 ещё не ответил. Если в панели 🎮 уже зелёная точка, нажми «Отключить», затем «Подключиться к Xbox». Комнату оставь открытой."
+	}
+	if !b.client.ready {
+		return "Xbox V2 на связи. Ждём готовности ввода от консоли."
+	}
+	if _, ok := b.pad.(*xboxV2); !ok {
+		if b.pad != nil {
+			b.stop()
+		}
+		b.pad = &xboxV2{b.client}
+	}
+	b.client.sendSlot(b.slot)
+	return ""
+}
+
 func (b *bridge) api(w http.ResponseWriter, r *http.Request) {
 	var p []byte
 	if r.URL.Path == "/pad" {
@@ -145,38 +180,10 @@ func (b *bridge) api(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, b.status())
 		return
 	case "/prepare":
-		if b.oberon != nil {
-			if !b.oberon.ready() {
-				http.Error(w, "Oberon на Xbox ещё не подключился к этому ПК. Открой Oberon на консоли и укажи адрес этого ПК.", 409)
-				return
-			}
-			if _, ok := b.pad.(*oberonPad); !ok {
-				if b.pad != nil {
-					b.stop()
-				}
-				b.pad = &oberonPad{b.oberon}
-			}
-			break
-		}
-		if b.client == nil {
-			text := "Xbox V2 ещё не ответил. Если в панели 🎮 уже зелёная точка, нажми «Отключить», затем «Подключиться к Xbox». Комнату оставь открытой."
-			if playerFailed.Load() {
-				text = "Не удалось подготовить модуль Xbox V2. Проверь доступ к временной папке Windows и перезапусти Veyra."
-			}
-			http.Error(w, text, 409)
+		if msg := b.prepare(); msg != "" {
+			http.Error(w, msg, 409)
 			return
 		}
-		if !b.client.ready {
-			http.Error(w, "Xbox V2 на связи. Ждём готовности ввода от консоли.", 409)
-			return
-		}
-		if _, ok := b.pad.(*xboxV2); !ok {
-			if b.pad != nil {
-				b.stop()
-			}
-			b.pad = &xboxV2{b.client}
-		}
-		b.client.sendSlot(b.slot)
 	case "/arm":
 		if b.pad == nil {
 			http.Error(w, "Сначала подключи приёмник.", 409)
@@ -252,6 +259,12 @@ func start() {
 	playerSecret = hex.EncodeToString(keys[32:])
 	_, playerPort, _ = net.SplitHostPort(addr)
 	installPlayer(playerPort, playerSecret)
+	if root, err := updateRoot(); err == nil {
+		go func() {
+			defer guard("cleanup")
+			cleanupOld(root)
+		}()
+	}
 	uiURL = origin + "/#" + secret
 	b := &bridge{beat: time.Now(), playerKey: playerSecret}
 	current = b

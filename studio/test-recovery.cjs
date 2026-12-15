@@ -36,3 +36,10 @@ console.log('PASS recovery, input, release and stop')
  p.stop()
  console.log('PASS console gamepad slot')
 }
+// The bridge (Go embed) and the Qt plugin (resource) ship the same patched player.
+{
+ const fs=require('node:fs')
+ assert(fs.readFileSync(__dirname+'/source/player.js').equals(fs.readFileSync(__dirname+'/plugin/player.js')),'source/player.js and plugin/player.js differ')
+ assert(fs.readFileSync(__dirname+'/source/player.js','utf8').includes(require('./player.cjs').controller.toString()),'player.js does not carry the current adapter (player.cjs)')
+ console.log('PASS player copies match the adapter')
+}

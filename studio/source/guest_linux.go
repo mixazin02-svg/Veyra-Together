@@ -21,3 +21,6 @@ var openAudioSink = func(ctx context.Context, volume int) (io.WriteCloser, error
 func receiveNativeRTP(ctx context.Context, b *bridge, sdp string, gpu bool, emit func(any) bool) {
 	emit(map[string]any{"error": "Native RTP недоступен"})
 }
+
+// No keyboard polling on Linux: tests set readKeys themselves.
+var readKeys func() func(keyID) bool
