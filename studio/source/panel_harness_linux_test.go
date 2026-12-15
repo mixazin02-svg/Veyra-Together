@@ -11,6 +11,10 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/pion/interceptor"
+	rtc "github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
+	"github.com/pion/webrtc/v4/pkg/media/h264reader"
 )
 
 // Manual end-to-end harness: VT_PANEL=owner|guest go test -run TestPanelHarness -timeout 10m
@@ -37,6 +41,12 @@ func TestPanelHarness(t *testing.T) {
 			return os.Create(filepath.Join(dir, fmt.Sprintf("audio%d-v%d.ogg", n, volume)))
 		}
 	}
+	// 10.2 native owner: Native RTP from an H.264 file instead of VTEncode.
+	if file := os.Getenv("VT_OWNER_H264"); file != "" {
+		ownerVideo = func(ctx context.Context, b *bridge, r vidRequest, in <-chan vidRequest, emit func(any) bool, fail func(string)) {
+			harnessVideo(ctx, file, r, in, emit, fail)
+		}
+	}
 	if role == "owner" {
 		c, _, err := websocket.DefaultDialer.Dial("ws://127.0.0.1:"+playerPort+"/v2", nil)
 		if err != nil {
@@ -59,4 +69,95 @@ func TestPanelHarness(t *testing.T) {
 		}
 	}
 	select {}
+}
+
+func harnessVideo(ctx context.Context, file string, r vidRequest, in <-chan vidRequest, emit func(any) bool, fail func(string)) {
+	me := &rtc.MediaEngine{}
+	if me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: h264Capability(), PayloadType: 105}, rtc.RTPCodecTypeVideo) != nil {
+		fail("codec")
+		return
+	}
+	ir := &interceptor.Registry{}
+	rtc.ConfigureNack(me, ir)
+	rtc.ConfigureRTCPReports(ir)
+	var fec *fecEncoder
+	if r.FEC {
+		fec = newFECEncoder()
+		ir.Add(fec)
+	}
+	se := rtc.SettingEngine{}
+	se.SetIncludeLoopbackCandidate(true)
+	pc, err := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithInterceptorRegistry(ir), rtc.WithSettingEngine(se)).NewPeerConnection(rtc.Configuration{})
+	if err != nil {
+		fail("pc")
+		return
+	}
+	defer pc.Close()
+	track, _ := rtc.NewTrackLocalStaticSample(h264Capability(), "render", "veyra")
+	tr, _ := pc.AddTransceiverFromTrack(track, rtc.RTPTransceiverInit{Direction: rtc.RTPTransceiverDirectionSendonly})
+	go func() {
+		for {
+			if _, _, err := tr.Sender().ReadRTCP(); err != nil {
+				return
+			}
+		}
+	}()
+	if fec != nil {
+		dc, _ := fecChannel(pc)
+		dc.OnOpen(func() { send := func(b []byte) { dc.Send(b) }; fec.send.Store(&send) })
+	}
+	offer, err := videoDescription(ctx, pc, true)
+	if err != nil || !emit(map[string]string{"sdp": offer}) {
+		return
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case a := <-in:
+		if pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeAnswer, SDP: a.SDP}) != nil {
+			fail("answer")
+			return
+		}
+	}
+	fmt.Println("OWNER-VIDEO answered fec", r.FEC, "rate", r.Rate, "height", r.Height, "render", r.Render)
+	var sent atomic.Uint64
+	go func() {
+		for range time.Tick(time.Second) {
+			if ctx.Err() != nil {
+				return
+			}
+			n := sent.Swap(0)
+			emit(map[string]any{"rate": float64(n) * 8e-6, "details": "harness H.264" + fecLine(fec)})
+		}
+	}()
+	frame := time.Second / 30
+	for ctx.Err() == nil {
+		f, err := os.Open(file)
+		if err != nil {
+			fail("file")
+			return
+		}
+		rd, err := h264reader.NewReader(f)
+		if err != nil {
+			f.Close()
+			fail("reader")
+			return
+		}
+		for ctx.Err() == nil {
+			nal, err := rd.NextNAL()
+			if err != nil {
+				break
+			}
+			d := time.Duration(0)
+			if nal.UnitType == h264reader.NalUnitTypeCodedSliceNonIdr || nal.UnitType == h264reader.NalUnitTypeCodedSliceIdr {
+				d = frame
+			}
+			track.WriteSample(media.Sample{Data: nal.Data, Duration: d})
+			sent.Add(uint64(len(nal.Data)))
+			if d > 0 {
+				time.Sleep(d)
+			}
+		}
+		f.Close()
+	}
 }
