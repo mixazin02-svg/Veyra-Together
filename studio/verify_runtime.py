@@ -23,6 +23,8 @@ probe=b'''
             stop()
             console.warn("Together probe guest " + root.studioView.guest(JSON.stringify({ op: "state" })).slice(0, 60))
             console.warn("Together probe owner " + root.studioView.guest(JSON.stringify({ op: "owner-state" })).slice(0, 60))
+            console.warn("Together probe pads " + root.studioView.guest(JSON.stringify({ op: "pad-view" })).slice(0, 40))
+            console.warn("Together probe remote " + root.studioView.guest(JSON.stringify({ op: "owner-pad" })).slice(0, 40))
             root.studioAction.trigger()
             console.warn("Together probe done")
         }
@@ -44,6 +46,13 @@ try:
     assert 'Together probe guest {"phase":"idle"' in text, 'guest state missing'
     assert 'Together probe owner {"phase":"idle"' in text, 'owner state missing'
     assert 'Together probe done' in text
+    # 10.6: the gamepad check (padview.go) and its pictures next to HomePage.qml
+    assert 'Together probe pads {"focus":' in text, 'pad-view missing'
+    assert 'Together probe remote {"ageMs":-1' in text, 'owner-pad missing'
+    for model in ['series','one','x360','ps5','ps4','switch']:
+        for name in ['base','a','lt','up','ls-cap','icon']:
+            assert (root/'app/qml/Veyra/pads'/model/(name+'.png')).is_file(), (model,name)
+    assert 'pads/' not in text, 'a gamepad picture failed to load'
     assert not (root/'logs/together-webview.log').exists(), 'a WebView2 panel was started'
     print('Together runs without WebView2: guest and owner states over the Qt bridge',flush=True)
 finally:

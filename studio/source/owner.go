@@ -119,6 +119,8 @@ func (o *nativeOwner) command(raw []byte) []byte {
 	var c ownerCommand
 	json.Unmarshal(raw, &c)
 	switch c.Op {
+	case "owner-pad":
+		return ownerPadJSON() // 10.6: what reached this PC from the friend (padview.go)
 	case "owner-start":
 		route := "auto"
 		if c.Route == "lan" || c.Route == "turn" {

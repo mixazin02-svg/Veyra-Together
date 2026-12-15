@@ -24,6 +24,11 @@ subprocess.run([sys.executable,'studio/qml/sync_home.py','--check'],check=True)
 subprocess.run([sys.executable,'studio/i18n/build.py','--check'],check=True)
 for name in ['HomePage.qml','Main.qml','TopDock.qml']: # 10.5: the dock opens the Together screen
     updates['app/qml/Veyra/'+name]=Path('studio/qml/Veyra/'+name).read_bytes()
+# 10.6: pictures of the gamepad check (studio/pads/build_pads.js), next to HomePage.qml
+for path in sorted(Path('studio/qml/Veyra/pads').rglob('*')):
+    if path.is_file():
+        updates['app/qml/Veyra/'+path.relative_to('studio/qml/Veyra').as_posix()]=path.read_bytes()
+assert 'app/qml/Veyra/pads/series/base.png' in updates
 if Path('out/TogetherPlugin.dll').is_file():
     updates['app/qml/Together/TogetherPlugin.dll']=Path('out/TogetherPlugin.dll').read_bytes()
 updates['app/package-manifest.json']=merge(original,updates)
@@ -34,6 +39,8 @@ with ZipFile('native-check.zip','w',ZIP_STORED) as out:
         dest.write_bytes(data)
         out.writestr(name,data)
 copyfile('studio/source/go.sum',root/'Together-licenses'/'Native-go.sum')
+for name in ['LICENSE-Gamepad-Asset-Pack.txt','LICENSE-ControllerCons-OFL.txt']:
+    copyfile('studio/pads/'+name,root/'Together-licenses'/name)
 copyfile('studio/source/go.mod',root/'Together-licenses'/'Native-go.mod')
 
 # Update pack: only the files Together adds or replaces, for people who already

@@ -176,6 +176,8 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		}
 	case "pads":
 		g.watchPads()
+	case "pad-view":
+		return g.padViewJSON() // 10.6: the gamepad check (padview.go)
 	case "slot":
 		if c.Slot != nil {
 			g.mu.Lock()

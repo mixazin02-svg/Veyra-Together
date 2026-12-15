@@ -1,4 +1,4 @@
-# Veyra Together · 10.5 Alpha
+# Veyra Together · 10.6 Alpha
 
 ![Главная](studio/home.png)
 
@@ -23,6 +23,8 @@
 10.0: гость без WebView2 — экран «Я гость» в Veyra подключается сам (Go + Qt), видео в VTPlay, звук без окна, ввод по нативному каналу; голосовой чат убран (общение в Discord); счётчики и методика замеров задержки ([studio/MEASURE-RU.md](studio/MEASURE-RU.md)). Подробности в [studio/TZ-STATUS-RU.md](studio/TZ-STATUS-RU.md).
 
 10.1: ввод на Xbox через приложение [Oberon Remote Input](https://github.com/SamsidParty/OberonRemote) (VeyraLink работает как его пульт в локальной сети, без канала ввода Xbox V2), выбор номера игрока для друга (владелец может играть одновременно), разбивка задержки в RTP-плеере (время у владельца, сеть, приход кадра).
+
+10.6: проверка геймпада — картинка настоящего геймпада (Xbox Series/One/360, DualSense, DualShock 4, Switch Pro) с подсветкой каждой кнопки, стиков и курков, предупреждения о залипании и дрейфе; у владельца «Кнопки друга» показывают, что дошло от гостя. Картинки: Gamepad Asset Pack (AL2009man, MIT), значки: ControllerCons (OFL 1.1).
 
 10.5: Together без WebView2 (панель убрана, TURN и Oberon — на экранах Qt, видео тоже через TURN), смена качества во время показа и просьба гостя «качество ниже/выше», видео без NVIDIA (AMD AMF, Intel Quick Sync или x264).
 
