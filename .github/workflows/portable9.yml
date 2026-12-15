@@ -1,9 +1,9 @@
-name: Portable Together 9.3.2 Alpha
+name: Portable Together 10.0 Alpha
 on:
   push:
     # The work branch builds and uploads the ZIP as an artifact; only release/video9 publishes.
     branches: ['release/video9', 'claude/optimistic-knuth-m14cu3']
-    paths: ['.github/workflows/portable9.yml','portable932-notes.md']
+    paths: ['.github/workflows/portable9.yml','portable100-notes.md']
   workflow_dispatch:
 permissions:
   contents: write
@@ -63,7 +63,7 @@ jobs:
           Copy-Item studio/licenses Veyra-Together/Together-licenses -Recurse
           Copy-Item START-RU.txt Veyra-Together
           Copy-Item LICENSE,README.md Veyra-Together/Together-licenses
-          Copy-Item studio/NATIVE-RU.txt,studio/VIDEO9-RU.md,studio/INPUT8-RU.md,studio/TZ-STATUS-RU.md,studio/CHECKLIST-RU.md Veyra-Together
+          Copy-Item studio/NATIVE-RU.txt,studio/VIDEO9-RU.md,studio/INPUT8-RU.md,studio/TZ-STATUS-RU.md,studio/CHECKLIST-RU.md,studio/MEASURE-RU.md Veyra-Together
           python studio/package_native.py
           if (Test-Path Veyra-Together/WebView2) { throw 'WebView2 must not be bundled' }
           7z a -tzip -mx=9 -mm=Deflate -mfb=258 -mpass=3 -bso0 portable.zip Veyra-Together
@@ -86,7 +86,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-9.3.2-Alpha-NVIDIA-win64-portable
+          name: Veyra-Together-10.0-Alpha-NVIDIA-win64-portable
           path: portable.zip
           retention-days: 14
           compression-level: 0
@@ -94,7 +94,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-9.3.2-Alpha-update
+          name: Veyra-Together-10.0-Alpha-update
           path: update-pack.zip
           retention-days: 14
           compression-level: 0
@@ -104,12 +104,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          $file='Veyra-Together-9.3.2-Alpha-NVIDIA-win64-portable.zip'
-          $tag='v9.3.2-alpha.1'
-          $pack='Veyra-Together-9.3.2-Alpha-update.zip'
+          $file='Veyra-Together-10.0-Alpha-NVIDIA-win64-portable.zip'
+          $tag='v10.0.0-alpha.1'
+          $pack='Veyra-Together-10.0-Alpha-update.zip'
           Move-Item portable.zip $file
           Move-Item update-pack.zip $pack
           $hash=(Get-FileHash $file).Hash.ToLower()
           $packHash=(Get-FileHash $pack).Hash.ToLower()
-          Add-Content portable932-notes.md "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
-          gh release create $tag $file $pack --target $env:GITHUB_SHA --prerelease --title "Veyra Together 9.3.2 Alpha · NVIDIA x64 · автопереподключение и RTP-плеер" --notes-file portable932-notes.md
+          Add-Content portable100-notes.md "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
+          gh release create $tag $file $pack --target $env:GITHUB_SHA --prerelease --title "Veyra Together 10.0 Alpha · NVIDIA x64 · гость без браузера" --notes-file portable100-notes.md

@@ -126,14 +126,6 @@ func (b *bridge) fastSocket(w http.ResponseWriter, r *http.Request, origin, secr
 	if ws.ReadJSON(&req) != nil || req.Op != "host" && req.Op != "guest" {
 		return
 	}
-	role := 0
-	if req.Op == "guest" {
-		role = 1
-	}
-	if !fastBusy[role].CompareAndSwap(false, true) {
-		return
-	}
-	defer fastBusy[role].Store(false)
 	ws.SetReadDeadline(time.Time{})
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -144,6 +136,44 @@ func (b *bridge) fastSocket(w http.ResponseWriter, r *http.Request, origin, secr
 		ws.SetWriteDeadline(time.Now().Add(time.Second))
 		return ws.WriteJSON(v) == nil
 	}
+	host := req.Op == "host"
+	in := make(chan fastRequest, 4)
+	go func() {
+		defer cancel()
+		for {
+			typ, data, err := ws.ReadMessage()
+			if err != nil {
+				return
+			}
+			if typ == websocket.BinaryMessage && len(data) == len(report{}) && !host {
+				sender.setOverlay(report(data))
+				continue
+			}
+			var m fastRequest
+			if typ != websocket.TextMessage || json.Unmarshal(data, &m) != nil {
+				return
+			}
+			select {
+			case in <- m:
+			default:
+			}
+		}
+	}()
+	b.fastLink(ctx, req, emit, in)
+}
+
+// fastLink runs one native input connection for the panel's WebSocket or for
+// the native guest (10.0). emit receives {"sdp"}, {"state"} and {"stats"};
+// in carries the answer (owner) and gate changes (guest).
+func (b *bridge) fastLink(ctx context.Context, req fastRequest, emit func(any) bool, in <-chan fastRequest) {
+	role := 0
+	if req.Op == "guest" {
+		role = 1
+	}
+	if !fastBusy[role].CompareAndSwap(false, true) {
+		return
+	}
+	defer fastBusy[role].Store(false)
 	host := req.Op == "host"
 	pc, err := fastPC(req.ICE, req.LAN)
 	if err != nil {
@@ -209,28 +239,6 @@ func (b *bridge) fastSocket(w http.ResponseWriter, r *http.Request, origin, secr
 	if err != nil || !emit(map[string]string{"sdp": sdp}) {
 		return
 	}
-	in := make(chan fastRequest, 4)
-	go func() {
-		defer cancel()
-		for {
-			typ, data, err := ws.ReadMessage()
-			if err != nil {
-				return
-			}
-			if typ == websocket.BinaryMessage && len(data) == len(report{}) && !host {
-				sender.setOverlay(report(data))
-				continue
-			}
-			var m fastRequest
-			if typ != websocket.TextMessage || json.Unmarshal(data, &m) != nil {
-				return
-			}
-			select {
-			case in <- m:
-			default:
-			}
-		}
-	}()
 	deadline := time.NewTimer(20 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(time.Second)

@@ -186,6 +186,21 @@ func localControllers(w http.ResponseWriter, r *http.Request, origin, secret str
 			effects <- [8]byte(buf)
 		}
 	}()
+	runPads(done, effects, func(state []sdlState) bool {
+		ws.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+		return ws.WriteJSON(state) == nil
+	}, func(slot uint32, ok bool) bool {
+		ws.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+		return ws.WriteJSON(map[string]any{"effect": slot, "ok": ok}) == nil
+	})
+}
+
+// runPads owns SDL3 on a locked OS thread until done closes: it polls the
+// gamepads, drives the native input sender and plays rumble effects
+// (slot u32 LE | low u8 | high u8 | ms u16 LE). publish gets every changed
+// list of gamepads; returning false stops the loop. Used by the panel's
+// /controllers socket and by the native guest (10.0).
+func runPads(done <-chan struct{}, effects <-chan [8]byte, publish func([]sdlState) bool, effected func(uint32, bool) bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	exe, err := os.Executable()
@@ -243,8 +258,7 @@ func localControllers(w http.ResponseWriter, r *http.Request, origin, secret str
 			if ok {
 				running = slot
 			}
-			ws.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
-			if ws.WriteJSON(map[string]any{"effect": slot, "ok": ok}) != nil {
+			if effected != nil && !effected(slot, ok) {
 				return
 			}
 		case now := <-timer.C:
@@ -278,8 +292,7 @@ func localControllers(w http.ResponseWriter, r *http.Request, origin, secret str
 			if native && len(previous) == len(state) && now.Sub(last) < 33*time.Millisecond {
 				continue
 			}
-			ws.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
-			if ws.WriteJSON(state) != nil {
+			if !publish(state) {
 				return
 			}
 			previous = state

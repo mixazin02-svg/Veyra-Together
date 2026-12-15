@@ -9,6 +9,29 @@ Rectangle {
     id: hub
     property bool choosing: true
     onChoosingChanged: scroll.contentY = 0
+    // 10.0: the native guest (no WebView2) when VeyraLink offers it
+    property bool guesting: false
+    onGuestingChanged: { scroll.contentY = 0; if (guesting) guestCall({ op: "pads" }) }
+    readonly property bool nativeGuest: !!vyView && typeof vyView.guest === "function"
+    property var gs: ({ phase: "idle", pads: [], slot: -1, volume: 100 })
+    property string guestRoute: "auto"
+    function guestCall(cmd) {
+        if (!nativeGuest) return
+        try { gs = JSON.parse(vyView.guest(JSON.stringify(cmd))) } catch (e) {}
+    }
+    readonly property bool guestLive: ["connecting", "check", "waiting", "playing", "resuming"].indexOf(gs.phase) >= 0
+    readonly property var guestPad: {
+        const pads = gs.pads || []
+        for (let i = 0; i < pads.length; i++) if (gs.slot < 0 || pads[i].slot === gs.slot) return pads[i]
+        return null
+    }
+    Timer {
+        interval: hub.guestLive ? 250 : 400
+        running: hub.guesting && hub.visible
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: hub.guestCall({ op: "state" })
+    }
     color: bg
     signal page(string route)
     signal classic()
@@ -50,7 +73,7 @@ Rectangle {
             color: b.highlight ? (b.hovered ? Qt.lighter(hub.mint, 1.12) : hub.mint) : b.hovered ? (hub.light ? "#e7eaee" : "#343a42") : b.flat ? "transparent" : (hub.light ? "#ffffff" : "#282c32")
             border.width: b.visualFocus ? 2 : 0
             border.color: "#95aaff"
-            opacity: b.down ? 0.7 : 1
+            opacity: !b.enabled ? 0.45 : b.down ? 0.7 : 1
         }
         contentItem: Item {
             Row {
@@ -169,6 +192,190 @@ Rectangle {
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
     }
+    component Card: Rectangle {
+        radius: 16
+        color: hub.light ? "#ffffff" : "#181b1f"
+        border.color: hub.line
+    }
+    component Stat: Column {
+        property string label
+        property string value
+        property color tint: hub.ink
+        spacing: 3
+        LabelText { text: parent.label; color: hub.dim; font.pixelSize: 12 }
+        LabelText { text: parent.value; color: parent.tint; font.pixelSize: 15; font.weight: Font.DemiBold }
+    }
+    // 10.0: the native guest screen (stage 1 of the plan without WebView2)
+    component GuestPanel: GridLayout {
+        id: gp
+        columns: hub.slim ? 1 : 2
+        columnSpacing: 14
+        rowSpacing: 12
+        readonly property var pad: hub.guestPad
+        readonly property bool pressed: !!pad && (pad.buttons !== 0 || pad.axes.some((a, i) => i < 4 ? Math.abs(a) > 9000 : a > 3000))
+        Card {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: 268
+            Column {
+                anchors.fill: parent; anchors.margins: 20; spacing: 12
+                Row {
+                    spacing: 8
+                    Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: gp.pad ? hub.mint : "#a8b8b4" }
+                    LabelText { text: gp.pad ? (gp.pressed ? "Ввод обнаружен" : "Геймпад найден") : "Подключите геймпад"; color: gp.pad ? hub.mintInk : hub.dim; font.pixelSize: 13; font.weight: Font.DemiBold }
+                }
+                Canvas {
+                    id: padArt
+                    width: parent.width; height: 132
+                    property var p: gp.pad
+                    property color c: hub.mint
+                    onPChanged: requestPaint()
+                    onCChanged: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onPaint: {
+                        const g = getContext("2d")
+                        g.reset()
+                        const s = Math.min(width / 260, height / 132)
+                        g.translate((width - 260 * s) / 2, 0); g.scale(s, s)
+                        g.lineWidth = 2.4; g.strokeStyle = hub.light ? "#9aa6a2" : "#56625f"; g.fillStyle = hub.light ? "#eef2f1" : "#22282a"
+                        g.beginPath()
+                        g.moveTo(70, 12); g.lineTo(190, 12)
+                        g.bezierCurveTo(228, 12, 244, 40, 250, 80); g.bezierCurveTo(256, 122, 226, 132, 206, 106)
+                        g.lineTo(186, 86); g.lineTo(74, 86); g.lineTo(54, 106)
+                        g.bezierCurveTo(34, 132, 4, 122, 10, 80); g.bezierCurveTo(16, 40, 32, 12, 70, 12)
+                        g.closePath(); g.fill(); g.stroke()
+                        const b = p ? p.buttons : 0, ax = p ? p.axes : [0, 0, 0, 0, 0, 0]
+                        const on = (i) => (b & (1 << i)) !== 0
+                        const dot = (x, y, r, lit) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = lit ? c : (hub.light ? "#cfd8d5" : "#3a4442"); g.fill() }
+                        // face buttons: bottom, right, left, top (A B X Y)
+                        dot(196, 58, 7, on(0)); dot(212, 42, 7, on(1)); dot(180, 42, 7, on(2)); dot(196, 26, 7, on(3))
+                        // d-pad
+                        dot(64, 30, 5, on(12)); dot(64, 54, 5, on(13)); dot(52, 42, 5, on(14)); dot(76, 42, 5, on(15))
+                        // sticks follow the axes
+                        const stick = (x, y, sx, sy, lit) => {
+                            g.beginPath(); g.arc(x, y, 14, 0, 7); g.strokeStyle = hub.light ? "#9aa6a2" : "#56625f"; g.stroke()
+                            dot(x + 9 * sx / 32768, y + 9 * sy / 32768, 7, lit || Math.abs(sx) > 9000 || Math.abs(sy) > 9000)
+                        }
+                        stick(98, 64, ax[0], ax[1], on(10)); stick(162, 64, ax[2], ax[3], on(11))
+                        // triggers and bumpers
+                        g.fillStyle = c
+                        g.globalAlpha = 0.25 + 0.75 * Math.max(0, ax[4]) / 32767; g.fillRect(52, 0, 34, 6)
+                        g.globalAlpha = 0.25 + 0.75 * Math.max(0, ax[5]) / 32767; g.fillRect(174, 0, 34, 6)
+                        g.globalAlpha = 1
+                        dot(80, 14, 4, on(4)); dot(180, 14, 4, on(5))
+                    }
+                }
+                LabelText { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: gp.pad ? gp.pad.name : "USB или Bluetooth: Xbox, DualSense, Switch Pro и другие"; color: gp.pad ? hub.ink : hub.dim; font.weight: gp.pad ? Font.DemiBold : Font.Normal; font.pixelSize: 13 }
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 6
+                    Btn { flat: true; glyph: "gamepad"; text: "Тест вибрации"; enabled: !!gp.pad; onClicked: hub.guestCall({ op: "rumble" }) }
+                    Btn {
+                        visible: (hub.gs.pads || []).length > 1; flat: true; glyph: "right"; text: "Другой геймпад"
+                        onClicked: {
+                            const pads = hub.gs.pads, cur = gp.pad ? pads.findIndex(x => x.slot === gp.pad.slot) : -1
+                            hub.guestCall({ op: "slot", slot: pads[(cur + 1) % pads.length].slot })
+                        }
+                    }
+                }
+            }
+        }
+        Card {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: 268
+            // before the session: code and connect
+            Column {
+                visible: !hub.guestLive
+                anchors.fill: parent; anchors.margins: 20; spacing: 12
+                LabelText { text: "Код комнаты"; color: hub.dim; font.pixelSize: 13 }
+                TextField {
+                    id: codeField
+                    objectName: "guestCode"
+                    width: parent.width
+                    height: 56
+                    placeholderText: "000 000"
+                    inputMethodHints: Qt.ImhDigitsOnly
+                    validator: RegularExpressionValidator { regularExpression: /[0-9 ]{0,7}/ }
+                    font.family: "Segoe UI"; font.pixelSize: 26; font.weight: Font.DemiBold; font.letterSpacing: 6
+                    color: hub.ink
+                    placeholderTextColor: hub.light ? "#b4bcc4" : "#4b525b"
+                    background: Rectangle { radius: 12; color: hub.light ? "#f1f3f6" : "#0f1113"; border.color: codeField.activeFocus ? hub.mint : hub.line; border.width: codeField.activeFocus ? 2 : 1 }
+                    leftPadding: 16
+                    onAccepted: connectBtn.clicked()
+                }
+                Row {
+                    spacing: 6
+                    LabelText { text: "Сеть"; color: hub.dim; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter; rightPadding: 6 }
+                    Repeater {
+                        model: [{ v: "auto", t: "Интернет" }, { v: "lan", t: "Локальная сеть" }]
+                        Btn { flat: hub.guestRoute !== modelData.v; text: modelData.t; implicitHeight: 32; onClicked: hub.guestRoute = modelData.v }
+                    }
+                }
+                Btn {
+                    id: connectBtn
+                    objectName: "guestConnect"
+                    width: parent.width
+                    highlight: true; glyph: "right"; text: "Подключиться"
+                    enabled: codeField.text.replace(/\D/g, "").length === 6
+                    onClicked: hub.guestCall({ op: "start", code: codeField.text, route: hub.guestRoute })
+                }
+                LabelText {
+                    width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
+                    text: "Нужна панель в браузере (клавиатура, TURN, другие кодеки)? "
+                }
+                LabelText {
+                    text: "Открыть панель Together"; color: hub.mintInk; font.pixelSize: 12; font.underline: true
+                    TapHandler { onTapped: hub.open("join") }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                }
+            }
+            // during the session
+            Column {
+                visible: hub.guestLive
+                anchors.fill: parent; anchors.margins: 20; spacing: 14
+                Row {
+                    spacing: 18
+                    Stat { label: "Комната"; value: hub.gs.room || "—" }
+                    Stat { label: hub.gs.resumed ? "Сверка · ключ ✓" : "Сверка"; value: hub.gs.check ? hub.gs.check.slice(0, 3) + " " + hub.gs.check.slice(3) : "······"; tint: hub.mintInk }
+                    Stat { label: "RTT"; value: hub.gs.rtt ? hub.gs.rtt + " мс" : "—" }
+                }
+                Row {
+                    spacing: 18
+                    Stat { label: "Видео"; value: hub.gs.frames ? Math.round(hub.gs.fps) + " к/с · " + hub.gs.rate.toFixed(1) + " Мбит/с" : "ждём кадры" }
+                    Stat { label: "Ввод"; value: hub.gs.armed ? (hub.gs.input === "native" ? "напрямую" : "через канал сеанса") + (hub.gs.inputRtt ? " · " + hub.gs.inputRtt + " мс" : "") + (hub.gs.pollHz ? " · " + hub.gs.pollHz + " Гц" : "") : "у владельца"; tint: hub.gs.armed ? hub.mintInk : hub.ink }
+                }
+                Row {
+                    spacing: 10
+                    visible: !!hub.gs.audio
+                    Btn { flat: true; implicitHeight: 34; glyph: "music"; text: hub.gs.muted ? "Включить звук" : "Выключить звук"; onClicked: hub.guestCall({ op: "audio", mute: !hub.gs.muted }) }
+                    Slider {
+                        width: 130; from: 0; to: 100; stepSize: 5
+                        value: hub.gs.volume
+                        anchors.verticalCenter: parent.verticalCenter
+                        onPressedChanged: if (!pressed) hub.guestCall({ op: "audio", volume: Math.round(value) })
+                    }
+                }
+                LabelText { visible: !!hub.gs.player; width: parent.width; text: hub.gs.player || ""; color: hub.dim; font.pixelSize: 11; elide: Text.ElideRight }
+                Row {
+                    spacing: 9
+                    Btn { objectName: "guestEnd"; glyph: "x"; text: "Завершить"; onClicked: hub.guestCall({ op: "stop" }) }
+                    Btn {
+                        flat: true; glyph: "info"; text: copied ? "Скопировано" : "Данные для замера"
+                        property bool copied: false
+                        // MEASURE-RU.md: versions, RTT, input and video counters as JSON in the clipboard
+                        onClicked: {
+                            clip.text = hub.vyView.guest(JSON.stringify({ op: "measure" }))
+                            clip.selectAll(); clip.copy(); clip.text = ""
+                            copied = true; copiedTimer.restart()
+                        }
+                        Timer { id: copiedTimer; interval: 1800; onTriggered: parent.copied = false }
+                        TextEdit { id: clip; visible: false }
+                    }
+                }
+            }
+        }
+    }
     Canvas {
         // Same soft glow as the Together panel (style.css, body background).
         anchors.fill: parent
@@ -213,15 +420,15 @@ Rectangle {
                 LabelText { text: "Veyra Together"; font.pixelSize: 22; font.weight: Font.DemiBold; font.letterSpacing: -0.5 }
                 Rectangle {
                     implicitWidth: ver.implicitWidth + 14; implicitHeight: 21; radius: 6; color: hub.light ? "#e3e7ec" : "#2a2f35"
-                    LabelText { id: ver; anchors.centerIn: parent; text: "9.3.2 α"; font.pixelSize: 11; color: hub.dim }
+                    LabelText { id: ver; anchors.centerIn: parent; text: "10.0 α"; font.pixelSize: 11; color: hub.dim }
                 }
                 Item { Layout.fillWidth: true }
-                Btn { visible: !hub.choosing; objectName:"backRoles"; text: hub.narrow ? "Роли" : "Сменить роль"; glyph:"layers"; flat:true; onClicked: hub.choosing = true }
-                Btn { visible: !hub.choosing && !hub.narrow; text: hub.narrow ? "" : "Настройки"; glyph: "settings"; flat: true; objectName: "settings"; Accessible.name: "Настройки"; onClicked: hub.page("set") }
+                Btn { visible: !hub.choosing && !hub.guestLive; objectName:"backRoles"; text: hub.narrow ? "Роли" : "Сменить роль"; glyph:"layers"; flat:true; onClicked: { hub.guesting = false; hub.choosing = true } }
+                Btn { visible: !hub.choosing && !hub.guesting && !hub.narrow; text: hub.narrow ? "" : "Настройки"; glyph: "settings"; flat: true; objectName: "settings"; Accessible.name: "Настройки"; onClicked: hub.page("set") }
             }
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(hub.slim ? 234 : 278, (hub.choosing ? chooseText.implicitHeight : ownerText.implicitHeight) + 48)
+                Layout.preferredHeight: Math.max(hub.slim ? 234 : 278, (hub.choosing ? chooseText.implicitHeight : hub.guesting ? guestText.implicitHeight : ownerText.implicitHeight) + 48)
                 radius: 21
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
@@ -286,8 +493,26 @@ Rectangle {
                     LabelText { width: parent.width; text: "Если Xbox подключён к этому ПК, выбери владельца. Есть код от друга? Заходи как гость."; color: hub.sub; wrapMode: Text.Wrap; font.pixelSize: 15; lineHeight: 1.25 }
                 }
                 Column {
+                    id: guestText
+                    visible: hub.guesting
+                    x: hub.slim ? 21 : 34
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width * (hub.narrow ? 1 : 0.61) - x*2
+                    spacing: 13
+                    LabelText { text: "ГОСТЬ · БЕЗ БРАУЗЕРА"; color: hub.mintInk; font.pixelSize: 12; font.letterSpacing: 1.8; font.weight: Font.DemiBold }
+                    LabelText {
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: hub.gs.phase === "playing" ? (hub.gs.armed ? "Вы управляете" : "Идёт показ") : hub.gs.phase === "check" ? "Сверьте число" : hub.gs.phase === "resuming" ? "Переподключение" : hub.guestLive ? "Подключение…" : "Войти по коду"
+                        font.pixelSize: hub.slim ? 27 : 36; font.weight: Font.DemiBold; font.letterSpacing: -0.7
+                    }
+                    LabelText {
+                        width: parent.width; color: hub.gs.error ? "#ff9d94" : hub.sub; wrapMode: Text.Wrap; maximumLineCount: 4; font.pixelSize: 15; lineHeight: 1.2
+                        text: hub.gs.error || hub.gs.text || "Введите шесть цифр от владельца. Видео откроется в окне плеера, звук игры — без браузера и WebView2."
+                    }
+                }
+                Column {
                     id: ownerText
-                    visible: !hub.choosing
+                    visible: !hub.choosing && !hub.guesting
                     x: hub.slim ? 21 : 34
                     width: parent.width - x*2
                     anchors.verticalCenter: parent.verticalCenter
@@ -338,10 +563,11 @@ Rectangle {
                 columnSpacing: 14
                 rowSpacing: 12
                 Tile { objectName:"chooseHost"; glyph:"cast"; art:"owner"; text:"Я владелец"; hint:"Настроить Xbox и пригласить друга"; onClicked: hub.choosing = false }
-                Tile { objectName:"chooseGuest"; glyph:"gamepad"; art:"guest"; tint:"#b8b1ff"; text:"Я гость"; hint:"Ввести код и проверить геймпад"; onClicked: hub.open("join") }
+                Tile { objectName:"chooseGuest"; glyph:"gamepad"; art:"guest"; tint:"#b8b1ff"; text:"Я гость"; hint:"Ввести код и проверить геймпад"; onClicked: hub.nativeGuest ? (hub.choosing = false, hub.guesting = true) : hub.open("join") }
             }
+            GuestPanel { visible: hub.guesting; Layout.fillWidth: true }
             GridLayout {
-                visible: !hub.choosing
+                visible: !hub.choosing && !hub.guesting
                 Layout.fillWidth: true; columns: hub.slim ? 2 : 4; columnSpacing: 12; rowSpacing: 12
                 Tile { objectName:"host"; glyph:"cast"; art:"invite"; primary: true; text:"Пригласить друга"; hint:"Создать комнату"; onClicked: hub.open("host") }
                 Tile { objectName:"join"; glyph:"right"; art:"join"; text:"Стать гостем"; hint:"Войти по коду друга"; tint:"#b8b1ff"; onClicked: hub.open("join") }
@@ -349,7 +575,7 @@ Rectangle {
                 Tile { objectName:"image"; glyph:"sliders"; art:"image"; text:"Изображение"; hint:"Масштаб, цвет и эффекты"; tint:"#f3ca93"; onClicked: hub.page("pro") }
             }
             Flow {
-                visible: !hub.choosing
+                visible: !hub.choosing && !hub.guesting
                 Layout.fillWidth: true; spacing: 4
                 Btn { glyph:"folder"; text:"Файл"; flat:true; onClicked: veyra.openFileDialog() }
                 Btn { glyph:"monitor"; text:"Захват экрана"; flat:true; onClicked: veyra.openScreenCaptureDialog() }

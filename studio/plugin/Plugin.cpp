@@ -53,6 +53,8 @@ public:
     QString accent() const { return accentValue; }
     bool light() const { return lightValue; }
     QString lang() const { return langValue; }
+    // 10.0 native guest: JSON command in, state out (see guest.go).
+    Q_INVOKABLE QString guest(const QString& json) { return veyra::link::guestCall(json); }
     TogetherBridge() : handle(veyra::link::createAction(this)) {
         // The bridge renames view.json into place: watch the folder and the file.
         connect(&watcher,&QFileSystemWatcher::directoryChanged,this,[this]{ watchView(); readView(); });

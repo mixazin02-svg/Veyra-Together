@@ -256,7 +256,9 @@ const input8 = (() => {
   function hud() {
     const r = state === 'open' && goStats?.rttMs?.n ? goStats.rttMs : summary(jsRTT)
     if (!r.n) return ''
-    return 'Ввод RTT ' + Math.round(r.p50) + ' / ' + Math.round(r.p95) + ' / ' + Math.round(r.p99) + ' мс' + (state === 'open' ? ' · нативный' : '')
+    // 10.0: the real SDL poll rate on the native path, for latency measurements
+    const poll = state === 'open' && goStats?.pollMs?.n > 20 && goStats.pollMs.p50 > 0 ? ' · опрос ' + Math.round(1000 / goStats.pollMs.p50) + ' Гц' : ''
+    return 'Ввод RTT ' + Math.round(r.p50) + ' / ' + Math.round(r.p95) + ' / ' + Math.round(r.p99) + ' мс' + (state === 'open' ? ' · нативный' : '') + poll
   }
   return {
     packet,

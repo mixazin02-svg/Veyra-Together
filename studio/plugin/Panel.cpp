@@ -26,7 +26,9 @@ namespace veyra::link {
 namespace {
 using StartFn = int (*)(char*, int);
 using StateFn = void (*)(int);
+using GuestFn = int (*)(const char*, char*, int);
 StateFn state = nullptr;
+GuestFn guestFn = nullptr;
 std::wstring localPage;
 QString runtimePath() {
     return QDir::cleanPath(QCoreApplication::applicationDirPath()+QStringLiteral("/../WebView2"));
@@ -58,6 +60,7 @@ bool initialize() {
     dll->setLoadHints(QLibrary::PreventUnloadHint);
     const auto start = reinterpret_cast<StartFn>(dll->resolve("VeyraStart"));
     state = reinterpret_cast<StateFn>(dll->resolve("VeyraPanel"));
+    guestFn = reinterpret_cast<GuestFn>(dll->resolve("VeyraGuest"));
     char data[256]{};
     if (!start || !state || start(data, static_cast<int>(sizeof data)) != 1) return false;
     const auto fields = QByteArray(data).split('\n');
@@ -225,6 +228,14 @@ public:
     ~Panel() override { shutdown(); }
 };
 QPointer<Panel> panel;
+}
+// 10.0: the native guest screen talks to VeyraLink directly, without WebView2.
+QString guestCall(const QString& json) {
+    if (!guestFn) return QStringLiteral("{\"phase\":\"unavailable\"}");
+    QByteArray in = json.toUtf8();
+    QByteArray out(65536, '\0');
+    const int n = guestFn(in.constData(), out.data(), static_cast<int>(out.size()));
+    return n > 0 ? QString::fromUtf8(out.constData(), n) : QStringLiteral("{}");
 }
 QAction* createAction(QObject* parent) {
     auto* action = new QAction(parent);

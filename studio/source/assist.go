@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-const togetherVersion = "9.3.2-alpha.1"
+const togetherVersion = "10.0.0-alpha.1"
 
 const releasesAPI = "https://api.github.com/repos/mixazin02-svg/Veyra-Together/releases?per_page=8"
 const releasesPage = "https://github.com/mixazin02-svg/Veyra-Together/releases"
@@ -355,6 +355,10 @@ func (b *bridge) assistRoutes(w http.ResponseWriter, r *http.Request) bool {
 		b.problemReport(w, r)
 	case "/report-reveal":
 		revealReport(w)
+	case "/ng":
+		body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(guest.command(body))
 	case "/log":
 		body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 2048))
 		logEvent("panel: %s", strings.ToValidUTF8(string(body), "?"))

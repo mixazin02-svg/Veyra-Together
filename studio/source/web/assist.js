@@ -31,7 +31,7 @@ window.assist = (() => {
   const toast = (...a) => window.ui93?.toast(...a)
   const owner = () => typeof host !== 'undefined' && host
   const guestOnly = typeof browserGuest !== 'undefined' && browserGuest
-  const VERSION = '9.3.2-alpha.1'
+  const VERSION = '10.0.0-alpha.1'
   const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
   const icons = {
     help: icon('<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>'),
@@ -488,7 +488,6 @@ window.assist = (() => {
       metrics: [...($('metrics')?.children || [])].map((n) => n.textContent),
       health: window.ui93?.health?.(),
       series: window.ui93?.series?.(),
-      voice: window.vtVoice?.state?.(),
       toasts,
       jsErrors,
       recent: store.get(recentKey, []).slice(0, 5).map(({ fid, ...r }) => r),
@@ -632,7 +631,6 @@ window.assist = (() => {
       [$('video')?.muted ? 'Включить звук' : 'Выключить звук', () => $('mute')?.click()],
       ['Статистика сети', () => $('hudButton')?.click()],
     ]
-    if (window.vtVoice?.available?.()) items.push([window.vtVoice.state().mic ? 'Выключить микрофон' : 'Включить микрофон', () => window.vtVoice.toggle()])
     items.push(['Весь экран', () => $('full')?.onclick?.()], ['Настройки игрока', () => window.ui93?.drawer(true)], ['Справка', () => help()], ['Завершить сеанс', () => $('end')?.click(), 'danger'])
     return items
   }
@@ -704,13 +702,12 @@ window.assist = (() => {
     const s = sheet('Справка', 'help')
     const keys = [
       ['F3 или Shift+Tab', 'Статистика сети и графики RTT/битрейта'],
-      ['T (удерживать)', 'Нажми и говори — голосовой чат'],
       ['Esc', 'Закрыть меню, панель или выйти из полноэкранного режима'],
       ['Ctrl+Alt+F12 (удерживать)', 'Аварийно остановить управление Xbox (владелец)'],
       ['?  или  F1', 'Эта справка'],
     ]
     const pad = [
-      ['View + Menu (удерживать)', 'Меню сеанса на геймпаде у гостя: звук, статистика, микрофон, завершение'],
+      ['View + Menu (удерживать)', 'Меню сеанса на геймпаде у гостя: звук, статистика, завершение'],
       ['Крестовина / A / B', 'Выбор, выполнить, назад в меню сеанса'],
     ]
     const table = (rows) => {

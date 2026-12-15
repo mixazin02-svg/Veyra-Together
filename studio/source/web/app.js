@@ -51,7 +51,6 @@ async function api(path, body = null) {
 async function finish(reason = '', resume = false) {
   if (ending) return
   window.assist?.ended(reason, resume)
-  window.vtVoice?.close()
   ending = true
   clearTimeout(resumeTimer)
   nativeVideo.stop()
@@ -701,9 +700,8 @@ async function sendApprovedStream(){
 async function receive(m) {
   if (!m || typeof m !== 'object' || ending) return
   if(m.vt6){nativeVideo.handle(m);return}
-  // 9.3.2: voice and session details (assist.js, voice.js)
+  // 9.3.2: session details (assist.js)
   if (m.vx && typeof m.vx === 'object') {
-    window.vtVoice?.message(m.vx)
     window.assist?.message(m.vx)
     return
   }

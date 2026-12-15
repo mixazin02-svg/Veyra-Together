@@ -1,8 +1,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +22,21 @@ func TestPanelHarness(t *testing.T) {
 	}
 	startOnce.Do(start)
 	fmt.Println("URL", uiURL)
+	// 10.0 native guest: VT_NG_SINK=dir stores what VTPlay and the audio sink would get.
+	if dir := os.Getenv("VT_NG_SINK"); dir != "" {
+		openVideoFeed = func(ctx context.Context, gpu bool) (*videoFeed, error) {
+			f, err := os.Create(filepath.Join(dir, "video.h264"))
+			if err != nil {
+				return nil, err
+			}
+			return &videoFeed{w: f, stats: &rtpStats{}, line: &atomic.Value{}, alive: func() bool { return true }, close: func() { f.Close() }}, nil
+		}
+		n := 0
+		openAudioSink = func(ctx context.Context, volume int) (io.WriteCloser, error) {
+			n++
+			return os.Create(filepath.Join(dir, fmt.Sprintf("audio%d-v%d.ogg", n, volume)))
+		}
+	}
 	if role == "owner" {
 		c, _, err := websocket.DefaultDialer.Dial("ws://127.0.0.1:"+playerPort+"/v2", nil)
 		if err != nil {

@@ -27,3 +27,23 @@ func VeyraPanel(open C.int) {
 	current.stop()
 	current.ended = open == 0
 }
+
+// VeyraGuest is the native guest's interface for Qt (10.0): a JSON command in
+// ({"op":"state"|"start"|"stop"|"pads"|"slot"|"audio"|"rumble", …}), the
+// guest state as JSON out. Returns the length written, 0 if out is too small.
+//
+//export VeyraGuest
+func VeyraGuest(in *C.char, out *C.char, capacity C.int) (n C.int) {
+	defer guard("VeyraGuest")
+	startOnce.Do(start)
+	var cmd []byte
+	if in != nil {
+		cmd = []byte(C.GoString(in))
+	}
+	res := guest.command(cmd)
+	if out == nil || int(capacity) <= len(res) {
+		return 0
+	}
+	copy(unsafe.Slice((*byte)(unsafe.Pointer(out)), len(res)+1), append(res, 0))
+	return C.int(len(res))
+}
