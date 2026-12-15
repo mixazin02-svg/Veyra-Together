@@ -1538,7 +1538,7 @@ VPage {
                     LabelText { text: "Veyra Together"; font.pixelSize: 22; font.weight: Font.DemiBold; font.letterSpacing: -0.5 }
                     Rectangle {
                         implicitWidth: ver.implicitWidth + 14; implicitHeight: 21; radius: 6; color: hub.light ? "#e3e7ec" : "#2a2f35"
-                        LabelText { id: ver; anchors.centerIn: parent; text: "10.6.1 α"; font.pixelSize: 11; color: hub.dim }
+                        LabelText { id: ver; anchors.centerIn: parent; text: "10.6.2 α"; font.pixelSize: 11; color: hub.dim }
                     }
                     Item { Layout.fillWidth: true }
                     // 10.2: a guest without the panel chooses the language here (view.json)

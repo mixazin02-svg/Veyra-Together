@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestPadView: what the owner shows from the report equals the guest's own picture.
@@ -65,4 +66,17 @@ func TestOwnerFreshBridge(t *testing.T) {
 	}
 	current = nil
 	freshBridge() // no bridge yet: nothing to do
+}
+
+// TestOwnerBeatBeforeReady: the video starts before the session is ready, so
+// the owner keeps the bridge alive from the open channel on (10.6.2).
+func TestOwnerBeatBeforeReady(t *testing.T) {
+	old := current
+	defer func() { current = old }()
+	current = &bridge{beat: time.Now().Add(-time.Minute)}
+	s := &ownerSession{open: true, o: &nativeOwner{}}
+	s.second()
+	if time.Since(current.beat) > time.Second {
+		t.Fatal("beat not refreshed before ready")
+	}
 }

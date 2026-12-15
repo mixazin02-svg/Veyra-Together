@@ -44,6 +44,26 @@ func TestPanelHarness(t *testing.T) {
 	// 10.2 native owner: Native RTP from an H.264 file instead of VTEncode.
 	if file := os.Getenv("VT_OWNER_H264"); file != "" {
 		ownerVideo = func(ctx context.Context, b *bridge, r vidRequest, in <-chan vidRequest, emit func(any) bool, fail func(string)) {
+			// The watchdog of serveRTP (video7_windows.go): a session that is
+			// ended or has no heartbeat for 10 s stops the video (10.6.2).
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			go func() {
+				for range time.Tick(time.Second) {
+					b.Lock()
+					ended := b.ended || time.Since(b.beat) > 10*time.Second
+					b.Unlock()
+					if ctx.Err() != nil {
+						return
+					}
+					if ended {
+						fmt.Println("HARNESS watchdog: session ended")
+						fail("Сеанс прерван или окно свёрнуто.")
+						cancel()
+						return
+					}
+				}
+			}()
 			harnessVideo(ctx, file, r, in, emit, fail)
 		}
 	}

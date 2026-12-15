@@ -1291,7 +1291,11 @@ func (s *ownerSession) second() {
 	if !s.open {
 		return
 	}
-	if b := current; b != nil && s.ready {
+	// 10.6.2: from the open data channel, not from "ready": the video starts
+	// when the friend accepts it, before the media answer makes the session
+	// ready, and serveRTP stops it when the beat is older than 10 s. Before
+	// 10.5 the panel's heartbeat covered that gap.
+	if b := current; b != nil {
 		b.Lock()
 		b.beat = time.Now()
 		b.Unlock()
