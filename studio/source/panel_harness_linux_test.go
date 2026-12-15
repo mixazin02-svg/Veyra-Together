@@ -41,6 +41,46 @@ func TestPanelHarness(t *testing.T) {
 			return os.Create(filepath.Join(dir, fmt.Sprintf("audio%d-v%d.ogg", n, volume)))
 		}
 	}
+	// 10.7: the native guest takes Native RTP and only counts the packets,
+	// so two native PCs reach a ready session on Linux.
+	if os.Getenv("VT_NG_RTP") != "" {
+		nativeRTPAvailable = true
+		receiveNativeRTP = func(ctx context.Context, b *bridge, sdp string, gpu bool, relay []rtc.ICEServer, emit func(any) bool) {
+			pc, err := rtpGuestPC(true)
+			if err != nil {
+				emit(map[string]any{"error": err.Error()})
+				return
+			}
+			defer pc.Close()
+			var pkts atomic.Uint64
+			pc.OnTrack(func(t *rtc.TrackRemote, _ *rtc.RTPReceiver) {
+				for {
+					if _, _, err := t.ReadRTP(); err != nil {
+						return
+					}
+					pkts.Add(1)
+				}
+			})
+			if err := applyRTPOffer(pc, sdp); err != nil {
+				emit(map[string]any{"error": err.Error()})
+				return
+			}
+			answer, err := videoDescription(ctx, pc, false)
+			if err != nil {
+				emit(map[string]any{"error": err.Error()})
+				return
+			}
+			emit(map[string]any{"sdp": answer})
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(time.Second):
+					emit(map[string]any{"frames": pkts.Load(), "rate": 1.0, "player": "harness"})
+				}
+			}
+		}
+	}
 	// 10.2 native owner: Native RTP from an H.264 file instead of VTEncode.
 	if file := os.Getenv("VT_OWNER_H264"); file != "" {
 		ownerVideo = func(ctx context.Context, b *bridge, r vidRequest, in <-chan vidRequest, emit func(any) bool, fail func(string)) {

@@ -9,8 +9,9 @@ import (
 	rtc "github.com/pion/webrtc/v4"
 )
 
-// Linux builds run the harness and tests: sinks are replaced by tests.
-const nativeRTPAvailable = false
+// Linux builds run the harness and tests: sinks are replaced by tests
+// (10.7: the harness can also fake the Native RTP receiver).
+var nativeRTPAvailable = false
 
 var openVideoFeed = func(ctx context.Context, gpu bool) (*videoFeed, error) {
 	return nil, errors.New("no player")
@@ -20,7 +21,7 @@ var openAudioSink = func(ctx context.Context, volume int) (io.WriteCloser, error
 	return nil, errors.New("no audio")
 }
 
-func receiveNativeRTP(ctx context.Context, b *bridge, sdp string, gpu bool, relay []rtc.ICEServer, emit func(any) bool) {
+var receiveNativeRTP = func(ctx context.Context, b *bridge, sdp string, gpu bool, relay []rtc.ICEServer, emit func(any) bool) {
 	emit(map[string]any{"error": "Native RTP недоступен"})
 }
 

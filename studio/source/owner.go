@@ -62,7 +62,8 @@ type ownerState struct {
 	VFPS    int          `json:"vfps"`
 	Target  int          `json:"target"` // Mbit/s the encoder aims at
 	Oberon  *oberonState `json:"oberon,omitempty"`
-	Turn    string       `json:"turn"` // 10.5: the saved TURN settings (turn.go), for the owner's screen
+	Turn    string       `json:"turn"`   // 10.5: the saved TURN settings (turn.go), for the owner's screen
+	Friend  string       `json:"friend"` // 10.7: the friend this room waits for (friends.go)
 }
 
 type ownerCommand struct {
@@ -163,6 +164,19 @@ func (o *nativeOwner) command(raw []byte) []byte {
 			on := *c.On
 			o.do(func(s *ownerSession) { s.background(on) })
 		}
+	case "owner-friend":
+		// 10.7: open the room of a friend (friends.go): no code, no check number.
+		f, ok := findFriend(c.Code)
+		if !ok {
+			o.update(func(x *ownerState) { x.Error = "Такого друга нет в списке." })
+			break
+		}
+		route := "auto"
+		if c.Route == "lan" || c.Route == "turn" {
+			route = c.Route
+		}
+		v := videoChoice(c)
+		o.start(ownerConfig{Route: route, Height: v.Height, FPS: v.FPS, Rate: v.Rate, Source: v.Source, Manual: v.Manual, Code: friendRoom(f.Key), Secret: f.Key, Friend: f.Name, Since: time.Now()})
 	case "owner-stop":
 		o.stop("Сеанс завершён.")
 	}
@@ -200,6 +214,7 @@ type ownerConfig struct {
 	Count  int
 	Since  time.Time
 	Invite bool
+	Friend string // 10.7: Secret is this friend's key, Code its room
 }
 
 // videoChoice validates the picture settings of owner-start and owner-set.
@@ -253,6 +268,12 @@ func (o *nativeOwner) start(cfg ownerConfig) {
 	}
 	if cfg.Secret != "" {
 		o.st.Phase, o.st.Text = "resuming", "Ждём друга в той же комнате…"
+	}
+	if cfg.Friend != "" {
+		o.st.Friend, o.st.Code = cfg.Friend, ""
+		if cfg.Count == 0 {
+			o.st.Phase, o.st.Text = "waiting", "Комната для друга «"+cfg.Friend+"» открыта. Пусть он нажмёт «Подключиться» у себя в списке друзей — код не нужен."
+		}
 	}
 	o.mu.Unlock()
 	ownerActive.Store(true)
@@ -568,6 +589,9 @@ func (o *nativeOwner) session(ctx context.Context, cfg ownerConfig, cmds chan fu
 	var wait <-chan time.Time
 	if cfg.Secret != "" {
 		wait = time.After(90 * time.Second)
+		if cfg.Friend != "" && cfg.Count == 0 {
+			wait = time.After(friendHold)
+		}
 	}
 	if cfg.Invite {
 		vc3, msg := s.makeInvite(ctx, bind, watch)
@@ -621,6 +645,9 @@ func (o *nativeOwner) session(ctx context.Context, cfg ownerConfig, cmds chan fu
 		case <-wait:
 			if cfg.Invite {
 				return fail("Время ожидания истекло. Создайте новое приглашение.")
+			}
+			if cfg.Friend != "" && cfg.Count == 0 {
+				return fail("Друг «" + cfg.Friend + "» так и не подключился. Нажмите «Показать» ещё раз, когда он будет готов.")
 			}
 			return fail("Друг не вернулся. Создайте комнату заново.")
 		case m := <-pjIn:
@@ -802,6 +829,9 @@ func (s *ownerSession) connected() bool {
 		x.Text = "Сверьте число с другом. Если совпало, начните показ."
 		if s.cfg.Secret != "" {
 			x.Phase, x.Text = "resuming", "Проверяем ключ прошлого сеанса…"
+			if s.cfg.Friend != "" && s.cfg.Count == 0 {
+				x.Text = "Проверяем ключ друга…"
+			}
 		}
 	})
 	logEvent("owner: connected check=%s", check)
@@ -831,7 +861,13 @@ func (s *ownerSession) checkProof(proof string) {
 	s.o.update(func(x *ownerState) {
 		x.Resumed = true
 		x.Text = "Сеанс восстановлен: ключ совпал. Показ продолжается, управление у вас."
+		if s.cfg.Friend != "" && s.cfg.Count == 0 {
+			x.Text = "Это «" + s.cfg.Friend + "»: ключ друга совпал. Начинаем показ."
+		}
 	})
+	if s.cfg.Friend != "" && s.cfg.Count == 0 {
+		touchFriend(s.cfg.Secret)
+	}
 	s.approve()
 }
 
@@ -881,6 +917,12 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 		s.checkProof(v)
 		return
 	}
+	if raw, ok := m["friend"]; ok {
+		if s.ready {
+			friends.message(raw) // 10.7 (friends.go)
+		}
+		return
+	}
 	if _, ok := m["caps"]; ok {
 		return
 	}
@@ -925,11 +967,17 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 		s.ready = true
 		s.secret = randomHex(32)
 		s.send(map[string]any{"resume": s.secret})
+		o := s.o
+		gen := friends.attach(func(v any) { o.do(func(s *ownerSession) { s.send(v) }) })
+		s.cleanup = append(s.cleanup, func() { friends.detach(gen) })
 		s.o.update(func(x *ownerState) {
 			x.Phase = "live"
 			x.Text = "Идёт показ. Передавайте управление только тому, кому доверяете."
 			if s.resumed {
 				x.Text = "Показ восстановлен. Управление у вас: передайте его снова, когда будете готовы."
+			}
+			if s.cfg.Friend != "" && s.cfg.Count == 0 {
+				x.Text = "Идёт показ · друг «" + s.cfg.Friend + "». Передайте управление, когда будете готовы."
 			}
 		})
 	}

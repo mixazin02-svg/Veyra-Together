@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+// Friends (10.7): add a friend once, then connect without a code.
+//
+// During a verified session one side offers friendship over the session
+// channel ({"friend":{"op":"offer","key":…,"name":…}}), the other accepts
+// ({"op":"accept"}). Both keep the 32-byte key in friends-v10.json. Later
+// one of them presses "Показать" (the native owner opens the room derived
+// from the key) and the other "Подключиться" (the native guest dials that
+// room); both prove the key with the resume proof, so there is no code to
+// send and no check number to compare. Whoever presses first waits.
+
+const friendWait = 5 * time.Minute // the guest keeps trying this long
+const friendHold = 10 * time.Minute
+
+type friendEntry struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Key   string `json:"key"`
+	Added int64  `json:"added"`
+	Last  int64  `json:"last"`
+}
+
+type friendFile struct {
+	Me      string        `json:"me"`
+	Friends []friendEntry `json:"friends"`
+}
+
+type friendView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Last int64  `json:"last"`
+}
+
+type friendOffer struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+type friendHub struct {
+	mu       sync.Mutex
+	incoming *friendOffer // the other side offered friendship
+	outgoing string       // the key we offered
+	note     string
+	send     func(any) // the live session that delivers friend messages
+	gen      uint64
+}
+
+var friends = &friendHub{}
+
+// friendsDir is replaced by tests.
+var friendsDir = func() (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "VeyraTogether"), nil
+}
+
+var friendFileLock sync.Mutex
+
+func loadFriends() friendFile {
+	var f friendFile
+	dir, err := friendsDir()
+	if err != nil {
+		return f
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "friends-v10.json"))
+	if err == nil {
+		json.Unmarshal(data, &f)
+	}
+	ok := f.Friends[:0]
+	for _, x := range f.Friends {
+		if validKey(x.Key) && x.ID != "" {
+			ok = append(ok, x)
+		}
+	}
+	f.Friends = ok
+	return f
+}
+
+func saveFriends(f friendFile) error {
+	dir, err := friendsDir()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	data, _ := json.MarshalIndent(f, "", " ")
+	tmp, err := os.CreateTemp(dir, ".friends-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(data)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), filepath.Join(dir, "friends-v10.json"))
+	}
+	return err
+}
+
+func validKey(k string) bool {
+	if len(k) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(k)
+	return err == nil
+}
+
+// cleanName keeps a short printable name.
+func cleanName(s string) string {
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 {
+			return -1
+		}
+		return r
+	}, s))
+	for utf8.RuneCountInString(s) > 32 {
+		_, n := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-n]
+	}
+	return s
+}
+
+func myName(f friendFile) string {
+	if f.Me != "" {
+		return f.Me
+	}
+	if n := cleanName(os.Getenv("USERNAME")); n != "" {
+		return n
+	}
+	if n := cleanName(os.Getenv("USER")); n != "" {
+		return n
+	}
+	return "Друг"
+}
+
+// friendRoom is the PeerJS room both sides derive from the key.
+func friendRoom(key string) string {
+	m := hmac.New(sha256.New, []byte(key))
+	m.Write([]byte("vt-friend-room"))
+	return "f" + hex.EncodeToString(m.Sum(nil))[:24]
+}
+
+func findFriend(id string) (friendEntry, bool) {
+	friendFileLock.Lock()
+	defer friendFileLock.Unlock()
+	for _, x := range loadFriends().Friends {
+		if x.ID == id {
+			return x, true
+		}
+	}
+	return friendEntry{}, false
+}
+
+// touchFriend notes when the friend was last seen.
+func touchFriend(key string) {
+	friendFileLock.Lock()
+	defer friendFileLock.Unlock()
+	f := loadFriends()
+	for i := range f.Friends {
+		if f.Friends[i].Key == key {
+			f.Friends[i].Last = time.Now().Unix()
+			saveFriends(f)
+			return
+		}
+	}
+}
+
+func addFriend(key, name string) error {
+	friendFileLock.Lock()
+	defer friendFileLock.Unlock()
+	f := loadFriends()
+	name = cleanName(name)
+	if name == "" {
+		name = "Друг"
+	}
+	now := time.Now().Unix()
+	for i := range f.Friends {
+		if f.Friends[i].Key == key {
+			f.Friends[i].Name, f.Friends[i].Last = name, now
+			return saveFriends(f)
+		}
+	}
+	if len(f.Friends) >= 50 {
+		return os.ErrInvalid
+	}
+	f.Friends = append(f.Friends, friendEntry{ID: randomHex(6), Name: name, Key: key, Added: now, Last: now})
+	return saveFriends(f)
+}
+
+// attach is called by a session that became ready; detach when it ends.
+func (h *friendHub) attach(send func(any)) uint64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.gen++
+	h.send, h.incoming, h.outgoing, h.note = send, nil, "", ""
+	return h.gen
+}
+
+func (h *friendHub) detach(gen uint64) {
+	h.mu.Lock()
+	if h.gen == gen {
+		h.send, h.incoming, h.outgoing = nil, nil, ""
+	}
+	h.mu.Unlock()
+}
+
+// message handles {"friend":…} from the other PC.
+func (h *friendHub) message(raw json.RawMessage) {
+	var m struct {
+		Op   string `json:"op"`
+		Key  string `json:"key"`
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(raw, &m) != nil || !validKey(m.Key) {
+		return
+	}
+	name := cleanName(m.Name)
+	if name == "" {
+		name = "Друг"
+	}
+	h.mu.Lock()
+	switch m.Op {
+	case "offer":
+		h.incoming = &friendOffer{Key: m.Key, Name: name}
+		h.note = ""
+	case "accept":
+		if h.outgoing == m.Key {
+			h.outgoing = ""
+			h.mu.Unlock()
+			err := addFriend(m.Key, name)
+			h.mu.Lock()
+			h.note = "«" + name + "» теперь в друзьях."
+			if err != nil {
+				h.note = "Не удалось сохранить друга: " + err.Error()
+			}
+		}
+	case "decline":
+		if h.outgoing == m.Key {
+			h.outgoing, h.note = "", "«"+name+"» не принял дружбу."
+		}
+	}
+	h.mu.Unlock()
+}
+
+type friendCommand struct {
+	Op   string `json:"op"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	On   *bool  `json:"on"`
+}
+
+// command serves the "friends…" ops for Qt.
+func (h *friendHub) command(raw []byte) []byte {
+	var c friendCommand
+	json.Unmarshal(raw, &c)
+	switch c.Op {
+	case "friend-name":
+		friendFileLock.Lock()
+		f := loadFriends()
+		f.Me = cleanName(c.Name)
+		saveFriends(f)
+		friendFileLock.Unlock()
+	case "friend-remove":
+		friendFileLock.Lock()
+		f := loadFriends()
+		out := f.Friends[:0]
+		for _, x := range f.Friends {
+			if x.ID != c.ID {
+				out = append(out, x)
+			}
+		}
+		f.Friends = out
+		saveFriends(f)
+		friendFileLock.Unlock()
+	case "friend-offer":
+		friendFileLock.Lock()
+		me := myName(loadFriends())
+		friendFileLock.Unlock()
+		h.mu.Lock()
+		if h.send != nil {
+			if h.incoming != nil {
+				// both pressed: accepting theirs is enough
+				h.mu.Unlock()
+				return h.command([]byte(`{"op":"friend-accept","on":true}`))
+			}
+			h.outgoing = randomHex(32)
+			h.send(map[string]any{"friend": map[string]string{"op": "offer", "key": h.outgoing, "name": me}})
+			h.note = "Предложение отправлено. Ждём, когда друг примет."
+		} else {
+			h.note = "Добавить в друзья можно во время сеанса."
+		}
+		h.mu.Unlock()
+	case "friend-accept":
+		h.mu.Lock()
+		in, send := h.incoming, h.send
+		h.incoming = nil
+		h.mu.Unlock()
+		if in != nil && send != nil {
+			friendFileLock.Lock()
+			me := myName(loadFriends())
+			friendFileLock.Unlock()
+			if c.On != nil && !*c.On {
+				send(map[string]any{"friend": map[string]string{"op": "decline", "key": in.Key, "name": me}})
+				break
+			}
+			err := addFriend(in.Key, in.Name)
+			send(map[string]any{"friend": map[string]string{"op": "accept", "key": in.Key, "name": me}})
+			h.mu.Lock()
+			h.note = "«" + in.Name + "» теперь в друзьях."
+			if err != nil {
+				h.note = "Не удалось сохранить друга: " + err.Error()
+			}
+			h.mu.Unlock()
+		}
+	}
+	return h.state()
+}
+
+func (h *friendHub) state() []byte {
+	friendFileLock.Lock()
+	f := loadFriends()
+	friendFileLock.Unlock()
+	list := make([]friendView, 0, len(f.Friends))
+	for _, x := range f.Friends {
+		list = append(list, friendView{ID: x.ID, Name: x.Name, Last: x.Last})
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st := map[string]any{"me": myName(f), "list": list, "live": h.send != nil, "sent": h.outgoing != "", "note": h.note}
+	if h.incoming != nil {
+		st["incoming"] = h.incoming.Name
+	}
+	out, _ := json.Marshal(st)
+	return out
+}

@@ -80,6 +80,7 @@ type guestState struct {
 	Turn     string     `json:"turn"`     // saved TURN: application or server, never a key
 	Reply    string     `json:"reply"`    // 10.3: the VR3 answer to a VC3 invitation
 	Embed    bool       `json:"embed"`    // 10.4: video inside the Veyra window
+	Friend   string     `json:"friend"`   // 10.7: connecting to this friend (friends.go)
 }
 
 type guestCommand struct {
@@ -112,6 +113,7 @@ type nativeGuest struct {
 	keys    atomic.Bool
 	copied  chan struct{} // 10.3: the VR3 answer was copied (invite.go)
 	quality chan string   // 10.5: ask the owner for a lighter or better picture
+	outbox  chan any      // 10.7: friend messages for the live session
 }
 
 var guest = &nativeGuest{slot: -1, st: guestState{Phase: "idle", Input: "off", Slot: -1, Volume: 100, Route: "auto", Version: togetherVersion}}
@@ -123,6 +125,7 @@ func init() {
 	guest.audioUp = make(chan struct{}, 1)
 	guest.copied = make(chan struct{}, 1)
 	guest.quality = make(chan string, 1)
+	guest.outbox = make(chan any, 4)
 }
 
 func (g *nativeGuest) update(f func(*guestState)) {
@@ -140,7 +143,22 @@ func (g *nativeGuest) command(raw []byte) []byte {
 	if strings.HasPrefix(c.Op, "owner-") {
 		return hostNative.command(raw) // 10.2: the native owner (owner.go)
 	}
+	if c.Op == "friends" || (strings.HasPrefix(c.Op, "friend-") && c.Op != "friend-join") {
+		return friends.command(raw) // 10.7 (friends.go)
+	}
 	switch c.Op {
+	case "friend-join":
+		// 10.7: connect to a friend's room (friends.go): no code, no check number.
+		f, ok := findFriend(c.Code)
+		if !ok {
+			g.update(func(s *guestState) { s.Error = "Такого друга нет в списке." })
+			break
+		}
+		route := "auto"
+		if c.Route == "lan" || c.Route == "turn" {
+			route = c.Route
+		}
+		g.start(guestConfig{Code: friendRoom(f.Key), Route: route, GPU: c.GPU, Secret: f.Key, Friend: f.Name, Since: time.Now()})
 	case "start":
 		code, vc3, err := parseInvitation(c.Code)
 		if err != nil {
@@ -341,6 +359,15 @@ type guestConfig struct {
 	Since  time.Time
 	Invite string // 10.3: a VC3 invitation (10.4: with the room code, or alone)
 	Direct bool   // 10.4: the room failed, this run uses the invitation
+	Friend string // 10.7: Secret is this friend's key, Code its room
+}
+
+// patience is how long a resume (or a friend's room) is retried.
+func (c guestConfig) patience() time.Duration {
+	if c.Friend != "" && c.Count == 0 {
+		return friendWait
+	}
+	return 90 * time.Second
 }
 
 func (g *nativeGuest) start(cfg guestConfig) {
@@ -365,6 +392,15 @@ func (g *nativeGuest) start(cfg guestConfig) {
 		g.st.Phase = "resuming"
 		g.st.Text = "Восстанавливаем сеанс " + cfg.Code + "…"
 	}
+	if cfg.Friend != "" {
+		g.st.Friend, g.st.Room = cfg.Friend, ""
+		if cfg.Count == 0 {
+			g.st.Phase, g.st.Text = "connecting", "Подключаемся к другу «"+cfg.Friend+"»…"
+			if !cfg.Since.IsZero() && time.Since(cfg.Since) > 5*time.Second {
+				g.st.Text = "Ждём, когда «" + cfg.Friend + "» нажмёт «Показать» у себя в списке друзей…"
+			}
+		}
+	}
 	g.mu.Unlock()
 	logEvent("guest: start room=%s route=%s resume=%v invite=%v", cfg.Code, cfg.Route, cfg.Secret != "", cfg.Invite != "")
 	go func() {
@@ -382,10 +418,14 @@ func (g *nativeGuest) start(cfg guestConfig) {
 		}
 		if next != nil {
 			// Reconnect to the same room with the key of the session that ended.
+			delay := 2 * time.Second
+			if next.Friend != "" && next.Count == 0 {
+				delay = 4 * time.Second // 10.7: waiting for the friend's room
+			}
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(2 * time.Second):
+			case <-time.After(delay):
 			}
 			g.start(*next)
 		}
@@ -514,9 +554,17 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 	defer cancel()
 	fail := func(s string) *guestConfig { g.finish(run, s, true); return nil }
 	resumeOrFail := func(reason string) *guestConfig {
-		if cfg.Secret != "" && time.Since(cfg.Since) < 90*time.Second {
-			g.update(func(s *guestState) { s.Text = "Ждём второй ПК в комнате " + cfg.Code + "…" })
+		if cfg.Secret != "" && time.Since(cfg.Since) < cfg.patience() {
+			g.update(func(s *guestState) {
+				s.Text = "Ждём второй ПК в комнате " + cfg.Code + "…"
+				if cfg.Friend != "" && cfg.Count == 0 {
+					s.Text = "Ждём, когда «" + cfg.Friend + "» нажмёт «Показать» у себя в списке друзей…"
+				}
+			})
 			return &cfg
+		}
+		if cfg.Friend != "" && cfg.Count == 0 {
+			return fail("«" + cfg.Friend + "» так и не открыл показ. Попросите друга нажать «Показать» и подключитесь снова.")
 		}
 		return fail(reason)
 	}
@@ -741,6 +789,10 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 				time.Sleep(150 * time.Millisecond)
 			}
 			return nil
+		case v := <-g.outbox:
+			if s.ready {
+				s.send(v)
+			}
 		case dir := <-g.quality:
 			if s.ready && s.vt6 == "playing" {
 				s.send(map[string]string{"vt6": "quality", "dir": dir})
@@ -974,6 +1026,9 @@ func (s *guestSession) connected() bool {
 	s.g.update(func(x *guestState) {
 		x.Phase, x.Check = "check", check
 		x.Text = "Назовите владельцу число «Сверка» и дождитесь показа."
+		if s.cfg.Friend != "" && s.cfg.Count == 0 {
+			x.Phase, x.Text = "connecting", "Проверяем ключ друга…"
+		}
 	})
 	logEvent("guest: connected check=%s", check)
 	s.send(map[string]any{"caps": map[string]any{"input": 2, "native": true}})
@@ -1002,14 +1057,20 @@ func (s *guestSession) checkProof(proof string) {
 	s.g.update(func(x *guestState) {
 		x.Resumed = true
 		x.Text = "Сеанс восстановлен: ключ прошлого сеанса совпал. Ждём показ, управление снова у владельца."
+		if s.cfg.Friend != "" && s.cfg.Count == 0 {
+			x.Text = "Это «" + s.cfg.Friend + "»: ключ друга совпал. Ждём показ."
+		}
 	})
+	if s.cfg.Friend != "" && s.cfg.Count == 0 {
+		touchFriend(s.cfg.Secret)
+	}
 }
 
 // lost resumes a verified session that already showed video, as the panel does.
 func (s *guestSession) lost(reason string) *guestConfig {
 	count := s.cfg.Count
 	if s.ready && s.secret != "" && !s.farewell && count < 3 && s.cfg.Code != "" {
-		next := guestConfig{Code: s.cfg.Code, Route: s.cfg.Route, GPU: s.cfg.GPU, ICE: s.cfg.ICE, Secret: s.secret, Count: count + 1, Since: time.Now()}
+		next := guestConfig{Code: s.cfg.Code, Route: s.cfg.Route, GPU: s.cfg.GPU, ICE: s.cfg.ICE, Secret: s.secret, Count: count + 1, Since: time.Now(), Friend: s.cfg.Friend}
 		s.g.update(func(x *guestState) {
 			x.Phase, x.Armed = "resuming", false
 			x.Text = reason + " Переподключаемся автоматически…"
@@ -1017,7 +1078,7 @@ func (s *guestSession) lost(reason string) *guestConfig {
 		logEvent("guest: lost (%s), resuming #%d", reason, next.Count)
 		return &next
 	}
-	if s.cfg.Secret != "" && time.Since(s.cfg.Since) < 90*time.Second && !s.ready {
+	if s.cfg.Secret != "" && time.Since(s.cfg.Since) < s.cfg.patience() && !s.ready {
 		next := s.cfg
 		return &next
 	}
@@ -1052,6 +1113,12 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 	if v, ok := str("resume"); ok && s.ready && len(v) == 64 {
 		if _, err := hex.DecodeString(v); err == nil {
 			s.secret = v
+		}
+		return
+	}
+	if raw, ok := m["friend"]; ok {
+		if s.ready {
+			friends.message(raw) // 10.7 (friends.go)
 		}
 		return
 	}
@@ -1110,6 +1177,14 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 			return
 		}
 		s.ready = true
+		out := s.g.outbox
+		gen := friends.attach(func(v any) {
+			select {
+			case out <- v:
+			default:
+			}
+		})
+		s.cleanup = append(s.cleanup, func() { friends.detach(gen) })
 		s.g.update(func(x *guestState) {
 			if x.Phase != "playing" {
 				x.Phase = "waiting"
