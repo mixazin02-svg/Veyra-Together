@@ -1,9 +1,9 @@
-name: Portable Together 10.7 Alpha
+name: Portable Together 10.7.1 Alpha
 on:
   push:
     # The work branch builds and uploads the ZIP as an artifact; only release/video9 publishes.
     branches: ['release/video9', 'claude/optimistic-knuth-m14cu3']
-    paths: ['.github/workflows/portable9.yml','portable107-notes.md']
+    paths: ['.github/workflows/portable9.yml','portable1071-notes.md']
   workflow_dispatch:
 permissions:
   contents: write
@@ -83,7 +83,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-10.7-Alpha-NVIDIA-win64-portable
+          name: Veyra-Together-10.7.1-Alpha-NVIDIA-win64-portable
           path: portable.zip
           retention-days: 14
           compression-level: 0
@@ -91,7 +91,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-10.7-Alpha-update
+          name: Veyra-Together-10.7.1-Alpha-update
           path: update-pack.zip
           retention-days: 14
           compression-level: 0
@@ -101,12 +101,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          $file='Veyra-Together-10.7-Alpha-NVIDIA-win64-portable.zip'
-          $tag='v10.7.0-alpha.1'
-          $pack='Veyra-Together-10.7-Alpha-update.zip'
+          $file='Veyra-Together-10.7.1-Alpha-NVIDIA-win64-portable.zip'
+          $tag='v10.7.1-alpha.1'
+          $pack='Veyra-Together-10.7.1-Alpha-update.zip'
           Move-Item portable.zip $file
           Move-Item update-pack.zip $pack
           $hash=(Get-FileHash $file).Hash.ToLower()
           $packHash=(Get-FileHash $pack).Hash.ToLower()
-          Add-Content portable107-notes.md "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
-          gh release create $tag $file $pack --target $env:GITHUB_SHA --prerelease --title "Veyra Together 10.7 Alpha · x64 · друзья: подключение одной кнопкой, без кода" --notes-file portable107-notes.md
+          Add-Content portable1071-notes.md "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
+          gh release create $tag $file $pack --target $env:GITHUB_SHA --prerelease --title "Veyra Together 10.7.1 Alpha · x64 · «Кадр Veyra» без окна, камера включается сама" --notes-file portable1071-notes.md

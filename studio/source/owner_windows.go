@@ -15,7 +15,8 @@ import (
 
 func init() {
 	ownerVideo = func(ctx context.Context, b *bridge, r vidRequest, in <-chan vidRequest, emit func(any) bool, fail func(string)) {
-		if !ownedWindow(r.HWND) {
+		// 10.7.1: "Кадр Veyra" comes from the virtual camera, not the window.
+		if !r.Render && !ownedWindow(r.HWND) {
 			fail("Окно Veyra недоступно: откройте видео в Veyra и не сворачивайте окно.")
 			return
 		}

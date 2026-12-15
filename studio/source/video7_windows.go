@@ -299,8 +299,19 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	}
 	defer halt()
 	launch := func() error {
-		if !ownedWindow(r.HWND) {
+		if !r.Render && !ownedWindow(r.HWND) {
 			return errors.New("Окно закрыто")
+		}
+		if r.Render && !waitFrames(ctx, 8*time.Second) {
+			// 10.7.1: the virtual camera is off: share the window rather than nothing.
+			if !ownedWindow(r.HWND) {
+				return noRender
+			}
+			logEvent("rtp: no Veyra frame, window capture instead")
+			r.Render, ls.render = false, false
+			vcam = false
+			source = srcLabel()
+			emit(map[string]any{"note": "Камера Veyra не включилась, поэтому показываем окно Veyra. Включите виртуальную камеру в настройках записи Veyra и выберите «Кадр Veyra» снова."})
 		}
 		r.Rate = rate.rate
 		args, e := encoderArgs(r, false)
@@ -474,7 +485,8 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			b.Lock()
 			ended := b.ended || now.Sub(b.beat) > 10*time.Second
 			b.Unlock()
-			if ended || !ownedWindow(r.HWND) {
+			// 10.7.1: the engine frame does not need the window on screen.
+			if ended || (!r.Render && !ownedWindow(r.HWND)) {
 				fail("Сеанс прерван или окно свёрнуто.")
 				return
 			}

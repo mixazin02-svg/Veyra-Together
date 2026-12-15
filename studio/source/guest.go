@@ -940,7 +940,8 @@ type guestSession struct {
 	audioPkts  atomic.Uint64
 	lastBytes  uint64
 	lastFrames uint64
-	vt6        string // invite phase: accepted, connecting, playing
+	vt6        string    // invite phase: accepted, connecting, playing
+	fpsAt      time.Time // 10.7.1: when the last frame count came
 	cleanup    []func()
 }
 
@@ -1480,6 +1481,13 @@ func (s *guestSession) startRTP(sdp string) {
 				x.Player, _ = m["player"].(string)
 				if d, ok := m["details"].(string); ok {
 					x.Player = strings.TrimPrefix(strings.TrimSpace(d+" · "+x.Player), "· ")
+				}
+				if f, ok := m["frames"].(uint64); ok {
+					// 10.7.1: frames per second for the bar under the video
+					if now := time.Now(); !s.fpsAt.IsZero() && f >= x.Frames && now.Sub(s.fpsAt) > 200*time.Millisecond {
+						x.FPS = float64(f-x.Frames) / now.Sub(s.fpsAt).Seconds()
+					}
+					s.fpsAt = time.Now()
 				}
 				x.Frames, _ = m["frames"].(uint64)
 				x.OwnerMs, _ = m["ownerMs"].(float64)

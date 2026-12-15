@@ -86,6 +86,23 @@ func openFrames(ctx context.Context, fps int) (*renderReader, error) {
 	return r, nil
 }
 func (r *renderReader) close() { C.closeRender(&r.feed) }
+
+// waitFrames (10.7.1) waits for the virtual camera queue: Together turns the
+// camera on when "Кадр Veyra" is picked, and the first frame takes a moment.
+func waitFrames(ctx context.Context, d time.Duration) bool {
+	end := time.Now().Add(d)
+	for {
+		var f C.RenderFeed
+		if C.openRender(&f) != 0 {
+			C.closeRender(&f)
+			return true
+		}
+		if ctx.Err() != nil || time.Now().After(end) {
+			return false
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
 func (r *renderReader) Read(b []byte) (int, error) {
 	if len(r.remaining) == 0 {
 		deadline := time.Now().Add(3 * time.Second)

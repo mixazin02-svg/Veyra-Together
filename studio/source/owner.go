@@ -1149,6 +1149,13 @@ func (s *ownerSession) startVideo() {
 				if v, ok := m["encoder"].(string); ok {
 					x.Encoder = v
 				}
+				// 10.7.1: the frame fell back to the window (video7_windows.go)
+				if v, ok := m["note"].(string); ok {
+					x.Note = v
+				}
+				if v, ok := m["source"].(string); ok && v != x.Source && (v == "frame" || v == "window") {
+					x.Source, s.cfg.Source = v, v
+				}
 			})
 		})
 		return true
