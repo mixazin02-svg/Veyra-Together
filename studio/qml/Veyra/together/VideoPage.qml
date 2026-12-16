@@ -12,10 +12,11 @@ ColumnLayout {
         objectName: "videoOwner"
         title: hub.tr("Показ")
         hint: hub.tr("Для новой комнаты владельца. Во время показа выбор сразу уходит в кодировщик.")
+        ProfilePicker { width: parent.width }
         Choice { label: hub.tr("Источник"); options: [{ v: "frame", t: hub.tr("Кадр Veyra") }, { v: "window", t: hub.tr("Окно Veyra") }]; current: hub.ownSource; onPicked: v => { hub.ownSource = v; hub.ownSet() } }
-        Choice { label: hub.tr("Картинка"); options: hub.pictures; current: hub.ownHeight + "/" + hub.ownFps; onPicked: v => { hub.pickPicture(v); hub.ownSet() } }
-        Choice { label: hub.tr("Мбит/с"); options: hub.rates; current: hub.ownRate; onPicked: v => { hub.ownRate = v; hub.ownSet() } }
-        Choice { label: hub.tr("Качество"); options: [{ v: true, t: hub.tr("Авто при плохой связи") }, { v: false, t: hub.tr("Как выбрано") }]; current: hub.ownAuto; onPicked: v => { hub.ownAuto = v; hub.ownSet() } }
+        Choice { label: hub.tr("Картинка"); options: hub.pictures; current: hub.ownHeight + "/" + hub.ownFps; onPicked: v => { hub.pickPicture(v); hub.ownCustom() } }
+        Choice { label: hub.tr("Мбит/с"); options: hub.rates; current: hub.ownRate; onPicked: v => { hub.ownRate = v; hub.ownCustom() } }
+        Choice { label: hub.tr("Качество"); options: [{ v: true, t: hub.tr("Авто при плохой связи") }, { v: false, t: hub.tr("Как выбрано") }]; current: hub.ownAuto; onPicked: v => { hub.ownAuto = v; hub.ownCustom() } }
         LabelText {
             width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
             text: hub.tr("«Кадр Veyra» берёт картинку прямо из Veyra (виртуальная камера) и не зависит от окна. «Окно Veyra» — запасной вариант: в фоне Windows может отдавать его реже.")

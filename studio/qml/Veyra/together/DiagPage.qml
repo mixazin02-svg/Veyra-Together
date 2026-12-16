@@ -38,6 +38,17 @@ ColumnLayout {
             Stat { label: hub.tr("Отклик ввода"); value: hub.num(g.inputRtt || undefined, " мс") }
             Stat { label: hub.tr("Опрос геймпада"); value: hub.num(g.pollHz || undefined, " Гц") }
             Stat { label: hub.tr("Частота ввода"); value: g.inRate ? g.inRate + hub.tr(" Гц") : hub.tr("авто") }
+            Stat { label: hub.tr("Профиль"); value: hub.profileName(g.profile) }
+            Stat { label: hub.tr("Джиттер"); value: hub.num(g.diag ? g.diag.jitterMs : undefined, " мс", 1) }
+            Stat { label: hub.tr("Окно потерь"); value: hub.num(g.diag ? g.diag.lossWaitMs : undefined, " мс") }
+            Stat { label: hub.tr("Разрывы (NACK)"); value: g.diag ? g.diag.gaps + " / " + g.diag.gapSkips : "—" }
+            Stat { label: hub.tr("FEC восстановил"); value: hub.num(g.diag ? g.diag.fec : undefined) }
+            Stat { label: hub.tr("Запросы ключевого кадра"); value: hub.num(g.diag ? g.diag.plis : undefined) }
+        }
+        LabelText {
+            visible: !!g.diag
+            width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
+            text: hub.tr("Разрывы: сколько раз ждали повтор потерянного пакета / сколько так и не дождались (тогда просим ключевой кадр).")
         }
         LabelText { visible: !!g.player; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim; text: g.player || "" }
     }
@@ -50,6 +61,7 @@ ColumnLayout {
             Stat { label: hub.tr("Маршрут"); value: hub.routeName }
             Stat { label: hub.tr("Пинг"); value: hub.num(o.rtt || undefined, " мс") }
             Stat { label: hub.tr("Кодировщик"); value: o.encoder || "—" }
+            Stat { label: hub.tr("Профиль"); value: hub.profileName(o.profile) }
             Stat { label: hub.tr("Отправляем"); value: o.vheight ? o.vheight + "p" + (o.vfps ? o.vfps : "") : "—" }
             Stat { label: hub.tr("Цель, Мбит/с"); value: hub.num(o.target || undefined) }
             Stat { label: hub.tr("Мбит/с"); value: hub.num(o.phase === "live" ? o.rate : undefined, "", 1) }

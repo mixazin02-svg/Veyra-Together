@@ -331,3 +331,69 @@ func TestLossWait(t *testing.T) {
 		t.Fatal("the gap is given up after the wait", st.gapSkips.Load(), len(out))
 	}
 }
+
+// TestProfiles (11.0): only known profiles pass, and owner-set carries them.
+func TestProfiles(t *testing.T) {
+	for _, p := range []string{"latency", "balanced", "quality", "weak", "custom"} {
+		if validProfile(p) != p {
+			t.Fatalf("%s rejected", p)
+		}
+		if v := videoChoice(ownerCommand{Profile: p}); v.Profile != p {
+			t.Fatalf("videoChoice dropped %s", p)
+		}
+	}
+	for _, p := range []string{"", "fast", "LATENCY", "weak "} {
+		if validProfile(p) != "" {
+			t.Fatalf("%q accepted", p)
+		}
+	}
+	if lossWait(10*time.Millisecond, "latency") > 60*time.Millisecond || lossWait(400*time.Millisecond, "weak") > 200*time.Millisecond {
+		t.Fatal("profile caps")
+	}
+}
+
+// TestJitterAndPath (11.0): steady frames have no jitter, uneven ones do;
+// the route name follows the selected ICE pair.
+func TestJitterAndPath(t *testing.T) {
+	var m jitterMeter
+	t0 := time.Unix(100, 0)
+	var j time.Duration
+	for i := 0; i < 60; i++ {
+		at := t0.Add(time.Duration(i) * 16667 * time.Microsecond)
+		j = m.add(at, uint32(i*1500))
+		m.add(at.Add(time.Millisecond), uint32(i*1500)) // same frame: ignored
+	}
+	if j > time.Millisecond {
+		t.Fatalf("steady stream jitter %v", j)
+	}
+	var u jitterMeter
+	for i := 0; i < 200; i++ {
+		late := time.Duration(i%2) * 8 * time.Millisecond
+		j = u.add(t0.Add(time.Duration(i)*16667*time.Microsecond+late), uint32(i*1500))
+	}
+	if j < 4*time.Millisecond || j > 9*time.Millisecond {
+		t.Fatalf("uneven stream jitter %v", j)
+	}
+	host, srflx, relay := rtc.ICECandidateTypeHost, rtc.ICECandidateTypeSrflx, rtc.ICECandidateTypeRelay
+	cases := []struct {
+		lt   rtc.ICECandidateType
+		la   string
+		rt   rtc.ICECandidateType
+		ra   string
+		want string
+	}{
+		{host, "192.168.1.5", host, "192.168.1.9", "lan"},
+		{host, "10.0.0.2", relay, "203.0.113.7", "turn"},
+		{relay, "203.0.113.7", srflx, "198.51.100.2", "turn"},
+		{srflx, "198.51.100.1", srflx, "198.51.100.2", "p2p"},
+		{host, "192.168.1.5", host, "198.51.100.2", "p2p"},
+	}
+	for _, c := range cases {
+		if got := pathOf(c.lt, c.la, c.rt, c.ra); got != c.want {
+			t.Fatalf("%v %s → %v %s: %s, want %s", c.lt, c.la, c.rt, c.ra, got, c.want)
+		}
+	}
+	if icePath(nil) != "" {
+		t.Fatal("nil pc")
+	}
+}

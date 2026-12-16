@@ -82,6 +82,10 @@ type guestState struct {
 	Embed    bool       `json:"embed"`    // 10.4: video inside the Veyra window
 	InRate   int        `json:"inRate"`   // 11.0: chosen input rate, 0 = automatic
 	Friend   string     `json:"friend"`   // 10.7: connecting to this friend (friends.go)
+	Profile  string     `json:"profile"`  // 11.0: the owner's quality profile
+	Path     string     `json:"path"`     // 11.0: lan, p2p or turn: the selected ICE pair
+	// 11.0: the video's numbers for the diagnostics page; absent while unknown
+	Diag map[string]any `json:"diag,omitempty"`
 }
 
 type guestCommand struct {
@@ -914,6 +918,9 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 				return s.lost("Нет ответа от второго ПК.")
 			}
 			s.send(map[string]any{"ping": float64(time.Since(s.epoch).Microseconds()) / 1000})
+			if p := icePath(s.pc); p != "" {
+				s.g.update(func(x *guestState) { x.Path = p })
+			}
 		case <-tick.C:
 			s.second()
 		}
@@ -979,6 +986,7 @@ func (s *guestSession) send(v any) {
 
 func (s *guestSession) close() {
 	guestRTT.Store(0)
+	guestProfile.Store("")
 	for i := len(s.cleanup) - 1; i >= 0; i-- {
 		s.cleanup[i]()
 	}
@@ -1127,6 +1135,10 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 	}
 	if v, ok := boolean("bye"); ok && v {
 		s.farewell = true
+		return
+	}
+	if v, ok := str("profile"); ok && s.ready {
+		s.setProfile(v)
 		return
 	}
 	if v, ok := str("resume"); ok && s.ready && len(v) == 64 {
@@ -1443,17 +1455,27 @@ func (s *guestSession) startFast(offer string) {
 
 // ---- Native RTP from the owner's encoder (vt6) ---------------------------------
 
+// setProfile (11.0) follows the owner's quality profile: it sets how long the
+// RTP receiver waits for a lost packet (lossWait).
+func (s *guestSession) setProfile(p string) {
+	p = validProfile(p)
+	guestProfile.Store(p)
+	s.g.update(func(x *guestState) { x.Profile = p })
+}
+
 func (s *guestSession) vt6Message(kind string, m map[string]json.RawMessage) {
 	switch kind {
 	case "invite":
 		var inv struct {
-			Codec  string `json:"codec"`
-			Height int    `json:"height"`
-			Rate   int    `json:"rate"`
-			RTP    bool   `json:"rtp"`
+			Codec   string `json:"codec"`
+			Height  int    `json:"height"`
+			Rate    int    `json:"rate"`
+			RTP     bool   `json:"rtp"`
+			Profile string `json:"profile"`
 		}
 		b, _ := json.Marshal(m)
 		json.Unmarshal(b, &inv)
+		s.setProfile(inv.Profile)
 		if s.approved || s.vt6 != "" {
 			return
 		}
@@ -1527,6 +1549,10 @@ func (s *guestSession) startRTP(sdp string) {
 				x.Frames, _ = m["frames"].(uint64)
 				x.OwnerMs, _ = m["ownerMs"].(float64)
 				x.SpreadMs, _ = m["spreadMs"].(float64)
+				if d, ok := m["diag"].(map[string]any); ok {
+					x.Diag = d
+					x.Skipped, _ = d["skipped"].(uint64)
+				}
 			})
 		})
 		return true

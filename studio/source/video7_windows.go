@@ -702,7 +702,12 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			if stats.waiting.Load() {
 				details += " · ждём ключевой кадр"
 			}
-			if !emit(map[string]any{"ownerMs": owner, "spreadMs": spread, "rate": float64(n-total) * 8e-6 / sec, "bytes": n, "frames": f, "queue": 0, "focus": foregroundPID() == nativeViewer.Load(), "stalled": now.Sub(lastFrame) > 2500*time.Millisecond, "player": player, "details": details}) {
+			// 11.0: the same numbers one by one for the diagnostics page
+			diag := map[string]any{"path": icePath(pc), "jitterMs": float64(stats.jitterUs.Load()) / 1000, "gaps": stats.gaps.Load(), "gapSkips": stats.gapSkips.Load(), "lossWaitMs": stats.waitMs.Load(), "plis": stats.plis.Load(), "skipped": stats.skipped.Load()}
+			if fec != nil {
+				diag["fec"] = fec.recovered.Load()
+			}
+			if !emit(map[string]any{"ownerMs": owner, "spreadMs": spread, "rate": float64(n-total) * 8e-6 / sec, "bytes": n, "frames": f, "queue": 0, "focus": foregroundPID() == nativeViewer.Load(), "stalled": now.Sub(lastFrame) > 2500*time.Millisecond, "player": player, "details": details, "diag": diag}) {
 				return
 			}
 			last = now

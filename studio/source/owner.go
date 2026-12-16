@@ -62,8 +62,10 @@ type ownerState struct {
 	VFPS    int          `json:"vfps"`
 	Target  int          `json:"target"` // Mbit/s the encoder aims at
 	Oberon  *oberonState `json:"oberon,omitempty"`
-	Turn    string       `json:"turn"`   // 10.5: the saved TURN settings (turn.go), for the owner's screen
-	Friend  string       `json:"friend"` // 10.7: the friend this room waits for (friends.go)
+	Turn    string       `json:"turn"`    // 10.5: the saved TURN settings (turn.go), for the owner's screen
+	Friend  string       `json:"friend"`  // 10.7: the friend this room waits for (friends.go)
+	Profile string       `json:"profile"` // 11.0: latency, balanced, quality, weak or custom
+	Path    string       `json:"path"`    // 11.0: lan, p2p or turn: the selected ICE pair
 }
 
 type ownerCommand struct {
@@ -78,6 +80,8 @@ type ownerCommand struct {
 	FPS    int    `json:"fps"`    // 10.5: 30 or 60
 	Auto   *bool  `json:"auto"`   // 10.5: automatic quality (default on)
 	Slot   *int   `json:"slot"`   // owner-oberon: the friend's player number
+	// 11.0: the quality profile; the guest's wait for lost packets follows it
+	Profile string `json:"profile"`
 }
 
 type nativeOwner struct {
@@ -128,13 +132,13 @@ func (o *nativeOwner) command(raw []byte) []byte {
 			route = c.Route
 		}
 		v := videoChoice(c)
-		o.start(ownerConfig{Route: route, Height: v.Height, FPS: v.FPS, Rate: v.Rate, Source: v.Source, Manual: v.Manual, Invite: c.Invite})
+		o.start(ownerConfig{Route: route, Height: v.Height, FPS: v.FPS, Rate: v.Rate, Source: v.Source, Manual: v.Manual, Profile: v.Profile, Invite: c.Invite})
 	case "owner-set":
 		// 10.5: the owner changes the picture, source, bitrate or automatic
 		// quality during the stream; before it, this is the next start's choice.
 		v := videoChoice(c)
 		o.update(func(x *ownerState) {
-			x.Height, x.FPS, x.Bitrate, x.Source, x.Auto = v.Height, v.FPS, v.Rate, v.Source, !v.Manual
+			x.Height, x.FPS, x.Bitrate, x.Source, x.Auto, x.Profile = v.Height, v.FPS, v.Rate, v.Source, !v.Manual, v.Profile
 		})
 		o.do(func(s *ownerSession) { s.setVideo(v) })
 	case "owner-oberon":
@@ -176,7 +180,7 @@ func (o *nativeOwner) command(raw []byte) []byte {
 			route = c.Route
 		}
 		v := videoChoice(c)
-		o.start(ownerConfig{Route: route, Height: v.Height, FPS: v.FPS, Rate: v.Rate, Source: v.Source, Manual: v.Manual, Code: friendRoom(f.Key), Secret: f.Key, Friend: f.Name, Since: time.Now()})
+		o.start(ownerConfig{Route: route, Height: v.Height, FPS: v.FPS, Rate: v.Rate, Source: v.Source, Manual: v.Manual, Profile: v.Profile, Code: friendRoom(f.Key), Secret: f.Key, Friend: f.Name, Since: time.Now()})
 	case "owner-stop":
 		o.stop("Сеанс завершён.")
 	}
@@ -215,6 +219,8 @@ type ownerConfig struct {
 	Since  time.Time
 	Invite bool
 	Friend string // 10.7: Secret is this friend's key, Code its room
+	// 11.0: the quality profile (validProfile), sent to the guest
+	Profile string
 }
 
 // videoChoice validates the picture settings of owner-start and owner-set.
@@ -233,7 +239,18 @@ func videoChoice(c ownerCommand) ownerConfig {
 		v.Source = "window"
 	}
 	v.Manual = c.Auto != nil && !*c.Auto
+	v.Profile = validProfile(c.Profile)
 	return v
+}
+
+// validProfile (11.0) keeps the known quality profiles: minimum latency,
+// balanced, maximum quality, weak connection and custom.
+func validProfile(p string) string {
+	switch p {
+	case "latency", "balanced", "quality", "weak", "custom":
+		return p
+	}
+	return ""
 }
 
 func roomCode() string {
@@ -262,7 +279,7 @@ func (o *nativeOwner) start(cfg ownerConfig) {
 	if cfg.Code == "" {
 		cfg.Code = roomCode()
 	}
-	o.st = ownerState{Phase: "opening", Text: "Открываем комнату…", Code: cfg.Code, Route: cfg.Route, Height: cfg.Height, Bitrate: cfg.Rate, Source: cfg.Source, Version: togetherVersion, Mode: "room", FPS: cfg.FPS, Auto: !cfg.Manual, Oberon: o.st.Oberon}
+	o.st = ownerState{Phase: "opening", Text: "Открываем комнату…", Code: cfg.Code, Route: cfg.Route, Height: cfg.Height, Bitrate: cfg.Rate, Source: cfg.Source, Version: togetherVersion, Mode: "room", FPS: cfg.FPS, Auto: !cfg.Manual, Profile: cfg.Profile, Oberon: o.st.Oberon}
 	if cfg.Invite {
 		o.st.Code, o.st.Mode, o.st.Text = "", "invite", "Готовим приглашение…"
 	}
@@ -738,6 +755,9 @@ func (o *nativeOwner) session(ctx context.Context, cfg ownerConfig, cmds chan fu
 				return s.lost("Нет ответа от второго ПК.")
 			}
 			s.send(map[string]any{"ping": float64(time.Since(s.epoch).Microseconds()) / 1000})
+			if p := icePath(s.pc); p != "" {
+				s.o.update(func(x *ownerState) { x.Path = p })
+			}
 		case <-tick.C:
 			if !s.open && !s.connectBy.IsZero() && time.Now().After(s.connectBy) {
 				return fail("Соединение не установлено. Проверьте сеть обоих ПК; если не помогает, гостю нужен TURN.")
@@ -886,7 +906,7 @@ func (s *ownerSession) invite() {
 	if fps == 0 {
 		fps = 60
 	}
-	s.send(map[string]any{"vt6": "invite", "codec": "h264", "rate": s.cfg.Rate, "height": s.cfg.Height, "rtp": true, "fps": fps})
+	s.send(map[string]any{"vt6": "invite", "codec": "h264", "rate": s.cfg.Rate, "height": s.cfg.Height, "rtp": true, "fps": fps, "profile": s.cfg.Profile})
 	s.o.update(func(x *ownerState) {
 		x.Phase = "starting"
 		x.Text = "Ждём согласия друга на видеоканал Native RTP…"
@@ -1069,6 +1089,12 @@ func (s *ownerSession) vt6Message(kind string, m map[string]json.RawMessage) {
 // plays, hands it to the running encoder.
 func (s *ownerSession) setVideo(v ownerConfig) {
 	s.cfg.Height, s.cfg.FPS, s.cfg.Rate, s.cfg.Source, s.cfg.Manual = v.Height, v.FPS, v.Rate, v.Source, v.Manual
+	if v.Profile != s.cfg.Profile {
+		s.cfg.Profile = v.Profile
+		if s.ready {
+			s.send(map[string]any{"profile": v.Profile})
+		}
+	}
 	if s.vt6 != "playing" || s.videoIn == nil {
 		return
 	}

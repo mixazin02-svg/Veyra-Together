@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -347,6 +348,7 @@ type rtpStats struct {
 	bytes, frames, skipped, plis atomic.Uint64
 	gaps, gapSkips               atomic.Uint64 // 11.0: gaps that waited, and those given up
 	waitMs                       atomic.Int64  // 11.0: the current loss wait
+	jitterUs                     atomic.Int64  // 11.0: RFC 3550 interarrival jitter, microseconds
 	waiting                      atomic.Bool
 	hostID                       atomic.Uint32 // negotiated owner-time extension (hostext.go)
 	timing                       frameTiming
@@ -413,6 +415,7 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 	var lastPLI time.Time
 	var curTS uint32
 	var firstAt time.Time
+	var jit jitterMeter
 	ask := func(now time.Time) {
 		if now.Sub(lastPLI) >= pliEvery {
 			lastPLI = now
@@ -460,6 +463,7 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 		asm.wait = currentLossWait()
 		stats.waitMs.Store(asm.wait.Milliseconds())
 		if real {
+			stats.jitterUs.Store(jit.add(now, p.Timestamp).Microseconds())
 			if firstAt.IsZero() || p.Timestamp != curTS && newerTS(p.Timestamp, curTS) {
 				curTS, firstAt = p.Timestamp, now
 			}
@@ -493,6 +497,83 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 			stats.waiting.Store(true)
 		}
 	}
+}
+
+// jitterMeter (11.0) is the interarrival jitter of RFC 3550 6.4.1 for a
+// 90 kHz video clock: J += (|D| - J) / 16.
+type jitterMeter struct {
+	start  time.Time
+	last   int64 // transit of the previous packet, 90 kHz units
+	j      float64
+	primed bool
+	lastTS uint32
+}
+
+func (m *jitterMeter) add(now time.Time, ts uint32) time.Duration {
+	if m.start.IsZero() {
+		m.start = now
+	}
+	arrival := now.Sub(m.start).Nanoseconds() * 90 / 1e6
+	if m.primed && ts == m.lastTS {
+		// packets of one frame share the timestamp: only the first counts
+		return time.Duration(m.j / 90 * float64(time.Millisecond))
+	}
+	transit := arrival - int64(ts)
+	if m.primed {
+		d := transit - m.last
+		if d < 0 {
+			d = -d
+		}
+		m.j += (float64(d) - m.j) / 16
+	}
+	m.last, m.lastTS, m.primed = transit, ts, true
+	return time.Duration(m.j / 90 * float64(time.Millisecond))
+}
+
+// icePath (11.0) names the route of a connection from its selected ICE pair:
+// "turn" through a relay, "lan" between two private addresses, else "p2p".
+// "" while no pair is selected.
+func icePath(pc *rtc.PeerConnection) string {
+	if pc == nil {
+		return ""
+	}
+	var dtls []*rtc.DTLSTransport
+	if s := pc.SCTP(); s != nil {
+		dtls = append(dtls, s.Transport()) // data channels only (the session)
+	}
+	for _, t := range pc.GetTransceivers() {
+		if r := t.Receiver(); r != nil {
+			dtls = append(dtls, r.Transport())
+		}
+		if s := t.Sender(); s != nil {
+			dtls = append(dtls, s.Transport())
+		}
+	}
+	for _, d := range dtls {
+		if d == nil || d.ICETransport() == nil {
+			continue
+		}
+		pair, err := d.ICETransport().GetSelectedCandidatePair()
+		if err != nil || pair == nil || pair.Local == nil || pair.Remote == nil {
+			continue
+		}
+		return pathOf(pair.Local.Typ, pair.Local.Address, pair.Remote.Typ, pair.Remote.Address)
+	}
+	return ""
+}
+
+func pathOf(lt rtc.ICECandidateType, la string, rt rtc.ICECandidateType, ra string) string {
+	if lt == rtc.ICECandidateTypeRelay || rt == rtc.ICECandidateTypeRelay {
+		return "turn"
+	}
+	private := func(a string) bool {
+		ip := net.ParseIP(a)
+		return ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
+	}
+	if lt == rtc.ICECandidateTypeHost && rt == rtc.ICECandidateTypeHost && private(la) && private(ra) {
+		return "lan"
+	}
+	return "p2p"
 }
 
 // sendPLI asks the sender of track for a keyframe.
