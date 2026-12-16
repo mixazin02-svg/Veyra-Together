@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 11.0: part of the Together shell (together/Shell.qml); "hub" is the shell.
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic // 11.0: the Windows style ignores a custom background
 import QtQuick.Layouts
 import QtQuick.Window
 import ".."
