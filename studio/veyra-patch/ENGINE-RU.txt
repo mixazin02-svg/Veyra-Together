@@ -1,4 +1,4 @@
-Veyra Together 11.0 — пробный движок Veyra с «потоком Together» (Zero Copy)
+Veyra Together 11.1 — пробный движок Veyra с «потоком Together» (Zero Copy)
 
 Что это
   Сборка Veyra 2.2.5 с патчем Together (Together-licenses/veyra-engine/together-stream.patch).
@@ -9,7 +9,7 @@ Veyra Together 11.0 — пробный движок Veyra с «потоком To
 Как поставить
   1. Закройте Veyra.
   2. Сделайте копию папки app (на случай отката).
-  3. Распакуйте этот архив поверх папки Veyra Together 11.0 с заменой файлов.
+  3. Распакуйте этот архив поверх папки Veyra Together 11.1 с заменой файлов.
      Заменяются veyra_qml_ui.exe, библиотеки FFmpeg и package-manifest.json в папке app.
 
 Как проверить
