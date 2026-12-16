@@ -38,9 +38,35 @@ Column {
                     width: 30; height: 30; radius: 15; color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.22)
                     LabelText { anchors.centerIn: parent; text: (modelData.name || "?").slice(0, 1).toUpperCase(); color: hub.mintInk; font.weight: Font.DemiBold }
                 }
-                LabelText { Layout.fillWidth: true; text: modelData.name; font.weight: Font.DemiBold }
-                Btn { objectName: "friendShow"; implicitHeight: 36; highlight: true; glyph: "cast"; text: hub.tr("Показать"); onClicked: hub.friendShow(modelData.id) }
-                Btn { objectName: "friendJoin"; implicitHeight: 36; glyph: "right"; text: hub.tr("Подключиться"); onClicked: hub.friendJoin(modelData.id) }
+                Column {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    LabelText { width: parent.width; elide: Text.ElideRight; text: modelData.name; font.weight: Font.DemiBold; color: modelData.blocked ? hub.dim : hub.ink }
+                    // 11.0: how many sessions and when the last one was
+                    LabelText {
+                        width: parent.width; elide: Text.ElideRight; font.pixelSize: 11; color: hub.dim
+                        text: modelData.blocked ? hub.tr("заблокирован") : hub.friendSeen(modelData)
+                    }
+                }
+                Btn { objectName: "friendShow"; enabled: !modelData.blocked; implicitHeight: 36; highlight: true; glyph: "cast"; text: hub.narrow ? "" : hub.tr("Показать"); Accessible.name: hub.tr("Показать"); onClicked: hub.friendShow(modelData.id) }
+                Btn { objectName: "friendJoin"; enabled: !modelData.blocked; implicitHeight: 36; glyph: "right"; text: hub.narrow ? "" : hub.tr("Подключиться"); Accessible.name: hub.tr("Подключиться"); onClicked: hub.friendJoin(modelData.id) }
+                Btn {
+                    objectName: "friendFav"
+                    flat: true; implicitHeight: 36; implicitWidth: 40
+                    text: modelData.fav ? "★" : "☆"
+                    tint: modelData.fav ? "#e8b64c" : hub.dim
+                    Accessible.name: modelData.fav ? hub.tr("Убрать из избранного") : hub.tr("В избранное")
+                    ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 400
+                    onClicked: hub.frCall({ op: "friend-fav", id: modelData.id, on: !modelData.fav })
+                }
+                Btn {
+                    objectName: "friendBlock"
+                    flat: true; implicitHeight: 36
+                    text: modelData.blocked ? hub.tr("Разблокировать") : hub.tr("Блок")
+                    Accessible.name: modelData.blocked ? hub.tr("Разблокировать") : hub.tr("Заблокировать")
+                    ToolTip.visible: hovered && !modelData.blocked; ToolTip.text: hub.tr("Заблокированный друг не сможет подключиться, и вы к нему тоже"); ToolTip.delay: 400
+                    onClicked: hub.frCall({ op: "friend-block", id: modelData.id, on: !modelData.blocked })
+                }
                 Btn {
                     flat: true; implicitHeight: 36; glyph: "x"; text: sure ? hub.tr("Удалить?") : ""
                     property bool sure: false

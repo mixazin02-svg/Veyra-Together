@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -30,10 +31,25 @@ const friendHold = 10 * time.Minute
 type friendEntry struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
-	Key   string `json:"key"`
+	Key   string `json:"key,omitempty"`
 	Added int64  `json:"added"`
 	Last  int64  `json:"last"`
+	// 11.0: on Windows the key is kept sealed by DPAPI for this Windows user
+	// (friends_windows.go); a plain key from 10.7 is sealed on the next load.
+	Sealed  string        `json:"sealed,omitempty"`
+	Fav     bool          `json:"fav,omitempty"`     // 11.0: favourites come first
+	Blocked bool          `json:"blocked,omitempty"` // 11.0: no room for or with them
+	Count   int           `json:"count,omitempty"`   // 11.0: sessions together
+	History []friendVisit `json:"history,omitempty"` // 11.0: the last ten
 }
+
+// friendVisit is one session with a friend: when and who shared.
+type friendVisit struct {
+	At   int64  `json:"at"`
+	Role string `json:"role"` // owner: we shared; guest: we watched
+}
+
+const friendHistory = 10
 
 type friendFile struct {
 	Me      string        `json:"me"`
@@ -41,9 +57,13 @@ type friendFile struct {
 }
 
 type friendView struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Last int64  `json:"last"`
+	ID      string        `json:"id"`
+	Name    string        `json:"name"`
+	Last    int64         `json:"last"`
+	Fav     bool          `json:"fav"`
+	Blocked bool          `json:"blocked"`
+	Count   int           `json:"count"`
+	History []friendVisit `json:"history"`
 }
 
 type friendOffer struct {
@@ -83,13 +103,22 @@ func loadFriends() friendFile {
 	if err == nil {
 		json.Unmarshal(data, &f)
 	}
+	plain := false
 	ok := f.Friends[:0]
 	for _, x := range f.Friends {
+		if x.Sealed != "" {
+			x.Key, _ = openKey(x.Sealed) // another Windows user or PC: the key is gone
+		} else if x.Key != "" {
+			plain = true
+		}
 		if validKey(x.Key) && x.ID != "" {
 			ok = append(ok, x)
 		}
 	}
 	f.Friends = ok
+	if plain && keySealing {
+		saveFriends(f) // 11.0: seal the plain keys of 10.7
+	}
 	return f
 }
 
@@ -101,7 +130,16 @@ func saveFriends(f friendFile) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	data, _ := json.MarshalIndent(f, "", " ")
+	out := f
+	out.Friends = make([]friendEntry, len(f.Friends))
+	for i, x := range f.Friends {
+		x.Sealed = ""
+		if s, ok := sealKey(x.Key); ok {
+			x.Key, x.Sealed = "", s
+		}
+		out.Friends[i] = x
+	}
+	data, _ := json.MarshalIndent(out, "", " ")
 	tmp, err := os.CreateTemp(dir, ".friends-*")
 	if err != nil {
 		return err
@@ -171,14 +209,20 @@ func findFriend(id string) (friendEntry, bool) {
 	return friendEntry{}, false
 }
 
-// touchFriend notes when the friend was last seen.
-func touchFriend(key string) {
+// touchFriend notes when the friend was last seen and keeps the session in
+// the history; role is "owner" when we shared, "guest" when we watched.
+func touchFriend(key, role string) {
 	friendFileLock.Lock()
 	defer friendFileLock.Unlock()
 	f := loadFriends()
 	for i := range f.Friends {
-		if f.Friends[i].Key == key {
-			f.Friends[i].Last = time.Now().Unix()
+		if x := &f.Friends[i]; x.Key == key {
+			x.Last = time.Now().Unix()
+			x.Count++
+			x.History = append(x.History, friendVisit{At: x.Last, Role: role})
+			if len(x.History) > friendHistory {
+				x.History = x.History[len(x.History)-friendHistory:]
+			}
 			saveFriends(f)
 			return
 		}
@@ -280,6 +324,21 @@ func (h *friendHub) command(raw []byte) []byte {
 		f.Me = cleanName(c.Name)
 		saveFriends(f)
 		friendFileLock.Unlock()
+	case "friend-fav", "friend-block":
+		// 11.0: favourites first; a blocked friend gets no room either way
+		friendFileLock.Lock()
+		f := loadFriends()
+		for i := range f.Friends {
+			if f.Friends[i].ID == c.ID && c.On != nil {
+				if c.Op == "friend-fav" {
+					f.Friends[i].Fav = *c.On
+				} else {
+					f.Friends[i].Blocked = *c.On
+				}
+			}
+		}
+		saveFriends(f)
+		friendFileLock.Unlock()
 	case "friend-remove":
 		friendFileLock.Lock()
 		f := loadFriends()
@@ -342,8 +401,23 @@ func (h *friendHub) state() []byte {
 	friendFileLock.Unlock()
 	list := make([]friendView, 0, len(f.Friends))
 	for _, x := range f.Friends {
-		list = append(list, friendView{ID: x.ID, Name: x.Name, Last: x.Last})
+		h := x.History
+		if h == nil {
+			h = []friendVisit{}
+		}
+		list = append(list, friendView{ID: x.ID, Name: x.Name, Last: x.Last, Fav: x.Fav, Blocked: x.Blocked, Count: x.Count, History: h})
 	}
+	// favourites, then the friends seen most recently; blocked ones last
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if a.Blocked != b.Blocked {
+			return !a.Blocked
+		}
+		if a.Fav != b.Fav {
+			return a.Fav
+		}
+		return a.Last > b.Last
+	})
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	st := map[string]any{"me": myName(f), "list": list, "live": h.send != nil, "sent": h.outgoing != "", "note": h.note}

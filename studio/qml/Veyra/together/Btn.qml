@@ -10,6 +10,7 @@ AbstractButton {
     property string glyph
     property bool highlight: false
     property bool flat: false
+    property color tint: b.highlight ? "#0e2b1d" : hub.ink // 11.0: the text colour
     implicitWidth: row.implicitWidth + 32
     implicitHeight: 42
     hoverEnabled: true
@@ -21,12 +22,13 @@ AbstractButton {
         opacity: !b.enabled ? 0.45 : b.down ? 0.7 : 1
     }
     contentItem: Item {
+        opacity: b.enabled ? 1 : 0.5
         Row {
             id: row
             anchors.centerIn: parent
             spacing: 9
-            VIcon { name: b.glyph; size: 18; color: label.color; anchors.verticalCenter: parent.verticalCenter }
-            LabelText { id: label; text: b.text; font.weight: Font.DemiBold; color: b.highlight ? "#0e2b1d" : hub.ink }
+            VIcon { visible: b.glyph !== ""; name: b.glyph; size: 18; color: label.color; anchors.verticalCenter: parent.verticalCenter }
+            LabelText { id: label; visible: b.text !== ""; text: b.text; font.weight: Font.DemiBold; color: b.tint }
         }
     }
     HoverHandler { cursorShape: Qt.PointingHandCursor }

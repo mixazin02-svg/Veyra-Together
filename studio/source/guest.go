@@ -173,6 +173,10 @@ func (g *nativeGuest) command(raw []byte) []byte {
 			g.update(func(s *guestState) { s.Error = "Такого друга нет в списке." })
 			break
 		}
+		if f.Blocked {
+			g.update(func(s *guestState) { s.Error = "«" + f.Name + "» заблокирован. Снимите блокировку в списке друзей." })
+			break
+		}
 		route := "auto"
 		if c.Route == "lan" || c.Route == "turn" {
 			route = c.Route
@@ -1089,7 +1093,7 @@ func (s *guestSession) checkProof(proof string) {
 		}
 	})
 	if s.cfg.Friend != "" && s.cfg.Count == 0 {
-		touchFriend(s.cfg.Secret)
+		touchFriend(s.cfg.Secret, "guest")
 	}
 }
 

@@ -69,7 +69,16 @@ func TestFriends(t *testing.T) {
 	if len(st.List) != 2 || out[len(out)-1]["friend"]["op"] != "accept" || out[len(out)-1]["friend"]["key"] != other {
 		t.Fatalf("accept %+v %v", st, out)
 	}
-	f, ok := findFriend(st.List[1].ID)
+	byName := func(n string) friendView {
+		for _, x := range st.List {
+			if x.Name == n {
+				return x
+			}
+		}
+		t.Fatalf("no %s in %+v", n, st.List)
+		return friendView{}
+	}
+	f, ok := findFriend(byName("Вася").ID)
 	if !ok || f.Key != other || friendRoom(other) != friendRoom(f.Key) || len(friendRoom(other)) != 25 || friendRoom(other) == friendRoom(key) {
 		t.Fatal("room", f, friendRoom(other))
 	}
@@ -78,7 +87,29 @@ func TestFriends(t *testing.T) {
 		t.Fatal("an old session does not detach a newer one")
 	}
 	h.detach(gen)
-	read(h.command([]byte(`{"op":"friend-remove","id":"` + st.List[0].ID + `"}`)))
+	// 11.0: favourites first, blocked last; a session goes into the history
+	petya := byName("Петя")
+	read(h.command([]byte(`{"op":"friend-fav","id":"` + byName("Вася").ID + `","on":true}`)))
+	if st.List[0].Name != "Вася" || !st.List[0].Fav {
+		t.Fatalf("favourite first %+v", st.List)
+	}
+	read(h.command([]byte(`{"op":"friend-block","id":"` + byName("Вася").ID + `","on":true}`)))
+	if st.List[1].Name != "Вася" || !st.List[1].Blocked {
+		t.Fatalf("blocked last %+v", st.List)
+	}
+	if f, _ := findFriend(byName("Вася").ID); !f.Blocked {
+		t.Fatal("block not saved")
+	}
+	read(h.command([]byte(`{"op":"friend-block","id":"` + byName("Вася").ID + `","on":false}`)))
+	for i := 0; i < friendHistory+2; i++ {
+		touchFriend(key, "owner")
+	}
+	touchFriend(key, "guest")
+	read(h.state())
+	if p := byName("Петя"); p.Count != friendHistory+3 || len(p.History) != friendHistory || p.History[friendHistory-1].Role != "guest" || p.Last == 0 {
+		t.Fatalf("history %+v", p)
+	}
+	read(h.command([]byte(`{"op":"friend-remove","id":"` + petya.ID + `"}`)))
 	if st.Live || len(st.List) != 1 || st.List[0].Name != "Вася" {
 		t.Fatalf("remove %+v", st)
 	}

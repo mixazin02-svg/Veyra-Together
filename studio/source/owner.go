@@ -175,6 +175,10 @@ func (o *nativeOwner) command(raw []byte) []byte {
 			o.update(func(x *ownerState) { x.Error = "Такого друга нет в списке." })
 			break
 		}
+		if f.Blocked {
+			o.update(func(x *ownerState) { x.Error = "«" + f.Name + "» заблокирован. Снимите блокировку в списке друзей." })
+			break
+		}
 		route := "auto"
 		if c.Route == "lan" || c.Route == "turn" {
 			route = c.Route
@@ -886,7 +890,7 @@ func (s *ownerSession) checkProof(proof string) {
 		}
 	})
 	if s.cfg.Friend != "" && s.cfg.Count == 0 {
-		touchFriend(s.cfg.Secret)
+		touchFriend(s.cfg.Secret, "owner")
 	}
 	s.approve()
 }
