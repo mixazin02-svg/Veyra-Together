@@ -110,10 +110,10 @@ index 884cabc..faf1b9a 100644
      void close();
 diff --git a/src/engine/TogetherStream.cpp b/src/engine/TogetherStream.cpp
 new file mode 100644
-index 0000000..0f928e1
+index 0000000..da52934
 --- /dev/null
 +++ b/src/engine/TogetherStream.cpp
-@@ -0,0 +1,407 @@
+@@ -0,0 +1,410 @@
 +// SPDX-License-Identifier: GPL-3.0-only
 +// Veyra Together: the Together stream (TogetherStream.h).
 +#include "veyra/engine/TogetherStream.h"
@@ -347,12 +347,14 @@ index 0000000..0f928e1
 +};
 +
 +void TogetherStream::State::run(){
-+    sink::NvencLiveEncoder encoder;
++    // A new session object per stream: a failed one may keep frames in flight.
++    std::unique_ptr<sink::NvencLiveEncoder> encoder;
 +    std::shared_ptr<Surfaces> active,failed;
 +    uint32_t mbps=0,keys=0;
 +    int64_t t0=0;
 +    auto close=[&]{
-+        if(active){encoder.close();active.reset();put(36,0);log::info("together-stream","encoder closed");}
++        if(encoder){encoder->close();encoder.reset();}
++        if(active){active.reset();put(36,0);log::info("together-stream","encoder closed");}
 +    };
 +    for(;;){
 +        Job job;
@@ -377,9 +379,10 @@ index 0000000..0f928e1
 +            config.width=job.surfaces->width;config.height=job.surfaces->height;
 +            config.fps=w.fps;config.bitrateMbps=w.mbps;config.lowLatency=true;
 +            std::vector<ID3D12Resource*> inputs;for(auto& s:job.surfaces->slots)inputs.push_back(s.nv12.Get());
-+            if(!encoder.open(job.surfaces->device.Get(),config,inputs)){
-+                setError(L"NVENC: "+encoder.lastError());
-+                encoder.close();failed=job.surfaces;slot.fence.Reset();slot.state=0;continue;
++            encoder=std::make_unique<sink::NvencLiveEncoder>();
++            if(!encoder->open(job.surfaces->device.Get(),config,inputs)){
++                setError(L"NVENC: "+encoder->lastError());
++                close();failed=job.surfaces;slot.fence.Reset();slot.state=0;continue;
 +            }
 +            active=job.surfaces;mbps=w.mbps;keys=w.keys;t0=slot.at100ns;
 +            put(40,config.width);put(44,config.height);put(36,1);
@@ -387,19 +390,19 @@ index 0000000..0f928e1
 +                config.width,config.height,active->inputWidth,active->inputHeight,active->hdrMode,w.fps,w.mbps));
 +        }
 +        if(w.mbps!=mbps){
-+            if(encoder.setBitrate(w.mbps))mbps=w.mbps;
++            if(encoder->setBitrate(w.mbps))mbps=w.mbps;
 +            else log::warn("together-stream",std::format("bit rate {} Mbit/s refused",w.mbps));
 +        }
 +        const bool key=w.keys!=keys;keys=w.keys;
 +        const int64_t ptsUs=std::max<int64_t>(0,(slot.at100ns-t0)/10);
-+        if(!encoder.submit(job.index,slot.fence.Get(),slot.value,ptsUs,key)){
-+            setError(L"NVENC: "+encoder.lastError());
++        if(!encoder->submit(job.index,slot.fence.Get(),slot.value,ptsUs,key)){
++            setError(L"NVENC: "+encoder->lastError());
 +            close();failed=job.surfaces;slot.fence.Reset();slot.state=0;continue;
 +        }
 +        sink::NvencLiveEncoder::Packet out;bool ready=false;
-+        const bool ok=encoder.takeOldest(out,true,1000,ready);
++        const bool ok=encoder->takeOldest(out,true,1000,ready);
 +        if(!ok||!ready){
-+            setError(L"NVENC: "+encoder.lastError());
++            setError(L"NVENC: "+encoder->lastError());
 +            close();failed=job.surfaces;slot.fence.Reset();slot.state=0;continue;
 +        }
 +        auto& done=job.surfaces->slots[out.input];
