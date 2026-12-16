@@ -174,7 +174,9 @@ func (g *nativeGuest) command(raw []byte) []byte {
 			break
 		}
 		if f.Blocked {
-			g.update(func(s *guestState) { s.Error = "«" + f.Name + "» заблокирован. Снимите блокировку в списке друзей." })
+			g.update(func(s *guestState) {
+				s.Error = "«" + f.Name + "» заблокирован. Снимите блокировку в списке друзей."
+			})
 			break
 		}
 		route := "auto"
@@ -275,6 +277,8 @@ func (g *nativeGuest) command(raw []byte) []byte {
 			"version": togetherVersion, "at": time.Now().Format(time.RFC3339), "role": "guest-native",
 			"route": st.Route, "sessionRttMs": st.RTT, "video": map[string]any{"path": st.Video, "fps": st.FPS, "mbps": st.Rate, "frames": st.Frames, "skipped": st.Skipped, "player": st.Player, "ownerMs": st.OwnerMs, "frameArrivalSpreadMs": st.SpreadMs},
 			"input": stats.snapshot(), "inputPath": st.Input, "audio": st.Audio,
+			// 11.0: profile, input rate, the selected ICE pair and the receiver's numbers
+			"profile": st.Profile, "inputRateHz": st.InRate, "path": st.Path, "rtp": st.Diag,
 		}, "", " ")
 		return out
 	}

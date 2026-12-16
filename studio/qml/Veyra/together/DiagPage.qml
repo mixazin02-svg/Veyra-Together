@@ -8,6 +8,7 @@ import ".."
 // 11.0: "Диагностика": live numbers of the session. A value that is not known
 // is shown as "—", never as 0.
 ColumnLayout {
+    id: diag
     spacing: 14
     readonly property bool asGuest: hub.guesting && hub.guestLive
     readonly property bool asOwner: hub.owning && hub.ownLive
@@ -75,5 +76,18 @@ ColumnLayout {
     SectionCard {
         title: hub.tr("Замеры")
         hint: hub.tr("Как мерить задержку от нажатия до кадра и что записать — в методике MEASURE-RU.md проекта Veyra Together.")
+        Btn {
+            objectName: "diagMeasure"
+            visible: diag.asGuest
+            flat: true; glyph: "info"; text: copied ? hub.tr("Скопировано") : hub.tr("Данные для замера")
+            property bool copied: false
+            onClicked: {
+                clipD.text = hub.vyView.guest(JSON.stringify({ op: "measure" }))
+                clipD.selectAll(); clipD.copy(); clipD.text = ""
+                copied = true; copiedD.restart()
+            }
+            Timer { id: copiedD; interval: 1800; onTriggered: parent.copied = false }
+            TextEdit { id: clipD; visible: false }
+        }
     }
 }

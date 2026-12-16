@@ -176,7 +176,9 @@ func (o *nativeOwner) command(raw []byte) []byte {
 			break
 		}
 		if f.Blocked {
-			o.update(func(x *ownerState) { x.Error = "«" + f.Name + "» заблокирован. Снимите блокировку в списке друзей." })
+			o.update(func(x *ownerState) {
+				x.Error = "«" + f.Name + "» заблокирован. Снимите блокировку в списке друзей."
+			})
 			break
 		}
 		route := "auto"
