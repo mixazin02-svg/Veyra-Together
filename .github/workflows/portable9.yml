@@ -33,7 +33,7 @@ jobs:
           CGO_ENABLED: '1'
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTPAssembler|RTPSink|RTPGuest|SplitNAL|Oberon|Version|PackPaths|OneClick|FEC|Keyboard|TurnSettings|OwnerCommand|Invite|SystemProxy|PeerJSReasons|Tier|Encoder|OwnerLive|PadView|FreshBridge|BeatBeforeReady|Friends|LossWait|Profiles|JitterAndPath|SealKey' -v .
+          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTPAssembler|RTPSink|RTPGuest|SplitNAL|Oberon|Version|PackPaths|OneClick|FEC|Keyboard|TurnSettings|OwnerCommand|Invite|SystemProxy|PeerJSReasons|Tier|Encoder|OwnerLive|PadView|FreshBridge|BeatBeforeReady|Friends|LossWait|Profiles|JitterAndPath|SealKey|SignedManifest' -v .
       - name: Compile Live and test native player
         run: ./studio/media8.ps1
       - uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005
@@ -100,6 +100,8 @@ jobs:
         if: github.ref == 'refs/heads/release/video9'
         env:
           GH_TOKEN: ${{ github.token }}
+          # 11.0: Ed25519 seed for the signed update manifest (tools/sign); empty until the secret exists
+          VT_SIGN_KEY: ${{ secrets.VT_SIGN_KEY }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
           $file='Veyra-Together-10.7.1-Alpha-NVIDIA-win64-portable.zip'
@@ -110,4 +112,11 @@ jobs:
           $hash=(Get-FileHash $file).Hash.ToLower()
           $packHash=(Get-FileHash $pack).Hash.ToLower()
           Add-Content portable1071-notes.md "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
-          gh release create $tag $file $pack --target $env:GITHUB_SHA --prerelease --title "Veyra Together 10.7.1 Alpha · x64 · «Кадр Veyra» без окна, камера включается сама" --notes-file portable1071-notes.md
+          $assets=@($file,$pack)
+          if ($env:VT_SIGN_KEY) {
+            Push-Location studio/source
+            go run ./tools/sign $tag (Join-Path $env:GITHUB_WORKSPACE $pack)
+            Pop-Location
+            $assets+='update-manifest.json','update-manifest.json.sig'
+          }
+          gh release create $tag @assets --target $env:GITHUB_SHA --prerelease --title "Veyra Together 10.7.1 Alpha · x64 · «Кадр Veyra» без окна, камера включается сама" --notes-file portable1071-notes.md

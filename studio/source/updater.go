@@ -14,7 +14,9 @@ package main
 
 import (
 	"archive/zip"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -44,6 +46,51 @@ const (
 	maxPackSize = 768 << 20
 	oldSuffix   = ".vtold"
 )
+
+// 11.0: the release workflow signs update-manifest.json with Ed25519
+// (tools/sign). updateSignKey is the public key, base64; while it is empty a
+// release is checked by the SHA-256 in its notes alone. Once it is set, an
+// update without a valid signature is refused.
+var updateSignKey = ""
+
+const manifestName = "update-manifest.json"
+
+type updateManifest struct {
+	Tag    string `json:"tag"`
+	Pack   string `json:"pack"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// verifyManifest checks the signature of a manifest and reads it.
+func verifyManifest(data, sig []byte, key string) (updateManifest, error) {
+	var m updateManifest
+	pub, err := base64.StdEncoding.DecodeString(key)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return m, errors.New("Неверный ключ подписи обновлений.")
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig)))
+	if err != nil || !ed25519.Verify(ed25519.PublicKey(pub), data, raw) {
+		return m, errors.New("Подпись обновления не совпала. Пакет не установлен.")
+	}
+	if json.Unmarshal(data, &m) != nil || len(m.SHA256) != 64 {
+		return m, errors.New("Манифест обновления повреждён.")
+	}
+	return m, nil
+}
+
+// fetchSmall reads a small release asset (the manifest and its signature).
+func fetchSmall(url string) ([]byte, error) {
+	res, err := (&http.Client{Timeout: 15 * time.Second}).Get(url)
+	if err != nil {
+		return nil, errors.New("Нет связи с GitHub.")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return nil, fmt.Errorf("GitHub ответил %d.", res.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(res.Body, 64<<10))
+}
 
 var tagPattern = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[a-z]+\.\d+)?$`)
 var packHashPattern = regexp.MustCompile(`SHA-256 пакета обновления · ([0-9a-f]{64})`)
@@ -152,19 +199,54 @@ func findPack(tag string) (packAsset, error) {
 	if json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&rel) != nil || rel.Tag != tag || rel.Draft {
 		return packAsset{}, errors.New("Релиз не найден.")
 	}
-	m := packHashPattern.FindStringSubmatch(rel.Body)
-	if m == nil {
-		return packAsset{}, errors.New("В описании релиза нет контрольной суммы пакета. Скачайте его вручную.")
+	notes := ""
+	if m := packHashPattern.FindStringSubmatch(rel.Body); m != nil {
+		notes = m[1]
 	}
+	urls := map[string]string{}
+	var pack packAsset
 	for _, a := range rel.Assets {
-		if strings.HasSuffix(a.Name, "-update.zip") && strings.HasPrefix(a.URL, downloadPrefix+tag+"/") {
+		if !strings.HasPrefix(a.URL, downloadPrefix+tag+"/") {
+			continue
+		}
+		urls[a.Name] = a.URL
+		if strings.HasSuffix(a.Name, "-update.zip") {
 			if a.Size <= 0 || a.Size > maxPackSize {
 				return packAsset{}, errors.New("Неверный размер пакета.")
 			}
-			return packAsset{a.Name, a.URL, a.Size, m[1]}, nil
+			pack = packAsset{a.Name, a.URL, a.Size, notes}
 		}
 	}
-	return packAsset{}, errors.New("В релизе нет пакета обновления.")
+	if pack.URL == "" {
+		return packAsset{}, errors.New("В релизе нет пакета обновления.")
+	}
+	if updateSignKey == "" {
+		if notes == "" {
+			return packAsset{}, errors.New("В описании релиза нет контрольной суммы пакета. Скачайте его вручную.")
+		}
+		return pack, nil
+	}
+	// 11.0: the signed manifest decides; the notes, when present, must agree
+	if urls[manifestName] == "" || urls[manifestName+".sig"] == "" {
+		return packAsset{}, errors.New("Релиз не подписан. Пакет не установлен.")
+	}
+	data, err := fetchSmall(urls[manifestName])
+	if err != nil {
+		return packAsset{}, err
+	}
+	sig, err := fetchSmall(urls[manifestName+".sig"])
+	if err != nil {
+		return packAsset{}, err
+	}
+	man, err := verifyManifest(data, sig, updateSignKey)
+	if err != nil {
+		return packAsset{}, err
+	}
+	if man.Tag != tag || man.Pack != pack.Name || man.Size != pack.Size || (notes != "" && notes != man.SHA256) {
+		return packAsset{}, errors.New("Манифест обновления не совпадает с релизом. Пакет не установлен.")
+	}
+	pack.Hash = man.SHA256
+	return pack, nil
 }
 
 // download saves the pack and checks its hash.

@@ -4,7 +4,9 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -133,5 +135,68 @@ func TestOneClickUpdate(t *testing.T) {
 	}
 	if !strings.Contains(updateStatus().Error, "Контрольная сумма") || read("app/VeyraLink.dll") != "new link" {
 		t.Fatalf("%+v", updateStatus())
+	}
+}
+
+// TestSignedManifest (11.0): with a public key set, only a release whose
+// manifest is signed by it and matches the pack is accepted.
+func TestSignedManifest(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	tag := "v99.1.0-alpha.1"
+	packName := "Veyra-Together-99-Alpha-update.zip"
+	sum := strings.Repeat("ab", 32)
+	man := func(size int64, hash string) []byte {
+		b, _ := json.Marshal(updateManifest{Tag: tag, Pack: packName, Size: size, SHA256: hash})
+		return b
+	}
+	var data, sig []byte
+	withSig := true
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	mux.HandleFunc("/api/"+tag, func(w http.ResponseWriter, r *http.Request) {
+		assets := []map[string]any{{"name": packName, "size": 100, "browser_download_url": srv.URL + "/dl/" + tag + "/" + packName}}
+		if withSig {
+			assets = append(assets,
+				map[string]any{"name": manifestName, "size": len(data), "browser_download_url": srv.URL + "/dl/" + tag + "/" + manifestName},
+				map[string]any{"name": manifestName + ".sig", "size": len(sig), "browser_download_url": srv.URL + "/dl/" + tag + "/" + manifestName + ".sig"})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"tag_name": tag, "body": "notes", "assets": assets})
+	})
+	mux.HandleFunc("/dl/"+tag+"/"+manifestName, func(w http.ResponseWriter, r *http.Request) { w.Write(data) })
+	mux.HandleFunc("/dl/"+tag+"/"+manifestName+".sig", func(w http.ResponseWriter, r *http.Request) { w.Write(sig) })
+	defer func(a, b, k string) { releaseTagAPI, downloadPrefix, updateSignKey = a, b, k }(releaseTagAPI, downloadPrefix, updateSignKey)
+	releaseTagAPI, downloadPrefix = srv.URL+"/api/", srv.URL+"/dl/"
+	updateSignKey = base64.StdEncoding.EncodeToString(pub)
+
+	data = man(100, sum)
+	sig = []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(priv, data)))
+	if a, err := findPack(tag); err != nil || a.Hash != sum || a.Name != packName {
+		t.Fatalf("signed release refused: %v %+v", err, a)
+	}
+	// another key, a changed manifest, a size that does not match, no signature
+	_, other, _ := ed25519.GenerateKey(nil)
+	sig = []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(other, data)))
+	if _, err := findPack(tag); err == nil || !strings.Contains(err.Error(), "Подпись") {
+		t.Fatalf("foreign signature accepted: %v", err)
+	}
+	sig = []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(priv, data)))
+	data = man(100, strings.Repeat("cd", 32))
+	if _, err := findPack(tag); err == nil {
+		t.Fatal("changed manifest accepted")
+	}
+	data = man(101, sum)
+	sig = []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(priv, data)))
+	if _, err := findPack(tag); err == nil || !strings.Contains(err.Error(), "не совпадает") {
+		t.Fatalf("size mismatch accepted: %v", err)
+	}
+	withSig = false
+	if _, err := findPack(tag); err == nil || !strings.Contains(err.Error(), "не подписан") {
+		t.Fatalf("unsigned release accepted: %v", err)
+	}
+	// without a key the notes decide, as in 10.x
+	updateSignKey = ""
+	if _, err := findPack(tag); err == nil || !strings.Contains(err.Error(), "контрольной суммы") {
+		t.Fatalf("no key, no hash: %v", err)
 	}
 }
