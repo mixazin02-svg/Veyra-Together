@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// 11.0: part of the Together shell (together/Shell.qml); "hub" is the shell.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Window
+import ".."
+// 11.0: "Сеть": the route of the next session and TURN
+ColumnLayout {
+    spacing: 14
+    SectionCard {
+        objectName: "netRoute"
+        title: hub.tr("Маршрут")
+        hint: hub.tr("Интернет: прямое соединение (P2P), встреча через сервер PeerJS. Локальная сеть: оба ПК в одной сети. TURN: через ретранслятор, когда прямое соединение не проходит.")
+        Choice {
+            label: hub.tr("Сеть")
+            options: [{ v: "auto", t: hub.tr("Интернет") }, { v: "lan", t: hub.tr("Локальная сеть") }, { v: "turn", t: "TURN" }]
+            current: hub.owning ? hub.ownRoute : hub.guestRoute
+            onPicked: v => { hub.ownRoute = v; hub.guestRoute = v }
+        }
+        TurnSetup { visible: hub.guestRoute === "turn" || hub.ownRoute === "turn"; width: parent.width; label: hub.ow.turn || hub.gs.turn || "" }
+    }
+    SectionCard {
+        objectName: "netNow"
+        title: hub.tr("Сейчас")
+        Flow {
+            width: parent.width; spacing: 28
+            Stat { label: hub.tr("Маршрут"); value: hub.routeName }
+            Stat { label: hub.tr("Пинг"); value: hub.num(hub.sessionUp ? (hub.owning ? hub.ow.rtt : hub.gs.rtt) : undefined, " мс") }
+            Stat { label: hub.tr("Сервер встреч"); value: hub.owning && hub.ow.mode === "invite" ? hub.tr("не нужен (приглашение)") : "PeerJS" }
+        }
+    }
+}

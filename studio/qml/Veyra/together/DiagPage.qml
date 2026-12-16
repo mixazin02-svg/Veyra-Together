@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// 11.0: part of the Together shell (together/Shell.qml); "hub" is the shell.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Window
+import ".."
+// 11.0: "Диагностика": live numbers of the session. A value that is not known
+// is shown as "—", never as 0.
+ColumnLayout {
+    spacing: 14
+    readonly property bool asGuest: hub.guesting && hub.guestLive
+    readonly property bool asOwner: hub.owning && hub.ownLive
+    readonly property var g: asGuest ? hub.gs : ({})
+    readonly property var o: asOwner ? hub.ow : ({})
+    SectionCard {
+        objectName: "diagNone"
+        visible: !parent.asGuest && !parent.asOwner
+        title: hub.tr("Сеанса нет")
+        hint: hub.tr("Цифры появятся, когда начнётся показ: маршрут, пинг, кадры, скорость и ввод.")
+        Btn { glyph: "cast"; text: hub.tr("Совместная игра"); onClicked: hub.go("play") }
+    }
+    SectionCard {
+        objectName: "diagGuest"
+        visible: parent.asGuest
+        title: hub.tr("Гость")
+        Grid {
+            width: parent.width; columns: Math.max(2, Math.floor(width / 170)); columnSpacing: 18; rowSpacing: 14
+            Stat { label: hub.tr("Маршрут"); value: hub.routeName }
+            Stat { label: hub.tr("Пинг"); value: hub.num(g.rtt || undefined, " мс") }
+            Stat { label: hub.tr("Кадры в секунду"); value: hub.num(g.frames ? g.fps : undefined) }
+            Stat { label: hub.tr("Мбит/с"); value: hub.num(g.frames ? g.rate : undefined, "", 1) }
+            Stat { label: hub.tr("Кадров получено"); value: hub.num(g.frames) }
+            Stat { label: hub.tr("Кадров пропущено"); value: hub.num(g.frames ? g.skipped : undefined) }
+            Stat { label: hub.tr("Кадр у владельца"); value: hub.num(g.ownerMs || undefined, " мс", 1) }
+            Stat { label: hub.tr("Разброс пакетов"); value: hub.num(g.spreadMs || undefined, " мс", 1) }
+            Stat { label: hub.tr("Ввод"); value: g.input === "native" ? hub.tr("прямой канал") : g.input === "panel" ? hub.tr("панель") : "—" }
+            Stat { label: hub.tr("Отклик ввода"); value: hub.num(g.inputRtt || undefined, " мс") }
+            Stat { label: hub.tr("Опрос геймпада"); value: hub.num(g.pollHz || undefined, " Гц") }
+            Stat { label: hub.tr("Частота ввода"); value: g.inRate ? g.inRate + hub.tr(" Гц") : hub.tr("авто") }
+        }
+        LabelText { visible: !!g.player; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim; text: g.player || "" }
+    }
+    SectionCard {
+        objectName: "diagOwner"
+        visible: parent.asOwner
+        title: hub.tr("Владелец")
+        Grid {
+            width: parent.width; columns: Math.max(2, Math.floor(width / 170)); columnSpacing: 18; rowSpacing: 14
+            Stat { label: hub.tr("Маршрут"); value: hub.routeName }
+            Stat { label: hub.tr("Пинг"); value: hub.num(o.rtt || undefined, " мс") }
+            Stat { label: hub.tr("Кодировщик"); value: o.encoder || "—" }
+            Stat { label: hub.tr("Отправляем"); value: o.vheight ? o.vheight + "p" + (o.vfps ? o.vfps : "") : "—" }
+            Stat { label: hub.tr("Цель, Мбит/с"); value: hub.num(o.target || undefined) }
+            Stat { label: hub.tr("Мбит/с"); value: hub.num(o.phase === "live" ? o.rate : undefined, "", 1) }
+            Stat { label: hub.tr("Источник"); value: o.source === "frame" ? hub.tr("Кадр Veyra") : o.source === "window" ? hub.tr("Окно Veyra") : "—" }
+            Stat { label: "Xbox"; value: o.xbox || "—" }
+            Stat { label: hub.tr("Ввод"); value: o.armed ? hub.tr("у друга") : hub.tr("у вас") }
+            Stat { label: hub.tr("Последний ввод"); value: o.armed && o.inputAgeMs >= 0 ? hub.num(o.inputAgeMs, hub.tr(" мс назад")) : "—" }
+        }
+        LabelText { visible: !!o.note; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim; text: hub.trGo(o.note || "") }
+    }
+    SectionCard {
+        title: hub.tr("Замеры")
+        hint: hub.tr("Как мерить задержку от нажатия до кадра и что записать — в методике MEASURE-RU.md проекта Veyra Together.")
+    }
+}

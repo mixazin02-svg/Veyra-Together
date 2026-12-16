@@ -244,6 +244,8 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		}
 	case "lang":
 		setViewLang(c.Code)
+	case "theme":
+		setViewTheme(c.Code)
 	case "keyboard":
 		if c.On != nil {
 			g.keys.Store(*c.On)

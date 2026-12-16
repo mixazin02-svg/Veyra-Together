@@ -222,18 +222,34 @@ func writeView(v viewFile) {
 	}
 }
 
-// setViewLang switches the language from the Qt screen (10.2): a guest who
-// never opens the panel can still choose English. Theme and accent are kept.
-func setViewLang(lang string) {
-	if lang != "en" {
-		lang = "ru"
+// setViewTheme (11.0) switches between the dark and the light theme from the
+// Qt settings page; language and accent are kept.
+func setViewTheme(theme string) {
+	if theme != "light" {
+		theme = "dark"
 	}
+	v := readView()
+	v.Theme = theme
+	writeView(v)
+}
+
+func readView() viewFile {
 	v := viewFile{Theme: "dark", Color: "9af4c0"}
 	if dir, e := togetherDir(); e == nil {
 		if raw, e := os.ReadFile(filepath.Join(dir, "view.json")); e == nil {
 			json.Unmarshal(raw, &v)
 		}
 	}
+	return v
+}
+
+// setViewLang switches the language from the Qt screen (10.2): a guest who
+// never opens the panel can still choose English. Theme and accent are kept.
+func setViewLang(lang string) {
+	if lang != "en" {
+		lang = "ru"
+	}
+	v := readView()
 	v.Lang = lang
 	writeView(v)
 }
