@@ -362,6 +362,8 @@ func (s *padSender) setGate(on bool, slot int64, rate int, zone *deadZone) {
 		s.interval = time.Millisecond
 	case 500:
 		s.interval = 2 * time.Millisecond
+	case 125: // 11.0
+		s.interval = 8 * time.Millisecond
 	default:
 		s.interval = 4 * time.Millisecond
 	}

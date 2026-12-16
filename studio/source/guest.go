@@ -80,6 +80,7 @@ type guestState struct {
 	Turn     string     `json:"turn"`     // saved TURN: application or server, never a key
 	Reply    string     `json:"reply"`    // 10.3: the VR3 answer to a VC3 invitation
 	Embed    bool       `json:"embed"`    // 10.4: video inside the Veyra window
+	InRate   int        `json:"inRate"`   // 11.0: chosen input rate, 0 = automatic
 	Friend   string     `json:"friend"`   // 10.7: connecting to this friend (friends.go)
 }
 
@@ -96,6 +97,7 @@ type guestCommand struct {
 	TURN   *turnConfig `json:"turn"` // turn: save (kind "" forgets)
 	View   *viewRect   `json:"view"` // 10.4: where the embedded video goes
 	Dir    string      `json:"dir"`  // 10.5: quality: down or up
+	Rate   *int        `json:"rate"` // 11.0: input-rate: 0, 125, 250, 500 or 1000
 }
 
 type nativeGuest struct {
@@ -114,6 +116,7 @@ type nativeGuest struct {
 	copied  chan struct{} // 10.3: the VR3 answer was copied (invite.go)
 	quality chan string   // 10.5: ask the owner for a lighter or better picture
 	outbox  chan any      // 10.7: friend messages for the live session
+	rate    atomic.Int32  // 11.0: input send rate in Hz, 0 = automatic
 }
 
 var guest = &nativeGuest{slot: -1, st: guestState{Phase: "idle", Input: "off", Slot: -1, Volume: 100, Route: "auto", Version: togetherVersion}}
@@ -147,6 +150,18 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		return friends.command(raw) // 10.7 (friends.go)
 	}
 	switch c.Op {
+	case "input-rate":
+		if c.Rate != nil {
+			v := *c.Rate
+			if v != 125 && v != 250 && v != 500 && v != 1000 {
+				v = 0
+			}
+			g.rate.Store(int32(v))
+			g.update(func(s *guestState) { s.InRate = v })
+			if gt := guestGate.Load(); gt != nil {
+				(*gt)() // the running session sends at the new rate
+			}
+		}
 	case "friend-join":
 		// 10.7: connect to a friend's room (friends.go): no code, no check number.
 		f, ok := findFriend(c.Code)
@@ -380,7 +395,7 @@ func (g *nativeGuest) start(cfg guestConfig) {
 	g.cancel = cancel
 	g.run++
 	run := g.run
-	g.st = guestState{Phase: "connecting", Text: "Подключение к PeerJS…", Room: cfg.Code, Input: "off", Slot: g.slot, Volume: int(g.volume.Load()), Muted: g.muted.Load(), Route: cfg.Route, Version: togetherVersion, Keyboard: g.keys.Load(), Relay: cfg.Route == "turn"}
+	g.st = guestState{Phase: "connecting", Text: "Подключение к PeerJS…", Room: cfg.Code, Input: "off", Slot: g.slot, Volume: int(g.volume.Load()), Muted: g.muted.Load(), Route: cfg.Route, Version: togetherVersion, Keyboard: g.keys.Load(), Relay: cfg.Route == "turn", InRate: int(g.rate.Load())}
 	select {
 	case <-g.copied:
 	default:
@@ -961,6 +976,7 @@ func (s *guestSession) send(v any) {
 }
 
 func (s *guestSession) close() {
+	guestRTT.Store(0)
 	for i := len(s.cleanup) - 1; i >= 0; i-- {
 		s.cleanup[i]()
 	}
@@ -1166,6 +1182,7 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 			s.pong = time.Now()
 			rtt := float64(time.Since(s.epoch).Microseconds())/1000 - at
 			if rtt >= 0 && rtt < 60000 {
+				guestRTT.Store(int64(rtt * float64(time.Millisecond))) // 11.0: the RTP loss wait (rtpguest.go)
 				s.g.update(func(x *guestState) { x.RTT = int(rtt + 0.5) })
 			}
 		}
@@ -1351,12 +1368,28 @@ func (s *guestSession) gate() {
 	slot := s.g.activeSlot()
 	if s.fastOpen && s.fastIn != nil {
 		select {
-		case s.fastIn <- fastRequest{Op: "gate", On: on, Slot: slot, Rate: 250}:
+		case s.fastIn <- fastRequest{Op: "gate", On: on, Slot: slot, Rate: s.inputRate()}:
 		default:
 		}
 		return
 	}
-	sender.setGate(on, slot, 250, nil)
+	sender.setGate(on, slot, s.inputRate(), nil)
+}
+
+// inputRate (11.0) is the chosen send rate: 125, 250, 500 or 1000 Hz, or
+// automatic: 500 Hz when the other PC answers within 10 ms (a LAN), else 250.
+func (s *guestSession) inputRate() int {
+	switch r := int(s.g.rate.Load()); r {
+	case 125, 250, 500, 1000:
+		return r
+	}
+	s.g.mu.Lock()
+	rtt := s.g.st.RTT
+	s.g.mu.Unlock()
+	if rtt > 0 && rtt <= 10 {
+		return 500
+	}
+	return 250
 }
 
 // usePanelInput sends gamepad packets over the session's channel 42, as the

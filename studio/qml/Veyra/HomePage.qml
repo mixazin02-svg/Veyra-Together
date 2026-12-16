@@ -632,15 +632,6 @@ VPage {
         }
         onGuestingChanged: { scroll.contentY = 0; if (guesting) guestCall({ op: "pads" }) }
         readonly property bool nativeGuest: !!vyView && typeof vyView.guest === "function"
-        // 11.0 experiment: can the screens live in their own files (together/)?
-        Loader {
-            source: Qt.resolvedUrl("together/ProbeShell.qml")
-            onStatusChanged: if (status === Loader.Error || status === Loader.Ready) console.warn("Together probe split status " + status)
-        }
-        Loader {
-            source: Qt.resolvedUrl("together/ProbeShellDir.qml")
-            onStatusChanged: if (status === Loader.Error || status === Loader.Ready) console.warn("Together probe split-dir status " + status)
-        }
         property var gs: ({ phase: "idle", pads: [], slot: -1, volume: 100 })
         property string guestRoute: "auto"
         // 10.4: the guest's video inside the Veyra window (embed.go): VTPlay is a

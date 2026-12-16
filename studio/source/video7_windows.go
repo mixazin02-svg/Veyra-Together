@@ -694,6 +694,11 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			if fec != nil {
 				details += fmt.Sprintf(" · FEC восстановил %d", fec.recovered.Load())
 			}
+			// 11.0: gaps that waited for a retransmission and the wait (rtpguest.go lossWait)
+			if g := stats.gaps.Load(); g > 0 {
+				details += fmt.Sprintf(" · разрывы %d, не дождались %d", g, stats.gapSkips.Load())
+			}
+			details += fmt.Sprintf(" · окно потерь %d мс", stats.waitMs.Load())
 			if stats.waiting.Load() {
 				details += " · ждём ключевой кадр"
 			}

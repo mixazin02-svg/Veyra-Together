@@ -293,3 +293,41 @@ func TestRTPGuestLoopback(t *testing.T) {
 	}
 	t.Logf("frames %d skipped %d PLI %d bytes %d", stats.frames.Load(), stats.skipped.Load(), stats.plis.Load(), len(got))
 }
+
+// 11.0: the gap wait follows the RTT within the profile's bounds.
+func TestLossWait(t *testing.T) {
+	ms := time.Millisecond
+	cases := []struct {
+		rtt     time.Duration
+		profile string
+		want    time.Duration
+	}{
+		{0, "", rtpLossWait},
+		{2 * ms, "", 30 * ms},
+		{20 * ms, "", 50 * ms},
+		{60 * ms, "", 100 * ms},
+		{200 * ms, "", 150 * ms},
+		{60 * ms, "latency", 60 * ms},
+		{200 * ms, "weak", 200 * ms},
+	}
+	for _, c := range cases {
+		if got := lossWait(c.rtt, c.profile); got != c.want {
+			t.Errorf("lossWait(%v, %q) = %v, want %v", c.rtt, c.profile, got, c.want)
+		}
+	}
+	// a gap counts once; a gap given up after the wait is counted as skipped
+	st := &rtpStats{}
+	a := newFrameAssembler()
+	a.stats, a.wait = st, 30*ms
+	now := time.Now()
+	a.push(&rtp.Packet{Header: rtp.Header{SequenceNumber: 1, Marker: true}}, now)
+	a.push(&rtp.Packet{Header: rtp.Header{SequenceNumber: 3}}, now)
+	a.push(&rtp.Packet{Header: rtp.Header{SequenceNumber: 4, Marker: true}}, now.Add(10*ms))
+	if st.gaps.Load() != 1 || st.gapSkips.Load() != 0 {
+		t.Fatal("one gap waiting", st.gaps.Load(), st.gapSkips.Load())
+	}
+	out := a.push(&rtp.Packet{Header: rtp.Header{SequenceNumber: 5}}, now.Add(40*ms))
+	if st.gapSkips.Load() != 1 || len(out) != 0 || !a.takeLoss() {
+		t.Fatal("the gap is given up after the wait", st.gapSkips.Load(), len(out))
+	}
+}

@@ -114,7 +114,44 @@ type frameAssembler struct {
 	next    uint16
 	pending map[uint16]*rtp.Packet
 	stalled time.Time
-	lost    bool // a frame was skipped since the last call to takeLoss
+	lost    bool          // a frame was skipped since the last call to takeLoss
+	wait    time.Duration // 11.0: how long a gap may wait (0 = rtpLossWait)
+	stats   *rtpStats     // 11.0: gaps, healed gaps and skipped frames
+}
+
+// lossWait (11.0) is how long a gap waits for its NACK retransmission: the
+// guest sends NACKs every 20 ms and the packet comes back one RTT later, so
+// waiting much longer than that only adds delay and much shorter loses frames
+// that would have been repaired. Unknown RTT keeps the 10.x value (100 ms).
+// The "latency" profile caps it at 60 ms, "weak" lets it reach 200 ms.
+func lossWait(rtt time.Duration, profile string) time.Duration {
+	if rtt <= 0 {
+		return rtpLossWait
+	}
+	w := rtt + 20*time.Millisecond + rtt/4 + 5*time.Millisecond
+	lo, hi := 30*time.Millisecond, 150*time.Millisecond
+	switch profile {
+	case "latency":
+		hi = 60 * time.Millisecond
+	case "weak":
+		hi = 200 * time.Millisecond
+	}
+	if w < lo {
+		w = lo
+	}
+	if w > hi {
+		w = hi
+	}
+	return w
+}
+
+// guestRTT and guestProfile feed lossWait from the session (guest.go).
+var guestRTT atomic.Int64 // nanoseconds, 0 unknown
+var guestProfile atomic.Value
+
+func currentLossWait() time.Duration {
+	p, _ := guestProfile.Load().(string)
+	return lossWait(time.Duration(guestRTT.Load()), p)
 }
 
 func newFrameAssembler() *frameAssembler {
@@ -163,9 +200,19 @@ func (a *frameAssembler) push(p *rtp.Packet, now time.Time) [][]*rtp.Packet {
 	}
 	if a.stalled.IsZero() {
 		a.stalled = now
+		if a.stats != nil {
+			a.stats.gaps.Add(1)
+		}
 	}
-	if now.Sub(a.stalled) > rtpLossWait || len(a.pending) > rtpMaxPending {
+	wait := a.wait
+	if wait <= 0 {
+		wait = rtpLossWait
+	}
+	if now.Sub(a.stalled) > wait || len(a.pending) > rtpMaxPending {
 		if a.skip() {
+			if a.stats != nil {
+				a.stats.gapSkips.Add(1)
+			}
 			a.lost = true
 			a.stalled = time.Time{}
 			for {
@@ -298,6 +345,8 @@ func splitNAL(b []byte) [][]byte {
 
 type rtpStats struct {
 	bytes, frames, skipped, plis atomic.Uint64
+	gaps, gapSkips               atomic.Uint64 // 11.0: gaps that waited, and those given up
+	waitMs                       atomic.Int64  // 11.0: the current loss wait
 	waiting                      atomic.Bool
 	hostID                       atomic.Uint32 // negotiated owner-time extension (hostext.go)
 	timing                       frameTiming
@@ -359,6 +408,7 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 	}()
 	defer close(frames)
 	asm := newFrameAssembler()
+	asm.stats = stats
 	sink := &h264Sink{waitKey: true, stats: stats}
 	var lastPLI time.Time
 	var curTS uint32
@@ -407,6 +457,8 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 			real = false
 		}
 		now := time.Now()
+		asm.wait = currentLossWait()
+		stats.waitMs.Store(asm.wait.Milliseconds())
 		if real {
 			if firstAt.IsZero() || p.Timestamp != curTS && newerTS(p.Timestamp, curTS) {
 				curTS, firstAt = p.Timestamp, now
