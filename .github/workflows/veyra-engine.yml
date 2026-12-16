@@ -119,7 +119,7 @@ jobs:
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: C:\vcache
-          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-v1
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-together-ssl1
 
       - name: Build FFmpeg 9.0.2 (slices256, deinterlace, D3D12VA reference pool), dav1d, zlib and libass
         env:
@@ -130,7 +130,8 @@ jobs:
           # --classic: vcpkg.json in the repo root would otherwise force manifest mode.
           C:\v\vcpkg.exe install --classic --overlay-ports=C:\vcpkg-overlay --clean-after-build `
             'ffmpeg[core,avcodec,avformat,avfilter,swresample,swscale,dav1d,zlib]:x64-windows' `
-            'libass:x64-windows-static'
+            'libass:x64-windows-static' `
+            'openssl:x64-windows-static-md'
           $list = C:\v\vcpkg.exe list --classic
           $list | Set-Content -Encoding utf8 C:\vcpkg-list.txt
           $list | Write-Host
@@ -141,7 +142,7 @@ jobs:
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: C:\vcache
-          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-v1
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-together-ssl1
 
       - name: Stage CUDA driver headers (native VFG and VFX SR)
         run: |
@@ -157,6 +158,8 @@ jobs:
             "-DVEYRA_DLSS_SDK_ROOT=$((Resolve-Path third_party_local/nvidia/DLSS_SDK_310.9.16).Path)" `
             -DVEYRA_FFMPEG_ROOT=C:/v/installed/x64-windows `
             -DVEYRA_LIBASS_ROOT=C:/v/installed/x64-windows-static `
+            -DOPENSSL_ROOT_DIR=C:/v/installed/x64-windows-static-md `
+            -DOPENSSL_USE_STATIC_LIBS=ON `
             -DVEYRA_LIBDOVI_ROOT=C:/dovi `
             -DVEYRA_CUDA_DRIVER_INCLUDE_DIR=C:/cuda-hdr/nvidia/cuda_runtime/include `
             "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
@@ -185,6 +188,8 @@ jobs:
               $seen[$d.ToLower()] = $true
               if ($d -like 'api-ms-*' -or $d -like 'ext-ms-*' -or (Test-Path "$stage\$d") -or (Test-Path "$env:SystemRoot\System32\$d")) { continue }
               if ($d -like 'Qt6*') { $qt += $d; continue }
+              # The official package links OpenSSL statically; so does this build (vcpkg static-md).
+              if ($d -like 'libcrypto*' -or $d -like 'libssl*') { throw "$d: OpenSSL must be linked statically" }
               $found = $env:PATH -split ';' | Where-Object { $_ } | ForEach-Object { Join-Path $_ $d } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
               if (-not $found) { throw "Unresolved dependency $d" }
               Write-Host "Bundled dependency $d from $found"
@@ -193,10 +198,8 @@ jobs:
             }
           }
           $qt | Sort-Object -Unique | Set-Content -Encoding utf8 "$stage\QT-DEPENDENCIES.txt"
-          if (Test-Path "$stage\libcrypto-3-x64.dll") {
-            $lic = Get-ChildItem 'C:\Program Files\OpenSSL*' -Recurse -Include 'license.txt','LICENSE*' -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($lic) { Copy-Item $lic.FullName "$stage\OPENSSL-LICENSE.txt" }
-          }
+          # OpenSSL (Apache-2.0) is inside the exe: its notice goes with it.
+          Copy-Item C:\v\installed\x64-windows-static-md\share\openssl\copyright "$stage\OPENSSL-LICENSE.txt"
           Copy-Item ..\together\studio\veyra-patch\together-stream.patch $stage
           Copy-Item LICENSE "$stage\VEYRA-LICENSE.txt"
           [ordered]@{
