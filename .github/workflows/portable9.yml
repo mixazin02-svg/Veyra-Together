@@ -1,5 +1,5 @@
 name: Portable Together 10.7.1 Alpha
-# 11.0 work: the work branch builds the next version as an artifact (side menu, profiles, pad charts, engine stream)
+# 11.0 work: the work branch builds the next version as an artifact (side menu, profiles, pad charts, engine stream, engine overlay)
 on:
   push:
     # The work branch builds and uploads the ZIP as an artifact; only release/video9 publishes.
@@ -8,10 +8,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: read
 jobs:
   portable:
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: 60
     defaults:
       run:
         shell: pwsh
@@ -96,6 +97,59 @@ jobs:
           path: update-pack.zip
           retention-days: 14
           compression-level: 0
+      # 11.0 Zero Copy trial: Veyra built with studio/veyra-patch (veyra-engine.yml),
+      # checked in a copy of the package and shipped as a separate overlay.
+      - name: Fetch the patched Veyra engine
+        id: engine
+        if: github.ref != 'refs/heads/release/video9'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          $list = gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts?name=veyra-together-engine&per_page=30" | ConvertFrom-Json
+          $art = $list.artifacts | Where-Object { -not $_.expired } | Sort-Object created_at -Descending | Select-Object -First 1
+          if (-not $art) { Write-Host 'No engine artifact yet'; exit 0 }
+          Write-Host "Engine artifact $($art.id) from run $($art.workflow_run.id), $($art.created_at)"
+          curl.exe -fsSL --retry 3 -H "Authorization: Bearer $env:GH_TOKEN" -o engine.zip $art.archive_download_url
+          7z x -bso0 engine.zip -oengine -y
+          Get-Content engine/COMPARE-2.2.5.txt | Write-Host
+          New-Item -ItemType Directory -Force engine-stage | Out-Null
+          Copy-Item engine/veyra_qml_ui.exe engine-stage
+          Get-ChildItem engine -Filter *.dll | Where-Object Name -ne 'pkgconf-8.dll' | Copy-Item -Destination engine-stage
+          Write-Host '--- dependents: patched'; dumpbin /nologo /dependents engine/veyra_qml_ui.exe | Write-Host
+          Write-Host '--- dependents: official'; dumpbin /nologo /dependents verify/Veyra-Together/app/veyra_qml_ui.exe | Write-Host
+          Copy-Item -Recurse verify/Veyra-Together verify-engine
+          Copy-Item engine-stage/* verify-engine/app -Force
+          python studio/manifest.py verify-engine/app engine-stage engine-overlay.zip
+          "found=1" >> $env:GITHUB_OUTPUT
+      - name: Launch Veyra with the patched engine twice
+        if: steps.engine.outputs.found == '1'
+        run: |
+          $env:QT_QUICK_BACKEND='software'
+          python studio/verify_launch.py verify-engine engine-overlay.zip
+      - name: Check Together with the patched engine
+        if: steps.engine.outputs.found == '1'
+        run: |
+          python studio/verify_runtime.py verify-engine
+          $lines = Get-ChildItem verify-engine/logs -Recurse -File | Select-String -Pattern 'together-stream' | ForEach-Object Line
+          $lines | Select-Object -First 20 | Write-Host
+          if (-not ($lines -match 'together-stream.*ready')) { throw 'The patched engine did not open the Together stream memory' }
+      - name: Pack the engine overlay
+        if: steps.engine.outputs.found == '1'
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          7z x -bso0 engine-overlay.zip -ooverlay/Veyra-Together -y
+          $src = 'overlay/Veyra-Together/Together-licenses/veyra-engine'
+          New-Item -ItemType Directory -Force $src | Out-Null
+          Copy-Item studio/veyra-patch/together-stream.patch, studio/veyra-patch/README-RU.md, engine/BUILD-INFO.json, engine/COMPARE-2.2.5.txt, engine/VEYRA-LICENSE.txt $src
+          Copy-Item studio/veyra-patch/ENGINE-RU.txt overlay/Veyra-Together
+      - name: Upload the engine overlay (work branch only)
+        if: steps.engine.outputs.found == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Veyra-Together-11.0-engine-overlay
+          path: overlay
+          retention-days: 14
       - name: Publish standalone ZIP
         if: github.ref == 'refs/heads/release/video9'
         env:
