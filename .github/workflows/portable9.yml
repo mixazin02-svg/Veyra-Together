@@ -1,5 +1,5 @@
 name: Portable Together 10.7.1 Alpha
-# 11.0 work: the work branch builds the next version as an artifact (side menu, profiles, pad charts)
+# 11.0 work: the work branch builds the next version as an artifact (side menu, profiles, pad charts, engine stream)
 on:
   push:
     # The work branch builds and uploads the ZIP as an artifact; only release/video9 publishes.
@@ -33,7 +33,7 @@ jobs:
           CGO_ENABLED: '1'
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTPAssembler|RTPSink|RTPGuest|SplitNAL|Oberon|Version|PackPaths|OneClick|FEC|Keyboard|TurnSettings|OwnerCommand|Invite|SystemProxy|PeerJSReasons|Tier|Encoder|OwnerLive|PadView|FreshBridge|BeatBeforeReady|Friends|LossWait|Profiles|JitterAndPath|SealKey|SignedManifest' -v .
+          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTPAssembler|RTPSink|RTPGuest|SplitNAL|Oberon|Version|PackPaths|OneClick|FEC|Keyboard|TurnSettings|OwnerCommand|Invite|SystemProxy|PeerJSReasons|Tier|Encoder|OwnerLive|PadView|FreshBridge|BeatBeforeReady|Friends|LossWait|Profiles|JitterAndPath|SealKey|SignedManifest|EngineStream' -v .
       - name: Compile Live and test native player
         run: ./studio/media8.ps1
       - uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005
