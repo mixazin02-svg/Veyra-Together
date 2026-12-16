@@ -525,7 +525,7 @@ index 0000000..da52934
 +
 +} // namespace veyra::engine
 diff --git a/src/sink/NvencLiveEncoder.cpp b/src/sink/NvencLiveEncoder.cpp
-index 1b09035..5d3e05e 100644
+index 1b09035..3cc0c58 100644
 --- a/src/sink/NvencLiveEncoder.cpp
 +++ b/src/sink/NvencLiveEncoder.cpp
 @@ -19,6 +19,8 @@ struct NvencLiveEncoder::Impl {
@@ -547,7 +547,7 @@ index 1b09035..5d3e05e 100644
      auto& cfg=preset.presetCfg;
      const uint32_t fps=std::clamp(config.fps,1u,480u);
      cfg.frameIntervalP=1;cfg.gopLength=fps*2;cfg.rcParams.enableLookahead=0;
-@@ -118,7 +121,18 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+@@ -118,7 +121,20 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
      // Encoder tuning (from PushFPS): a first pass that decides each frame's bits, and adaptive
      // quantization that moves bits to where the eye notices (flat skies, shadows, still detail).
      if(config.multipass)cfg.rcParams.multiPass=config.multipass>=2?NV_ENC_TWO_PASS_FULL_RESOLUTION:NV_ENC_TWO_PASS_QUARTER_RESOLUTION;
@@ -555,7 +555,9 @@ index 1b09035..5d3e05e 100644
 +    if(config.lowLatency){
 +        // Together stream: a constant rate the network can plan for, a VBV of
 +        // about 34 ms so one frame never waits for the next, no reordering.
-+        cfg.gopLength=fps;
++        // A keyframe every 4 s: Together asks for one (an IDR) after a loss,
++        // and each planned one is a softer picture and a burst at this rate.
++        cfg.gopLength=fps*4;
 +        cfg.rcParams.rateControlMode=NV_ENC_PARAMS_RC_CBR;
 +        cfg.rcParams.maxBitRate=bits;
 +        cfg.rcParams.vbvBufferSize=bits/1000u*34u;
@@ -567,7 +569,7 @@ index 1b09035..5d3e05e 100644
          cfg.rcParams.enableAQ=1;
          int temporal=0;caps.capsToQuery=NV_ENC_CAPS_SUPPORT_TEMPORAL_AQ;
          p.api.nvEncGetEncodeCaps(p.encoder,codec,&caps,&temporal);
-@@ -143,6 +157,10 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+@@ -143,6 +159,10 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
      }else{
          auto& h264=cfg.encodeCodecConfig.h264Config;
          h264.idrPeriod=cfg.gopLength;h264.repeatSPSPPS=1;
@@ -578,7 +580,7 @@ index 1b09035..5d3e05e 100644
          auto& vui=h264.h264VUIParameters;
          vui.videoSignalTypePresentFlag=1;vui.videoFormat=NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;vui.videoFullRangeFlag=0;vui.colourDescriptionPresentFlag=1;
          vui.colourPrimaries=NV_ENC_VUI_COLOR_PRIMARIES_BT709;
-@@ -150,11 +168,12 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+@@ -150,11 +170,12 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
          vui.colourMatrix=NV_ENC_VUI_MATRIX_COEFFS_BT709;
      }
      NV_ENC_INITIALIZE_PARAMS init{};init.version=NV_ENC_INITIALIZE_PARAMS_VER;
@@ -593,7 +595,7 @@ index 1b09035..5d3e05e 100644
      p.sequence.resize(4096);uint32_t size=0;
      NV_ENC_SEQUENCE_PARAM_PAYLOAD seq{};seq.version=NV_ENC_SEQUENCE_PARAM_PAYLOAD_VER;seq.inBufferSize=4096;seq.spsppsBuffer=p.sequence.data();seq.outSPSPPSPayloadSize=&size;
      if(!p.check(p.api.nvEncGetSequenceParams(p.encoder,&seq),"GetSequenceParams"))return false;
-@@ -219,6 +238,23 @@ bool NvencLiveEncoder::submit(unsigned index,ID3D12Fence* waitFence,uint64_t val
+@@ -219,6 +240,23 @@ bool NvencLiveEncoder::submit(unsigned index,ID3D12Fence* waitFence,uint64_t val
      return true;
  }
  

@@ -2,7 +2,8 @@ from pathlib import Path
 import subprocess as sp,sys,struct
 root=Path(sys.argv[1]).resolve()
 ffmpeg=Path(sys.argv[2]).resolve()
-encoded=sp.check_output([root/'VTEncode.exe','test','720','60','16','h264'],input=bytes([8]),timeout=25)
+# 11.1: 8 = new bitrate, 0 = the guest asks for a keyframe (both read at frame 12)
+encoded=sp.check_output([root/'VTEncode.exe','test','720','60','16','h264'],input=bytes([8,0]),timeout=25)
 pos=0
 frames=[]
 rates=[]
@@ -14,6 +15,11 @@ while pos<len(encoded):
     rates.append(mb)
     pos+=size
 assert rates==[16]*12+[8]*12,rates
+def types(f):
+    return {n[0]&0x1f for n in f.replace(b'\x00\x00\x00\x01',b'\x00\x00\x01').split(b'\x00\x00\x01')[1:] if n}
+# The first frame and the requested one are IDR (NAL 5); none in between (planned keyframes every 4 s).
+idr=[i for i,f in enumerate(frames) if 5 in types(f)]
+assert idr==[0,12],idr
 ts=sp.run([ffmpeg,'-loglevel','error','-f','h264','-i','pipe:0','-c:v','copy','-f','mpegts','pipe:1'],input=b''.join(frames),stdout=sp.PIPE,check=True,timeout=20)
 sp.run([root/'VTPlay.exe','check'],input=ts.stdout,check=True,timeout=20)
 # 9.3.1 Native RTP: raw Annex-B, every frame closed by an AUD as rtpguest.go writes it.

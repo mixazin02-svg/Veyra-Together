@@ -20,6 +20,16 @@
 #include <libavcodec/avcodec.h>
 
 #define CHECK(f) do {int ret8=(f);if(ret8<0){fprintf(stderr,"%s: %s\n",#f,av_err2str(ret8));return 1;}}while(0)
+/* 11.1: a keyframe the guest asks for (PLI, control byte 0) must be an IDR:
+   the guest waits for NAL type 5 after a loss, and h264_nvenc turns a forced
+   I picture into a plain intra frame unless forced-idr is set. With requested
+   keyframes working, the planned ones come every 4 s instead of every second:
+   at a constant bitrate each planned keyframe is a visibly softer picture and
+   a burst on the network. */
+static void lowDelay(AVCodecContext *c,int fps){
+    c->max_b_frames=0;c->gop_size=fps*4;c->flags|=AV_CODEC_FLAG_LOW_DELAY;
+    av_opt_set_int(c->priv_data,"forced-idr",1,0);
+}
 static void rate(AVCodecContext *c,int mb){
     c->bit_rate=c->rc_max_rate=mb*1000000;
     c->rc_buffer_size=mb*34000;
@@ -220,7 +230,7 @@ static int camera(DWORD owner,int h,int fps,int mb,int av1){
     if(!codec||!out||!pkt)return 6;
 #define NEW_CONTEXT() do{avcodec_free_context(&c);c=avcodec_alloc_context3(codec);if(!c)return 6; \
     c->time_base=(AVRational){1,fps};c->framerate=(AVRational){fps,1}; \
-    c->max_b_frames=0;c->gop_size=fps;c->flags|=AV_CODEC_FLAG_LOW_DELAY;rate(c,mb);}while(0)
+    lowDelay(c,fps);rate(c,mb);}while(0)
     NEW_CONTEXT();
     const uint64_t interval=10000000ull/(uint64_t)fps;
     uint64_t first=0,lastTs=0,idle=GetTickCount();
@@ -322,7 +332,7 @@ int main(int argc,char **argv){
     AVPacket *pkt=av_packet_alloc();
     if(!c||!f||!pkt)return 6;
     c->time_base=(AVRational){1,fps};c->framerate=(AVRational){fps,1};
-    c->max_b_frames=0;c->gop_size=fps;c->flags|=AV_CODEC_FLAG_LOW_DELAY;
+    lowDelay(c,fps);
     rate(c,mb);
     for(int64_t i=0;!test||i<24;i++){
         int ret=av_buffersink_get_frame(sink,f);

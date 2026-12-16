@@ -21,13 +21,14 @@ import (
 // Keep only a single primary codec in the offer. Pion default interceptors
 // handle NACK retransmission. Audio and input stay on the paired session.
 func mediaPC(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, error) {
-	pc, track, sender, _, e := mediaPCStamped(local, codec, nil)
+	pc, track, sender, _, e := mediaPCStamped(local, codec, nil, newPacer())
 	return pc, track, sender, e
 }
 
 // mediaPCStamped also returns the 10.1 owner-time stamper (hostext.go).
-// With fec, video packets are also protected by parity (fec.go).
-func mediaPCStamped(local bool, codec string, fec *fecEncoder, relay ...rtc.ICEServer) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
+// With fec, video packets are also protected by parity (fec.go); with pace
+// (11.1, pacer.go) they leave at an even rate.
+func mediaPCStamped(local bool, codec string, fec *fecEncoder, pace *pacer, relay ...rtc.ICEServer) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
 	cap := rtc.RTPCodecCapability{MimeType: rtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", RTCPFeedback: []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}}}
 	if codec == "av1" {
 		cap.MimeType = rtc.MimeTypeAV1
@@ -51,10 +52,17 @@ func mediaPCStamped(local bool, codec string, fec *fecEncoder, relay ...rtc.ICES
 	if e := registerHostExt(me); e != nil {
 		return nil, nil, nil, nil, e
 	}
-	ir.Add(stamp)
+	// The first interceptor added is the one nearest the network. A write
+	// from the track passes the stamper, then the pacer, then FEC and NACK.
+	// 11.1: the stamper reads the frame's time synchronously, so it stays
+	// outside the pacer; FEC builds parity from packets as they leave.
 	if fec != nil {
 		ir.Add(fec)
 	}
+	if pace != nil {
+		ir.Add(pace)
+	}
+	ir.Add(stamp)
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
 	config := mediaConfig(local, relay)
@@ -224,7 +232,8 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	if r.FEC && r.Codec != "av1" {
 		fec = newFECEncoder()
 	}
-	pc, track, sender, stamp, e := mediaPCStamped(false, r.Codec, fec, r.Relay...)
+	pace := newPacer()
+	pc, track, sender, stamp, e := mediaPCStamped(false, r.Codec, fec, pace, r.Relay...)
 	if e != nil {
 		fail("Ошибка RTP")
 		return
@@ -288,6 +297,12 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	var total, frames atomic.Uint64
 	rate := netControl{rate: r.Rate, limit: r.Rate}
 	ls := &liveState{height: r.Height, fps: r.FPS, render: r.Render, auto: r.Adaptive, cap: r.Rate, rate: &rate, tier: newTierControl(r.Height, r.FPS, time.Now())}
+	// 11.1: the pace follows the target bitrate, the path and the network
+	// state; checked four times a second.
+	repace := func(congested bool) {
+		pace.setTarget(rate.rate, icePath(pc), congested || rate.queued > 0 || rate.bad > 0)
+	}
+	repace(false)
 	var stop context.CancelFunc
 	var done chan error
 	halt := func() {
@@ -522,6 +537,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				changed = time.Now()
 			}
 		case now := <-tick.C:
+			repace(loss >= 5) // 2% or more lost
 			b.Lock()
 			ended := b.ended || now.Sub(b.beat) > 10*time.Second
 			b.Unlock()
@@ -560,7 +576,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				timing = fmt.Sprintf(label, float64(us-priorTime)/1000/float64(f-num))
 				priorTime = us
 			}
-			if !emit(status(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), encoderLabel(r.Encoder), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + ls.tier.note() + rate.summary() + timing + fecLine(fec)})) {
+			if !emit(status(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), encoderLabel(r.Encoder), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + ls.tier.note() + rate.summary() + timing + pace.summary() + fecLine(fec)})) {
 				return
 			}
 			last = now
