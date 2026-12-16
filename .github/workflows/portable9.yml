@@ -1,10 +1,10 @@
-name: Portable Together 10.7.1 Alpha
-# 11.0 work: the work branch builds the next version as an artifact (side menu, profiles, pad charts, engine stream, engine overlay)
+name: Portable Together 11.0 Alpha
+# 11.0: side menu, profiles, pad charts, engine stream; the patched Veyra engine ships as an optional overlay
 on:
   push:
     # The work branch builds and uploads the ZIP as an artifact; only release/video9 publishes.
     branches: ['release/video9', 'claude/optimistic-knuth-m14cu3']
-    paths: ['.github/workflows/portable9.yml','portable1071-notes.md']
+    paths: ['.github/workflows/portable9.yml','portable1100-notes.md']
   workflow_dispatch:
 permissions:
   contents: write
@@ -85,7 +85,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-10.7.1-Alpha-NVIDIA-win64-portable
+          name: Veyra-Together-11.0.0-Alpha-NVIDIA-win64-portable
           path: portable.zip
           retention-days: 14
           compression-level: 0
@@ -93,7 +93,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-10.7.1-Alpha-update
+          name: Veyra-Together-11.0.0-Alpha-update
           path: update-pack.zip
           retention-days: 14
           compression-level: 0
@@ -101,14 +101,16 @@ jobs:
       # checked in a copy of the package and shipped as a separate overlay.
       - name: Fetch the patched Veyra engine
         id: engine
-        if: github.ref != 'refs/heads/release/video9'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
           $list = gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts?name=veyra-together-engine&per_page=30" | ConvertFrom-Json
           $art = $list.artifacts | Where-Object { -not $_.expired } | Sort-Object created_at -Descending | Select-Object -First 1
-          if (-not $art) { Write-Host 'No engine artifact yet'; exit 0 }
+          if (-not $art) {
+            if ($env:GITHUB_REF -eq 'refs/heads/release/video9') { throw 'The release needs the engine artifact: run veyra-engine.yml first' }
+            Write-Host 'No engine artifact yet'; exit 0
+          }
           Write-Host "Engine artifact $($art.id) from run $($art.workflow_run.id), $($art.created_at)"
           curl.exe -fsSL --retry 3 -H "Authorization: Bearer $env:GH_TOKEN" -o engine.zip $art.archive_download_url
           7z x -bso0 engine.zip -oengine -y
@@ -167,19 +169,29 @@ jobs:
           VT_SIGN_KEY: ${{ secrets.VT_SIGN_KEY }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          $file='Veyra-Together-10.7.1-Alpha-NVIDIA-win64-portable.zip'
-          $tag='v10.7.1-alpha.1'
-          $pack='Veyra-Together-10.7.1-Alpha-update.zip'
+          $file='Veyra-Together-11.0.0-Alpha-NVIDIA-win64-portable.zip'
+          $tag='v11.0.0-alpha.1'
+          $pack='Veyra-Together-11.0.0-Alpha-update.zip'
           Move-Item portable.zip $file
           Move-Item update-pack.zip $pack
           $hash=(Get-FileHash $file).Hash.ToLower()
           $packHash=(Get-FileHash $pack).Hash.ToLower()
-          Add-Content portable1071-notes.md "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
+          Add-Content portable1100-notes.md "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
           $assets=@($file,$pack)
+          # 11.0 Zero Copy trial: the patched engine, checked above, as an optional overlay
+          $overlay='Veyra-Together-11.0.0-Alpha-engine-overlay.zip'
+          if ('${{ steps.engine.outputs.found }}' -ne '1') { throw 'The engine overlay was not built' }
+          Push-Location overlay
+          7z a -tzip -mx=9 -bso0 (Join-Path $env:GITHUB_WORKSPACE $overlay) Veyra-Together
+          Pop-Location
+          7z t $overlay
+          $overlayHash=(Get-FileHash $overlay).Hash.ToLower()
+          Add-Content portable1100-notes.md "SHA-256 пробного движка · $overlayHash"
+          $assets+=$overlay
           if ($env:VT_SIGN_KEY) {
             Push-Location studio/source
             go run ./tools/sign $tag (Join-Path $env:GITHUB_WORKSPACE $pack)
             Pop-Location
             $assets+='update-manifest.json','update-manifest.json.sig'
           }
-          gh release create $tag @assets --target $env:GITHUB_SHA --prerelease --title "Veyra Together 10.7.1 Alpha · x64 · «Кадр Veyra» без окна, камера включается сама" --notes-file portable1071-notes.md
+          gh release create $tag @assets --target $env:GITHUB_SHA --prerelease --title "Veyra Together 11.0 Alpha · x64 · новое меню, профили качества, пробный Zero Copy" --notes-file portable1100-notes.md
