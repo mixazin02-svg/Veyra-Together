@@ -7,7 +7,7 @@
 //   base.png        the controller without the two stick caps
 //   <part>.png      a white silhouette of one button (Qt tints it with the accent)
 //   ls/rs-cap.png   the stick caps in colour, moved by the axes
-// and the positions go into TogetherHome.qml between the [pad-art] marks.
+// and the positions go into together/Shell.qml between the [pad-art] marks.
 //
 //   node studio/pads/build_pads.js <Gamepad Asset Pack dir> <controllercons font dir>
 'use strict'
@@ -19,7 +19,7 @@ const [packDir, fontDir] = process.argv.slice(2)
 if (!packDir || !fontDir) throw new Error('usage: build_pads.js <pack dir> <font dir>')
 const repo = path.resolve(__dirname, '../..')
 const out = path.join(repo, 'studio/qml/Veyra/pads')
-const qml = path.join(repo, 'studio/qml/Veyra/TogetherHome.qml')
+const qml = path.join(repo, 'studio/qml/Veyra/together/Shell.qml')
 const W = 960 // base width in px; the screen shows it at 420…640
 
 const X = 'Controller Asset Pack/Xbox Wireless Controller Images/Default Theme/Theme SVG/'

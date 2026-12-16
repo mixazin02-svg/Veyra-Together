@@ -46,6 +46,9 @@ try:
     assert 'Together probe guest {"phase":"idle"' in text, 'guest state missing'
     assert 'Together probe owner {"phase":"idle"' in text, 'owner state missing'
     assert 'Together probe done' in text
+    # 11.0: the screen is together/Shell.qml and one file per part, loaded by URL
+    assert 'Together shell failed' not in text, 'together/Shell.qml did not load'
+    assert not [l for l in text.splitlines() if 'together/' in l and '.qml:' in l], 'a together/ QML file reported an error'
     # 10.6: the gamepad check (padview.go) and its pictures next to HomePage.qml
     assert 'Together probe pads {"focus":' in text, 'pad-view missing'
     assert 'Together probe remote {"ageMs":-1' in text, 'owner-pad missing'

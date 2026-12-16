@@ -1,0 +1,580 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// 11.0: the Together shell, loaded by TogetherHome.qml; every screen part lives
+// in its own file next to it and reaches the state as "hub".
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Window
+import ".."
+
+Rectangle {
+    property var vyTogether: null
+    property var vyView: null
+    id: hub
+    objectName: "togetherShell"
+    property bool choosing: true
+    onChoosingChanged: scroll.contentY = 0
+    // 10.0: the native guest (no WebView2) when VeyraLink offers it
+    property bool guesting: false
+    // 10.2: the native owner (owner.go), stage 2 without WebView2
+    property bool owning: false
+    onOwningChanged: scroll.contentY = 0
+    property var ow: ({ phase: "idle" })
+    property string ownRoute: "auto"
+    property int ownHeight: 1080
+    property int ownRate: 20
+    property string ownSource: "frame"
+    // 10.5: frame rate and automatic quality; during the stream every pick goes
+    // straight to the running encoder (owner-set, video9.go liveState).
+    property int ownFps: 60
+    property bool ownAuto: true
+    readonly property var pictures: [{ v: "1080/60", t: "1080p60" }, { v: "720/60", t: "720p60" }, { v: "720/30", t: "720p30" }]
+    readonly property var rates: [{ v: 5, t: "5" }, { v: 10, t: "10" }, { v: 20, t: "20" }, { v: 35, t: "35" }, { v: 50, t: "50" }]
+    function pickPicture(v) { const p = v.split("/"); ownHeight = +p[0]; ownFps = +p[1] }
+    function ownSet() {
+        ownCall({ op: "owner-set", height: ownHeight, fps: ownFps, rate: ownRate, source: ownSource, auto: ownAuto })
+    }
+    // 10.7.1: "Кадр Veyra" is the virtual camera of Veyra: turn it on, so the
+    // picture does not depend on the window (no 10 FPS from a window in the background)
+    function frameCam() {
+        try {
+            if (typeof veyra === "undefined" || !veyra || veyra.virtualCameraEnabled === true) return
+            if (typeof veyra.setVirtualCameraEnabled === "function") veyra.setVirtualCameraEnabled(true)
+            else veyra.virtualCameraEnabled = true
+        } catch (e) {}
+    }
+    function ownCall(cmd) {
+        if (!nativeGuest) return
+        if (cmd.source === "frame" && ["owner-start", "owner-set", "owner-friend"].indexOf(cmd.op) >= 0) frameCam()
+        try { ow = JSON.parse(vyView.guest(JSON.stringify(cmd))) } catch (e) {}
+    }
+    onOwChanged: if (ow.phase === "idle" && ow.height) { ownHeight = ow.height; ownRate = ow.bitrate || ownRate; ownFps = ow.fps || 60; ownSource = ow.source || ownSource; ownAuto = ow.auto !== false }
+    readonly property bool ownLive: ["opening", "waiting", "invite", "connecting", "check", "starting", "live", "resuming"].indexOf(ow.phase) >= 0
+    Timer {
+        interval: hub.ownLive ? 300 : 1000
+        running: hub.owning && hub.visible
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: hub.ownCall({ op: "owner-state" })
+    }
+    onGuestingChanged: { scroll.contentY = 0; if (guesting) guestCall({ op: "pads" }) }
+    readonly property bool nativeGuest: !!vyView && typeof vyView.guest === "function"
+    property var gs: ({ phase: "idle", pads: [], slot: -1, volume: 100 })
+    property string guestRoute: "auto"
+    // 10.4: the guest's video inside the Veyra window (embed.go): VTPlay is a
+    // child window placed over videoArea; "Подробности" hides it.
+    property bool details: false
+    readonly property bool watchable: guesting && gs.embed !== false && !!gs.video && guestLive
+    readonly property bool watching: watchable && !details
+    onWatchingChanged: Qt.callLater(sendView)
+    onWatchableChanged: if (!watchable) details = false
+    onVisibleChanged: Qt.callLater(sendView)
+    function sendView() {
+        if (!nativeGuest) return
+        const show = watching && visible && videoArea.width > 16
+        let r = { x: 0, y: 0, w: 0, h: 0, show: show }
+        if (show) {
+            const p = videoArea.mapToItem(null, 0, 0), d = Screen.devicePixelRatio
+            r = { x: Math.round(p.x * d), y: Math.round(p.y * d), w: Math.round(videoArea.width * d), h: Math.round(videoArea.height * d), show: true }
+        }
+        guestCall({ op: "view", view: r })
+    }
+    Timer { interval: 600; repeat: true; running: hub.watchable; onTriggered: hub.sendView() }
+    // 10.2: English for the Qt screens (the panel's language, view.json)
+    readonly property bool en: !!vyView && vyView.lang === "en"
+    readonly property var enWords: ({" %. Это дрейф: увеличьте мёртвую зону или почистите стик.": " %. That is drift: raise the dead zone or clean the stick.", " · кадр ": " · frame ", " · обновление в один клик": " · one-click update", " Гц": " Hz", " Мбит/с": " Mbit/s", " зажата дольше 6 с. Если вы её не держите, она залипла.": " has been held for over 6 s. If you are not holding it, it is stuck.", " или ": " or ", " к/с · ": " fps · ", " мс": " ms", " с": " s", " стик в покое смещён на ": " stick rests off-centre by ", " установлена — перезапустите Veyra": " installed — restart Veyra", ", порт ": ", port ", ". Настройки и друзья сохранятся.": ". Settings and friends are kept.", "50 Мбит/с": "50 Mbit/s", "Metered не вернул адреса TURN. Проверьте ключ TURN в кабинете.": "Metered returned no TURN addresses. Check the TURN key in your dashboard.", "Metered не выдал настройки TURN. Проверьте имя приложения, ключ и доступ к сервису.": "Metered gave no TURN settings. Check the app name, the key and access to the service.", "Native RTP недоступен на этом ПК.": "Native RTP is not available on this PC.", "Native уже запущен в панели Together.": "Native is already running in the Together panel.", "Oberon": "Oberon", "Oberon на Xbox подключён и принимает ввод.": "Oberon on the Xbox is connected and takes input.", "TURN не выдал адрес ретранслятора. Проверьте настройки TURN.": "TURN gave no relay address. Check the TURN settings.", "USB или Bluetooth: Xbox, DualSense, Switch Pro и другие": "USB or Bluetooth: Xbox, DualSense, Switch Pro and others", "VeyraLink не запущен.": "VeyraLink is not running.", "Xbox готов к вводу": "Xbox ready for input", "Xbox не подключён: включите Oberon или нажмите «Xbox V2»": "Xbox not connected: turn on Oberon or press “Xbox V2”", "Xbox не подключён: нажмите «Xbox V2» или включите Oberon в панели": "Xbox not connected: press “Xbox V2” or turn on Oberon in the panel", "Авто": "Auto", "Авто при плохой связи": "Auto on a bad connection", "Без браузера": "No browser", "Битрейт": "Bitrate", "Битрейт меняется сразу, картинка и источник — с паузой около секунды.": "The bitrate changes at once; the picture and source after a pause of about a second.", "В описании релиза нет контрольной суммы пакета. Скачайте его вручную.": "The release notes have no pack checksum. Download it manually.", "В приложении Oberon Remote Input на Xbox введите адрес этого ПК: ": "In the Oberon Remote Input app on the Xbox, enter this PC's address: ", "В релизе нет пакета обновления.": "The release has no update pack.", "ВЛАДЕЛЕЦ · БЕЗ БРАУЗЕРА": "OWNER · NO BROWSER", "Введите шесть цифр кода комнаты.": "Enter the six digits of the room code.", "Введите шесть цифр от владельца или вставьте приглашение VC3. Видео откроется в окне плеера, звук игры — без браузера и WebView2.": "Enter the six digits from the owner or paste a VC3 invitation. Video opens in the player window, game sound plays without a browser or WebView2.", "Ввести код и проверить геймпад": "Enter the code and test the gamepad", "Ввод": "Input", "Ввод обнаружен": "Input detected", "Ввод от друга не приходит ": "No input from your friend for ", "Вернуть управление": "Take control back", "Вернуться к видео": "Back to video", "Версия ": "Version ", "Видео": "Video", "Видео откроется прямо в этом окне.": "Video opens right in this window.", "Видео с карты захвата и управление через Xbox V2": "Video from the capture card and control through Xbox V2", "Видео уже идёт в другом сеансе Together.": "Video is already running in another Together session.", "Видео: в окне Veyra": "Video: in the Veyra window", "Видео: отдельное окно": "Video: separate window", "Видно каждую кнопку, стики и курки": "See every button, the sticks and triggers", "Включить звук": "Unmute", "Войти по коду": "Join with a code", "Войти по коду друга": "Join with a friend's code", "Войти по приглашению": "Join by invitation", "Восстанавливаем RTP…": "Restoring RTP…", "Время ожидания истекло. Создайте новое приглашение.": "Time is up. Create a new invitation.", "Все источники": "All sources", "Вставить приглашение и проверить геймпад": "Paste the invitation and test the gamepad", "Вставьте приглашение": "Paste the invitation", "Вставьте приглашение VC3 целиком, от VC3. до последнего символа.": "Paste the whole VC3 invitation, from VC3. to the last character.", "Вставьте приглашение от владельца. Видео и звук игры — прямо в окне Veyra, без браузера.": "Paste the owner's invitation. Video and game sound play right in the Veyra window, without a browser.", "Вставьте приглашение целиком: от первой буквы до последнего символа.": "Paste the whole invitation: from the first letter to the last character.", "Второй ПК закрыл Native. Повторите сеанс.": "The other PC closed Native. Start the session again.", "Второй ПК не вернулся. Начните новый сеанс.": "The other PC did not come back. Start a new session.", "Вы получите одно приглашение: отправьте его другу в чат. Он вставит его в Veyra Together как гость.": "You get one invitation: send it to your friend in a chat. They paste it in Veyra Together as a guest.", "Вы управляете": "You are in control", "Вы управляете Xbox.": "You are controlling the Xbox.", "Выбери роль": "Choose a role", "Выберите Metered или свой TURN.": "Choose Metered or your own TURN.", "Выключить Oberon": "Turn off Oberon", "Выключить звук": "Mute", "Выше": "Higher", "Вышла версия ": "Version available: ", "ГОСТЬ · БЕЗ БРАУЗЕРА": "GUEST · NO BROWSER", "Геймпад найден": "Gamepad found", "Геймпады": "Gamepads", "Гость не поддерживает кодек. Попробуй H.264.": "The guest does not support the codec. Try H.264.", "Готовим ответ на приглашение…": "Preparing the answer to the invitation…", "Готовим приглашение, до 12 секунд…": "Preparing the invitation, up to 12 seconds…", "Готовим приглашение…": "Preparing the invitation…", "Данные для замера": "Measurement data", "Друг входит как гость: Veyra Together 10.3 без браузера или панель Together с плеером Together. Для TURN, WebView2-видео и лаборатории качества откройте панель.": "Your friend joins as a guest: Veyra Together 10.3 without a browser, or the Together panel with the Together player. For TURN, WebView2 video and the quality lab, open the panel.", "Друг завершил сеанс.": "Your friend ended the session.", "Друг на связи, кнопки отпущены": "Friend connected, buttons released", "Друг не вернулся. Создайте комнату заново.": "Your friend did not come back. Open the room again.", "Друг не принял трансляцию.": "Your friend did not accept the stream.", "Друг отказался от Native RTP. Этот режим показывает видео только через Native RTP: используйте панель Together с WebView2.": "Your friend declined Native RTP. This mode streams only over Native RTP: use the Together panel with WebView2.", "Друг отказался от видео Native RTP. Попросите его обновить Veyra Together до этой версии.": "Your friend declined Native RTP video. Ask them to update Veyra Together to this version.", "Друг подключается…": "Your friend is connecting…", "Друг попросил повысить качество — повышаем, если позволяет ваш лимит.": "Your friend asked for better quality — raising it within your limit.", "Друг попросил снизить качество — снижаем.": "Your friend asked for lower quality — lowering it.", "Другой геймпад": "Next gamepad", "Если Xbox подключён к этому ПК, выбери владельца. Есть код от друга? Заходи как гость.": "If the Xbox is connected to this PC, choose owner. Got a code from a friend? Join as a guest.", "Если друг прислал ответ — вставьте его сюда": "If your friend sent an answer, paste it here", "Ждём друга в той же комнате…": "Waiting for your friend in the same room…", "Ждём согласия друга на видеоканал Native RTP…": "Waiting for your friend to accept the Native RTP video channel…", "Ждём соединения со вторым ПК…": "Waiting for the connection to the other PC…", "Ждём, когда владелец вставит ответ VR3…": "Waiting for the owner to paste the VR3 answer…", "Забыть": "Forget", "Завершить": "End", "Загрузка обновления ": "Downloading update ", "Загрузка прервалась.": "The download stopped.", "Загрузка прервалась: нет связи.": "The download stopped: no connection.", "Задержка по участкам": "Latency by stage", "Закрыть": "Close", "Заменено файлов: ": "Files replaced: ", "Запасной вариант: панель Together": "Fallback: the Together panel", "Запрашиваем TURN…": "Requesting TURN…", "Запуск видео…": "Starting video…", "Захват экрана": "Screen capture", "Звук": "Sound", "Играть с консоли": "Play from the console", "Игрок": "Player", "Идёт воспроизведение": "Playing", "Идёт показ": "Streaming", "Идёт показ. Передавайте управление только тому, кому доверяете.": "Streaming. Hand over control only to someone you trust.", "Изменить": "Change", "Изображение": "Picture", "Имя приложения или имя.metered.live": "App name or name.metered.live", "Интернет": "Internet", "Источник": "Source", "Источник выбран": "Source selected", "Источник не выбран": "No source selected", "Кадр Veyra": "Veyra frame", "Как выбрано": "As chosen", "Карта захвата": "Capture card", "Картинка": "Picture", "Качество": "Quality", "Качество ниже": "Lower quality", "Качество показа": "Stream quality", "Клавиатура выключена": "Keyboard off", "Клавиатура как геймпад": "Keyboard as gamepad", "Кнопка ": "Button ", "Кнопки друга": "Friend's buttons", "Кнопки, стики и вибрация": "Buttons, sticks and rumble", "Код комнаты": "Room code", "Код комнаты или приглашение VC3": "Room code or VC3 invitation", "Кодировщик NVENC недоступен. Обновите драйвер NVIDIA или выберите другой источник.": "The NVENC encoder is unavailable. Update the NVIDIA driver or choose another source.", "Комната": "Room", "Комната открыта": "Room is open", "Комната прямо из Veyra": "A room right from Veyra", "Комната прямо из Veyra: видео Native RTP с кадра Veyra, звук игры и управление Xbox без панели в браузере.": "A room right from Veyra: Native RTP video of the Veyra frame, game sound and Xbox control without the browser panel.", "Контрольная сумма не совпала. Пакет не установлен.": "The checksum did not match. The pack was not installed.", "Левый": "Left", "Логин": "Username", "Локальная сеть": "Local network", "Масштаб, цвет и эффекты": "Scale, colour and effects", "Мбит/с": "Mbit/s", "Нажатия друга доходят": "Your friend's presses arrive", "Нажато: ": "Pressed: ", "Нажмите любую кнопку": "Press any button", "Назад": "Back", "Назовите владельцу число «Сверка» и дождитесь показа.": "Tell the owner the “Check” number and wait for the stream.", "Назовите другу код комнаты. Он вводит его в Veyra Together как гость.": "Tell your friend the room code. They enter it in Veyra Together as a guest.", "Настроить Xbox и пригласить друга": "Set up the Xbox and invite a friend", "Настройки": "Settings", "Настройте TURN: Metered или свой сервер.": "Set up TURN: Metered or your own server.", "Не удалось записать файл обновления.": "Could not write the update file.", "Не удалось начать показ.": "Could not start streaming.", "Не удалось открыть проигрыватель.": "Could not open the player.", "Не удалось распаковать пакет: нет места или доступа.": "Could not unpack: no space or no access.", "Не удалось связать два ПК. Проверьте сеть, доступность PeerJS и ограничения NAT.": "Could not connect the two PCs. Check the network, PeerJS access and NAT limits.", "Не удалось согласовать соединение.": "Could not negotiate the connection.", "Не удалось согласовать трансляцию. Попробуйте подключиться заново.": "Could not negotiate the stream. Try connecting again.", "Не удалось сохранить настройки TURN.": "Could not save the TURN settings.", "Не хватает места на диске.": "Not enough disk space.", "Неверный размер пакета.": "Wrong pack size.", "Нет доступа к папке настроек.": "No access to the settings folder.", "Нет доступа на запись в папку Veyra.": "No write access to the Veyra folder.", "Нет кадров RTP.": "No RTP frames.", "Нет кадров RTP. Проверь соединение и кодек.": "No RTP frames. Check the connection and the codec.", "Нет ни одного сетевого адреса. Проверьте подключение к сети.": "No network address at all. Check the network connection.", "Нет ответа RTP": "No RTP answer", "Нет ответа от второго ПК.": "No answer from the other PC.", "Нет прямого соединения для видео. Попробуйте сеть TURN.": "No direct connection for the video. Try the TURN network.", "Нет связи с GitHub.": "No connection to GitHub.", "Ничего не нажато": "Nothing pressed", "Нужен полный ответ VR3 именно на это приглашение.": "A complete VR3 answer to this very invitation is needed.", "Нужна панель в браузере? ": "Need the browser panel? ", "Обновить": "Update", "Обновление работает только в сборке Veyra Together.": "Updating works only in the Veyra Together build.", "Обновление уже идёт.": "An update is already running.", "Одно приглашение в чат": "One invitation in the chat", "Окно VTPlay закрыто. Завершите сеанс и подключитесь снова.": "The VTPlay window is closed. End the session and connect again.", "Окно Veyra": "Veyra window", "Окно Veyra не активно: кнопки не читаются": "The Veyra window is not active: buttons are not read", "Окно Veyra недоступно: откройте видео в Veyra и не сворачивайте окно.": "The Veyra window is unavailable: open the video in Veyra and do not minimize the window.", "От друга ещё не приходил ввод": "No input from your friend yet", "Ответ VR3 для владельца": "VR3 answer for the owner", "Ответ VR3 от друга": "VR3 answer from your friend", "Ответ готов": "Answer ready", "Ответ для владельца": "Answer for the owner", "Ответ от друга": "Answer from your friend", "Открываем комнату…": "Opening the room…", "Открыть видео": "Open video", "Открыть комнату": "Open the room", "Открыть панель Together": "Open the Together panel", "Отправьте ответ VR3 владельцу и оставьте окно открытым. Когда он вставит ответ, появится число для сверки.": "Send the VR3 answer to the owner and keep this window open. When they paste it, the check number appears.", "Отправьте приглашение другу в чат. Обычно больше ничего не нужно: друг вставит его и подключится.": "Send the invitation to your friend in a chat. Usually nothing else is needed: they paste it and connect.", "Отправьте приглашение другу. Когда он пришлёт ответ VR3, вставьте его ниже.": "Send the invitation to your friend. When they send a VR3 answer, paste it below.", "Ошибка RTP": "RTP error", "Ошибка native WebRTC": "Native WebRTC error", "Ошибка видеодекодера.": "Video decoder error.", "Пакет больше заявленного размера.": "The pack is larger than stated.", "Пакет повреждён.": "The pack is damaged.", "Пакет скачан не полностью.": "The pack was not fully downloaded.", "Пароль": "Password", "Пауза. Попросите владельца проверить активное окно.": "Paused. Ask the owner to check the active window.", "Перед комнатой": "Before the room", "Передавайте управление только тому, кому доверяете. Ctrl+Alt+F12 сразу отключает ввод.": "Hand over control only to someone you trust. Ctrl+Alt+F12 cuts input at once.", "Передать управление": "Hand over control", "Перезапустить": "Restart", "Переподключение": "Reconnecting", "Повторить": "Retry", "Подключение Native RTP…": "Connecting Native RTP…", "Подключение к PeerJS…": "Connecting to PeerJS…", "Подключение…": "Connecting…", "Подключите геймпад": "Connect a gamepad", "Подключиться": "Connect", "Подробности": "Details", "Показ восстановлен. Управление у вас: передайте его снова, когда будете готовы.": "Streaming restored. Control is with you: hand it over again when ready.", "Показ начался. Дождитесь передачи управления.": "The stream has started. Wait for control to be handed over.", "Попросили владельца повысить качество.": "Asked the owner for better quality.", "Попросили владельца снизить качество.": "Asked the owner for lower quality.", "Попросить качество ниже": "Ask for lower quality", "Порт 26401 занят. Закрой другой пульт Oberon на этом ПК и попробуй снова.": "Port 26401 is busy. Close the other Oberon remote on this PC and try again.", "Поток RTP завершён.": "The RTP stream ended.", "Поток кадра Veyra остановлен. Проверьте камеру Veyra и драйвер NVIDIA или выберите источник «Окно Veyra».": "The Veyra frame stream stopped. Check the Veyra camera and the NVIDIA driver, or choose the “Veyra window” source.", "Правый": "Right", "Пригласить друга": "Invite a friend", "Приглашение": "Invitation", "Приглашение VC3": "VC3 invitation", "Приглашение готово": "Invitation ready", "Приглашение от друга": "Invitation from your friend", "Приглашение работает без сервера встреч: отправьте текст VC3 другу в чат, он пришлёт ответ VR3.": "An invitation works without the meeting server: send the VC3 text to your friend in a chat, they send back a VR3 answer.", "Применить ответ": "Apply the answer", "Пробел — A, C/X/V — B/X/Y, WASD и IJKL — стики, стрелки — крестовина, Q/E — бамперы, Shift/R — курки, Enter — Menu, Backspace — View.": "Space — A, C/X/V — B/X/Y, WASD and IJKL — sticks, arrows — D-pad, Q/E — bumpers, Shift/R — triggers, Enter — Menu, Backspace — View.", "Проверка геймпада": "Gamepad check", "Проверьте адрес TURN. Например, turns:relay.example.org:443?transport=tcp": "Check the TURN address. For example, turns:relay.example.org:443?transport=tcp", "Проверьте код. Если он верный, попросите владельца нажать «Если код не работает».": "Check the code. If it is right, ask the owner to press “If the code does not work”.", "Проверьте приглашение VC3.": "Check the VC3 invitation.", "Проверьте приглашение: комнаты с таким кодом нет. Попросите владельца пригласить вас заново.": "Check the invitation: there is no room with this code. Ask the owner to invite you again.", "Проверяем ключ прошлого сеанса…": "Checking the previous session key…", "Проигрыватель закрыт. При ошибке отключи GPU-вывод.": "The player closed. If it failed, turn off GPU output.", "Работает, когда активно окно Veyra или плеера.": "Works while the Veyra or player window is active.", "Размер": "Size", "Релиз не найден.": "Release not found.", "Роли": "Roles", "СОВМЕСТНАЯ ИГРА": "PLAY TOGETHER", "Сверка": "Check", "Сверка · ключ ✓": "Check · key ✓", "Сверьте число": "Compare the number", "Сверьте число с другом. Если совпало, начните показ.": "Compare the number with your friend. If it matches, start streaming.", "Свой TURN": "Own TURN", "Связь прервалась · кнопки отпущены · восстанавливаем…": "Connection lost · buttons released · restoring…", "Связь с другом потеряна.": "Lost the connection to your friend.", "Сеанс восстановлен: ключ прошлого сеанса совпал. Ждём показ, управление снова у владельца.": "Session restored: the previous session key matched. Waiting for the stream; control is back with the owner.", "Сеанс восстановлен: ключ совпал. Показ продолжается, управление у вас.": "Session restored: the key matched. Streaming continues; control is with you.", "Сеанс завершён.": "Session ended.", "Сеанс остановлен.": "Session stopped.", "Сеанс прерван или окно свёрнуто.": "The session was interrupted or the window is minimized.", "Сейчас: ": "Now: ", "Сервер PeerJS недоступен.": "The PeerJS server is unreachable.", "Сервер PeerJS недоступен. Проверьте интернет или попросите владельца создать приглашение без PeerJS.": "The PeerJS server is unreachable. Check the Internet or ask the owner for an invitation without PeerJS.", "Сервер PeerJS недоступен. Проверьте интернет или создайте приглашение в панели Together.": "The PeerJS server is unreachable. Check the Internet or create an invitation in the Together panel.", "Сервер встреч недоступен — подключаемся по приглашению напрямую…": "The meeting server is unreachable — connecting directly by the invitation…", "Сеть": "Network", "Скачаем только файлы Together и проверим контрольную сумму.": "Only the Together files are downloaded, and the checksum is verified.", "Скопировано": "Copied", "Скопировать ответ": "Copy the answer", "Скопировать приглашение": "Copy the invitation", "Скрыть кнопки друга": "Hide friend's buttons", "Сменить карту": "Change card", "Сменить роль": "Change role", "Собираем сетевые адреса, до 12 секунд…": "Gathering network addresses, up to 12 seconds…", "Согласуем зашифрованный видеоканал…": "Negotiating the encrypted video channel…", "Соединение RTP потеряно.": "The RTP connection was lost.", "Соединение не установлено. Проверьте сеть обоих ПК; если не помогает, гостю нужен TURN.": "No connection. Check the network of both PCs; if that does not help, the guest needs TURN.", "Соединение не установлено. Проверьте, что владелец вставил ответ VR3; если не помогает, нужен TURN.": "No connection. Check that the owner pasted the VR3 answer; if that does not help, TURN is needed.", "Создать комнату": "Create a room", "Создать приглашение": "Create an invitation", "Сохранить": "Save", "Способ": "Method", "Стать гостем": "Join as guest", "Тест вибрации": "Rumble test", "Только через TURN: адрес ПК не виден другу. Ключи хранятся на этом ПК и не попадают в приглашение.": "Relay only: your PC's address stays hidden. Keys stay on this PC and never go into an invitation.", "Укажите имя приложения Metered и TURN API Key.": "Enter the Metered app name and the TURN API Key.", "Управление в фоне: вкл": "Background control: on", "Управление в фоне: выкл": "Background control: off", "Управление передано вам.": "Control handed to you.", "Управление у вас.": "Control is with you.", "Управление у владельца.": "Control is with the owner.", "Управление у друга": "Your friend is in control", "Управление у друга. Держите окно Veyra активным или включите управление в фоне.": "Your friend is in control. Keep the Veyra window active or turn on background control.", "Устанавливаем защищённое соединение…": "Setting up a secure connection…", "Установка обновления…": "Installing update…", "Файл": "File", "Числа совпали — начать показ": "The numbers match — start streaming", "Число должно совпасть с числом «Сверка» у друга. Если нет — завершите сеанс: подключился кто-то другой.": "The number must match your friend's “Check” number. If not, end the session: someone else connected.", "Эта версия не новее установленной.": "This version is not newer than the installed one.", "Это не пакет обновления Veyra Together.": "This is not a Veyra Together update pack.", "Я владелец": "I'm the owner", "Я гость": "I'm a guest", "Язык": "Language", "без звука": "no sound", "владелец ": "owner ", "ещё не идёт": "not running yet", "ждём кадры": "waiting for frames", "звук Veyra": "Veyra sound", "идёт": "active", "напрямую": "direct", "сеть ≈ ": "network ≈ ", "у вас": "with you", "у владельца": "with the owner", "через TURN": "via TURN", "через канал сеанса": "through the session channel", "Вас добавляют в друзья: ": "Friend request from ", "Принять": "Accept", "Нет": "No", "Добавить в друзья": "Add as friend", "Друзья": "Friends", "Ваше имя": "Your name", "Пока никого. Во время сеанса нажмите «Добавить в друзья» — дальше подключайтесь одной кнопкой, без кода и сверки.": "No friends yet. During a session press “Add as friend”, and from then on connect with one button, with no code and no check number.", "Показать": "Share", "Удалить?": "Remove?", "«Показать» — вы делитесь своей Veyra. «Подключиться» — вы смотрите Veyra друга. Второй нажимает противоположную кнопку у себя; кто нажал первым, тот ждёт.": "“Share” shows your Veyra. “Connect” watches your friend's Veyra. The other one presses the opposite button; whoever presses first waits.", "Друг": "Friend", "Принять в друзья ": "Accept friend ", "Проверяем ключ друга…": "Checking your friend's key…", "Предложение отправлено. Ждём, когда друг примет.": "Request sent. Waiting for your friend to accept.", "Добавить в друзья можно во время сеанса.": "You can add a friend during a session.", "Такого друга нет в списке.": "This friend is not in the list.", "Камера Veyra не включилась, поэтому показываем окно Veyra. Включите виртуальную камеру в настройках записи Veyra и выберите «Кадр Veyra» снова.": "The Veyra camera did not start, so the Veyra window is shared instead. Turn on the virtual camera in Veyra's recording settings and pick “Veyra frame” again."})
+    function tr(s) { return en && enWords[s] !== undefined ? enWords[s] : s }
+    // Messages from VeyraLink: whole texts, then the few with a room code or a number.
+    function trGo(s) {
+        if (!en || !s) return s
+        if (enWords[s] !== undefined) return enWords[s]
+        let m
+        if ((m = /^Восстанавливаем сеанс (\d+)…$/.exec(s))) return "Restoring session " + m[1] + "…"
+        if ((m = /^Ждём второй ПК в комнате (\d+)…$/.exec(s))) return "Waiting for the other PC in room " + m[1] + "…"
+        if ((m = /^Связь восстановлена через ([\d.]+) с$/.exec(s))) return "Connection restored in " + m[1] + " s"
+        // 10.7: friends (friends.go, owner.go, guest.go)
+        if ((m = /^Комната для друга «(.*)» открыта\./.exec(s))) return "The room for " + m[1] + " is open. Ask them to press “Connect” in their friends list: no code needed."
+        if ((m = /^Идёт показ · друг «(.*)»\./.exec(s))) return "Sharing with " + m[1] + ". Hand over control when you are ready."
+        if ((m = /^Друг «(.*)» так и не подключился\./.exec(s))) return m[1] + " did not connect. Press “Share” again when they are ready."
+        if ((m = /^Это «(.*)»: ключ друга совпал\. (Начинаем|Ждём) показ\.$/.exec(s))) return "It is " + m[1] + ": the friend key matches. " + (m[2] === "Ждём" ? "Waiting for the picture." : "Starting the picture.")
+        if ((m = /^Подключаемся к другу «(.*)»…$/.exec(s))) return "Connecting to " + m[1] + "…"
+        if ((m = /^Ждём, когда «(.*)» нажмёт «Показать»/.exec(s))) return "Waiting for " + m[1] + " to press “Share” in their friends list…"
+        if ((m = /^«(.*)» так и не открыл показ\./.exec(s))) return m[1] + " did not start sharing. Ask them to press “Share” and connect again."
+        if ((m = /^«(.*)» теперь в друзьях\.$/.exec(s))) return m[1] + " is now your friend."
+        if ((m = /^«(.*)» не принял дружбу\.$/.exec(s))) return m[1] + " declined the friend request."
+        if ((m = /^Не удалось сохранить друга: (.*)$/.exec(s))) return "Could not save the friend: " + m[1]
+        if ((m = /^(.*) Переподключаемся автоматически…$/.exec(s))) return trGo(m[1]) + " Reconnecting automatically…"
+        if ((m = /^(.*) Ждём друга в той же комнате…$/.exec(s))) return trGo(m[1]) + " Waiting for your friend in the same room…"
+        if ((m = /^Сервер встреч недоступен \((.*)\), поэтому другу нужно будет прислать ответ\./.exec(s))) return "The meeting server is unreachable (" + m[1] + "), so your friend will need to send an answer. Send the invitation and paste the answer below."
+        if ((m = /^Захват видео остановлен \((.*)\)\. Попробуйте другой источник или размер\.$/.exec(s))) return "Video capture stopped (" + m[1] + "). Try another source or size."
+        if ((m = /^Ошибка запуска кодировщика (.*)$/.exec(s))) return "Could not start the encoder " + m[1]
+        if ((m = /^Сервер встреч не ответил · попытка (\d) из 3…$/.exec(s))) return "The meeting server did not answer · try " + m[1] + " of 3…"
+        if ((m = /^Сервер встреч PeerJS недоступен: (.*)\. (Выберите|Попросите)/.exec(s))) {
+            const why = { "сервер отклонил регистрацию комнаты": "the server refused the room", "сервер не ответил за 10 секунд": "no answer in 10 seconds", "ошибка защищённого соединения (TLS): антивирус, прокси или провайдер подменяет сертификат": "secure connection (TLS) failed: an antivirus, proxy or provider replaces the certificate", "сервер отказал в подключении": "the server refused the connection", "соединение сброшено: сервер или провайдер блокирует его": "the connection was reset: the server or the provider blocks it", "прокси Windows не пропустил соединение": "the Windows proxy blocked the connection" }
+            const h = /^сервер ответил ошибкой HTTP (\d+)(.*)$/.exec(m[1])
+            const r = h ? "the server answered HTTP " + h[1] + h[2] : why[m[1]] || (/^не найден адрес (.*) \(DNS\)$/.test(m[1]) ? "address not found (DNS)" : m[1].replace(/^нет связи с сервером/, "no connection to the server"))
+            return "The PeerJS meeting server is unreachable: " + r + ". " + (m[2] === "Выберите" ? "Choose the “Invitation” method: it works without a server." : "Ask the owner for a VC3 invitation: it works without a server.")
+        }
+        return s
+    }
+    function guestCall(cmd) {
+        if (!nativeGuest) return
+        try { gs = JSON.parse(vyView.guest(JSON.stringify(cmd))) } catch (e) {}
+    }
+    // 10.7: friends (friends.go): added once during a session, then one button, no code
+    property var fr: ({ me: "", list: [], live: false })
+    function frCall(cmd) {
+        if (!nativeGuest) return
+        try { fr = JSON.parse(vyView.guest(JSON.stringify(cmd))) } catch (e) {}
+    }
+    readonly property bool sessionUp: (guesting && guestLive) || (owning && ownLive)
+    readonly property string partner: owning ? (ow.friend || "") : (gs.friend || "")
+    Timer {
+        interval: hub.sessionUp ? 700 : 3000; repeat: true; triggeredOnStart: true
+        running: hub.visible && hub.nativeGuest
+        onTriggered: hub.frCall({ op: "friends" })
+    }
+    function friendShow(id) {
+        choosing = false; guesting = false; owning = true
+        ownCall({ op: "owner-friend", code: id, route: ownRoute, height: ownHeight, fps: ownFps, rate: ownRate, source: ownSource, auto: ownAuto })
+    }
+    function friendJoin(id) {
+        choosing = false; owning = false; guesting = true
+        guestCall({ op: "friend-join", code: id, route: guestRoute })
+    }
+    // [pad-art] 10.6: the gamepad check, generated by studio/pads/build_pads.js
+    readonly property var padArt: ({"series":{"name":"Xbox Series","icon":"cc-xbox-series-x","w":960,"h":597,"parts":{"a":[699,286,75,71],"b":[766,219,77,72],"x":[631,225,77,73],"y":[698,158,83,74],"lb":[118,35,361,81],"rb":[481,35,360,81],"lt":[136,0,111,84],"rt":[706,0,109,74],"view":[380,239,52,48],"menu":[527,239,52,48],"up":[274,349,149,51],"down":[274,426,149,51],"left":[274,349,60,128],"right":[363,349,60,128]},"caps":{"ls":[162,220,116,115],"rs":[552,364,118,112]},"iconRatio":1},"one":{"name":"Xbox One","icon":"cc-xbox-one","w":960,"h":595,"parts":{"a":[710,330,77,71],"b":[787,263,77,71],"x":[640,271,80,72],"y":[718,205,79,73],"lb":[98,73,382,92],"rb":[482,73,381,92],"lt":[114,0,134,121],"rt":[713,0,134,120],"view":[376,284,52,48],"menu":[530,284,52,48],"up":[267,386,152,50],"down":[267,460,152,50],"left":[267,386,61,124],"right":[358,386,61,124]},"caps":{"ls":[156,260,117,117],"rs":[552,407,121,115]},"iconRatio":1},"x360":{"name":"Xbox 360","icon":"cc-xbox-360","w":960,"h":594,"parts":{"a":[731,328,81,67],"b":[815,257,77,73],"x":[657,263,79,71],"y":[739,194,82,75],"lb":[85,81,195,89],"rb":[699,79,179,89],"lt":[171,0,90,93],"rt":[718,0,90,94],"view":[331,263,73,61],"menu":[558,264,75,60],"up":[243,372,181,59],"down":[243,461,181,59],"left":[243,372,72,148],"right":[352,372,72,148]},"caps":{"ls":[118,272,133,117],"rs":[553,419,133,114]},"iconRatio":1},"ps5":{"name":"DualSense","icon":"cc-ps5","w":960,"h":534,"parts":{"a":[751,310,72,60],"b":[826,246,71,66],"x":[681,250,72,63],"y":[755,186,72,68],"lb":[97,53,148,86],"rb":[715,53,148,87],"lt":[109,0,137,103],"rt":[715,0,136,100],"view":[229,148,36,64],"menu":[697,147,35,65],"up":[140,207,61,70],"down":[140,286,62,67],"left":[85,253,75,57],"right":[182,253,74,57]},"caps":{"ls":[263,364,120,102],"rs":[578,365,120,101]},"iconRatio":1},"ps4":{"name":"DualShock 4","icon":"cc-ps4","w":960,"h":513,"parts":{"a":[734,289,70,63],"b":[802,230,71,63],"x":[666,229,70,64],"y":[734,170,70,63],"lb":[127,46,131,66],"rb":[702,46,131,66],"lt":[140,0,112,64],"rt":[708,0,113,64],"view":[265,131,51,74],"menu":[636,131,68,74],"up":[160,174,61,80],"down":[160,266,61,85],"left":[92,233,91,58],"right":[199,233,92,58]},"caps":{"ls":[275,341,113,101],"rs":[572,341,112,101]},"iconRatio":1},"switch":{"name":"Switch Pro","icon":"cc-switch-pro","w":960,"h":698,"parts":{"a":[695,251,73,74],"b":[771,186,73,74],"x":[621,186,73,74],"y":[695,120,73,74],"lb":[106,20,373,83],"rb":[481,20,372,83],"lt":[132,0,347,66],"rt":[481,0,346,66],"view":[338,126,49,49],"menu":[574,127,47,47],"up":[259,281,149,60],"down":[259,371,149,60],"left":[259,281,60,150],"right":[348,281,60,150]},"caps":{"ls":[158,164,116,117],"rs":[545,295,120,122]},"iconRatio":1}})
+    // [/pad-art]
+    // local gamepads (pad-view) and what reached the owner (owner-pad), ~30 times a second
+    property var padLocal: ({ focus: true, pads: [] })
+    property var padRemote: ({ ageMs: -1 })
+    property string padModel: "auto"
+    property bool checking: false // the check on the start screen
+    property bool ownPadShow: false
+    readonly property var localPad: {
+        const pads = padLocal.pads || []
+        for (let i = 0; i < pads.length; i++) if (gs.slot < 0 || pads[i].slot === gs.slot) return pads[i]
+        return null
+    }
+    // SDL_GamepadType (pads.go): 2 Xbox 360, 3 Xbox One/Series, 4 PS3, 5 PS4, 6 PS5, 7+ Switch
+    function autoModel(p) {
+        if (!p) return "series"
+        if (p.kind === 2) return "x360"
+        if (p.kind === 3) return p.vid === 0x045e && [0x02d1, 0x02dd, 0x02e3, 0x02ea, 0x0b00, 0x0b05, 0x0b20, 0x0b22].indexOf(p.pid) >= 0 ? "one" : "series"
+        if (p.kind === 4 || p.kind === 5) return "ps4"
+        if (p.kind === 6) return "ps5"
+        if (p.kind >= 7 && p.kind <= 10) return "switch"
+        return "series"
+    }
+    function padNames(model) {
+        const tail = ["↑", "↓", "←", "→"]
+        if (model === "ps5" || model === "ps4") return ["✕", "○", "□", "△", "L1", "R1", "L2", "R2", model === "ps5" ? "Create" : "Share", "Options", "L3", "R3"].concat(tail)
+        if (model === "switch") return ["B", "A", "Y", "X", "L", "R", "ZL", "ZR", "−", "+", "LS", "RS"].concat(tail)
+        return ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", model === "x360" ? "Back" : "View", model === "x360" ? "Start" : "Menu", "LS", "RS"].concat(tail)
+    }
+    function padRead(op) {
+        if (!nativeGuest) return null
+        try { return JSON.parse(vyView.guest(JSON.stringify({ op: op }))) } catch (e) { return null }
+    }
+    readonly property bool padLocalOn: visible && !watching && (guesting || (checking && !choosing && !owning))
+    readonly property bool padRemoteOn: visible && owning && ownPadShow && ["live", "starting", "resuming"].indexOf(ow.phase) >= 0
+    Timer {
+        interval: 33; repeat: true; triggeredOnStart: true
+        running: hub.padLocalOn
+        onTriggered: { const v = hub.padRead("pad-view"); if (v) hub.padLocal = v }
+    }
+    Timer {
+        interval: 33; repeat: true; triggeredOnStart: true
+        running: hub.padRemoteOn
+        onTriggered: { const v = hub.padRead("owner-pad"); if (v) hub.padRemote = v }
+    }
+    readonly property bool guestLive: ["connecting", "reply", "check", "waiting", "playing", "resuming"].indexOf(gs.phase) >= 0
+    readonly property var guestPad: {
+        const pads = gs.pads || []
+        for (let i = 0; i < pads.length; i++) if (gs.slot < 0 || pads[i].slot === gs.slot) return pads[i]
+        return null
+    }
+    Timer {
+        interval: hub.guestLive ? 250 : 400
+        running: hub.guesting && hub.visible
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: hub.guestCall({ op: "state" })
+    }
+    // 10.2: one-click update (updater.go), through the same VeyraLink channel
+    property var up: ({ current: "", latest: "", name: "", state: { phase: "idle" } })
+    readonly property bool upBusy: ["downloading", "installing"].indexOf(up.state.phase) >= 0
+    function upCall(cmd) {
+        if (!nativeGuest) return
+        try { up = Object.assign({}, up, JSON.parse(vyView.guest(JSON.stringify(cmd)))) } catch (e) {}
+    }
+    Timer {
+        interval: hub.upBusy ? 500 : 15000
+        running: hub.visible && hub.nativeGuest
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: hub.upCall({ op: hub.upBusy || hub.up.state.phase === "ready" ? "update" : "update-check" })
+    }
+    color: bg
+    signal page(string route)
+    signal classic()
+    // 9.3.2: theme and accent follow the panel (view.json through TogetherBridge)
+    readonly property bool light: !!vyView && vyView.light === true
+    readonly property color accent: vyView && /^#[0-9a-f]{6}$/i.test(vyView.accent || "") ? vyView.accent : "#9af4c0"
+    readonly property color bg: light ? "#f4f6f8" : "#101214"
+    readonly property color ink: light ? "#16191d" : "#f6f7fa"
+    readonly property color dim: light ? "#59616c" : "#acb4bf"
+    readonly property color sub: light ? "#3d4a46" : "#c5d3cf"
+    readonly property color line: light ? "#dde1e6" : "#2a2e33"
+    readonly property color mint: accent
+    // accent as text: darker on the light theme to stay readable
+    readonly property color mintInk: light ? Qt.darker(accent, 2.1) : accent
+    function tone(c) { return light ? Qt.darker(c, 1.9) : c }
+    readonly property bool slim: width < 820
+    readonly property bool narrow: width < 640
+    Canvas {
+        // Same soft glow as the Together panel (style.css, body background).
+        anchors.fill: parent
+        property color glow: Qt.tint(hub.bg, Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.22 : 0.12))
+        onGlowChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onPaint: {
+            const c = getContext("2d")
+            c.reset()
+            const g = c.createRadialGradient(width*0.12, -120, 0, width*0.12, -120, Math.max(700, width*0.8))
+            g.addColorStop(0, glow); g.addColorStop(0.7, hub.bg); g.addColorStop(1, hub.bg)
+            c.fillStyle = g; c.fillRect(0, 0, width, height)
+        }
+    }
+    Flickable {
+        id: scroll
+        anchors.fill: parent
+        anchors.topMargin: 54
+        contentWidth: width
+        contentHeight: Math.max(height, body.implicitHeight + 42)
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {}
+        ColumnLayout {
+            id: body
+            width: Math.min(scroll.width - (hub.slim ? 32 : 88), hub.choosing ? 890 : 1100)
+            x: Math.round((scroll.width-width)/2)
+            y: Math.max(10, Math.round((scroll.height-height)/2)-14)
+            spacing: 18
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Canvas {
+                    implicitWidth: 32; implicitHeight: 32
+                    onPaint: {
+                        let c=getContext("2d")
+                        c.fillStyle="#9af4c0"; c.beginPath(); c.moveTo(0,4); c.lineTo(9,4); c.lineTo(16,18); c.lineTo(23,4); c.lineTo(32,4); c.lineTo(16,32); c.closePath(); c.fill()
+                        c.fillStyle="#afa7ff"; c.beginPath(); c.arc(16,6,3.8,0,Math.PI*2); c.fill()
+                    }
+                }
+                LabelText { text: "Veyra Together"; font.pixelSize: 22; font.weight: Font.DemiBold; font.letterSpacing: -0.5 }
+                Rectangle {
+                    implicitWidth: ver.implicitWidth + 14; implicitHeight: 21; radius: 6; color: hub.light ? "#e3e7ec" : "#2a2f35"
+                    LabelText { id: ver; anchors.centerIn: parent; text: "10.7.1 α"; font.pixelSize: 11; color: hub.dim }
+                }
+                Item { Layout.fillWidth: true }
+                // 10.2: a guest without the panel chooses the language here (view.json)
+                Btn { visible: hub.nativeGuest && !hub.guestLive; objectName: "lang"; flat: true; implicitHeight: 34; text: hub.en ? "RU" : "EN"; Accessible.name: hub.tr("Язык"); onClicked: hub.guestCall({ op: "lang", code: hub.en ? "ru" : "en" }) }
+                Btn { visible: !hub.choosing && !hub.guestLive && !hub.ownLive; objectName:"backRoles"; text: hub.owning ? hub.tr("Назад") : hub.narrow ? hub.tr("Роли") : hub.tr("Сменить роль"); glyph:"layers"; flat:true; onClicked: { if (hub.owning) { hub.owning = false; return } hub.guesting = false; hub.choosing = true } }
+                Btn { visible: !hub.choosing && !hub.guesting && !hub.owning && !hub.narrow; text: hub.narrow ? "" : hub.tr("Настройки"); glyph: "settings"; flat: true; objectName: "settings"; Accessible.name: hub.tr("Настройки"); onClicked: hub.page("set") }
+            }
+            Rectangle {
+                id: updateBar
+                objectName: "updateBar"
+                readonly property string phase: hub.up.state.phase
+                visible: !hub.guestLive && (phase === "ready" || hub.upBusy || !!hub.up.latest)
+                Layout.fillWidth: true
+                Layout.preferredHeight: 58
+                radius: 14
+                color: Qt.tint(hub.light ? "#ffffff" : "#16191c", Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.12))
+                border.color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.35)
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 10; spacing: 12
+                    VIcon { name: "play"; size: 18; color: hub.mintInk }
+                    Column {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        LabelText {
+                            width: parent.width; elide: Text.ElideRight; font.weight: Font.DemiBold
+                            text: updateBar.phase === "ready" ? hub.tr("Версия ") + (hub.up.state.tag || "").replace(/^v/, "") + hub.tr(" установлена — перезапустите Veyra")
+                                : updateBar.phase === "downloading" ? hub.tr("Загрузка обновления ") + (hub.up.state.tag || "").replace(/^v/, "") + (hub.up.state.total ? " · " + Math.floor(100 * hub.up.state.got / hub.up.state.total) + "%" : "…")
+                                : updateBar.phase === "installing" ? hub.tr("Установка обновления…")
+                                : hub.tr("Вышла версия ") + (hub.up.latest || "").replace(/^v/, "") + hub.tr(" · обновление в один клик")
+                        }
+                        LabelText {
+                            width: parent.width; elide: Text.ElideRight; font.pixelSize: 12
+                            color: updateBar.phase === "error" ? "#e06c6c" : hub.dim
+                            visible: text !== ""
+                            text: updateBar.phase === "error" ? hub.trGo(hub.up.state.error)
+                                : hub.up.startError ? hub.trGo(hub.up.startError)
+                                : updateBar.phase === "ready" ? hub.tr("Заменено файлов: ") + hub.up.state.files + hub.tr(". Настройки и друзья сохранятся.")
+                                : updateBar.phase === "idle" ? hub.tr("Скачаем только файлы Together и проверим контрольную сумму.") : ""
+                        }
+                        Rectangle {
+                            visible: updateBar.phase === "downloading"
+                            width: parent.width; height: 4; radius: 2; color: hub.line
+                            Rectangle { height: 4; radius: 2; color: hub.mint; width: hub.up.state.total ? parent.width * hub.up.state.got / hub.up.state.total : 0 }
+                        }
+                    }
+                    Btn {
+                        objectName: "updateNow"
+                        visible: updateBar.phase === "idle" || updateBar.phase === "error"
+                        highlight: true; glyph: "right"
+                        text: updateBar.phase === "error" ? hub.tr("Повторить") : hub.tr("Обновить")
+                        onClicked: hub.upCall({ op: "update-start", tag: hub.up.state.tag && updateBar.phase === "error" ? hub.up.state.tag : hub.up.latest })
+                    }
+                    Btn {
+                        objectName: "restartVeyra"
+                        visible: updateBar.phase === "ready" && !!hub.vyView && typeof hub.vyView.restart === "function"
+                        highlight: true; glyph: "play"; text: hub.tr("Перезапустить")
+                        onClicked: hub.vyView.restart()
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(hub.slim ? 234 : 278, (hub.choosing ? chooseText.implicitHeight : hub.guesting ? guestText.implicitHeight : hub.owning ? ownText.implicitHeight : ownerText.implicitHeight) + 48)
+                radius: 21
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Qt.tint(hub.light ? "#ffffff" : "#16191c", Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.08)) }
+                    GradientStop { position: 1; color: Qt.tint(hub.light ? "#ffffff" : "#16191c", Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.2)) }
+                }
+                border.color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.5 : 0.28)
+                Canvas {
+                    visible: !hub.narrow
+                    width: Math.min(parent.width*0.43,448); height: parent.height
+                    anchors.right: parent.right
+                    onWidthChanged: requestPaint()
+                    onHeightChanged: requestPaint()
+                    onPaint: {
+                        const c=getContext("2d")
+                        c.reset()
+                        c.translate(width/2,height*0.47)
+                        const k=Math.min(width/436,height/303)
+                        c.scale(k,k)
+                        function dot(x,y,r,col) { c.fillStyle=col; c.beginPath(); c.arc(x,y,r,0,Math.PI*2); c.fill() }
+                        function shape(points,col) {
+                            c.beginPath(); c.moveTo(points[0],points[1])
+                            for(let j=2;j<points.length;j+=2)c.lineTo(points[j],points[j+1])
+                            c.closePath(); c.fillStyle=col; c.fill()
+                        }
+                        c.save(); c.scale(1,0.42)
+                        for(let i=0;i<5;i++){
+                            c.lineWidth=1.5; c.strokeStyle="rgba(146,245,194,0.18)"
+                            c.beginPath(); c.arc(0,98,97+i*23,0,Math.PI*2); c.stroke()
+                        }
+                        c.restore()
+                        shape([-108,67,0,96,98,60,10,39],"#162b26")
+                        c.save(); c.translate(-15,-12);c.transform(1,0.22,0,1,0,0)
+                        shape([-58,-82,-13,-110,104,-110,58,-82],"#fafdfb")
+                        shape([58,-82,104,-110,104,61,58,89],"#869998")
+                        c.fillStyle="#dae6e3";c.fillRect(-58,-82,116,171)
+                        dot(0,-24,49,"#192122")
+                        for(let y=-66;y<20;y+=5)for(let x=-42;x<=42;x+=5)
+                            if(x*x+(y+24)*(y+24)<1920)dot(x,y,1.35,"#3d4746")
+                        dot(-44,74,4,"#899b98");dot(-44,74,2,"#a4f6c6")
+                        c.fillStyle="#566360";c.fillRect(23,71,16,5)
+                        c.restore()
+                        c.save();c.translate(63,57);c.rotate(-0.15)
+                        c.beginPath();c.moveTo(-44,-36);c.bezierCurveTo(-68,-35,-82,49,-62,49);c.bezierCurveTo(-49,50,-40,21,-24,20);c.lineTo(24,20);c.bezierCurveTo(40,21,49,50,62,49);c.bezierCurveTo(82,49,68,-35,44,-36);c.closePath()
+                        c.fillStyle="#f1f5f4";c.fill();c.strokeStyle="#acbeba";c.lineWidth=2;c.stroke()
+                        for (const pt of [[-43,-13],[19,4]]) { dot(pt[0],pt[1],11,"#414e4e");dot(pt[0],pt[1],8,"#202a2a") }
+                        dot(0,-23,6,"#53605e")
+                        c.fillStyle="#273333";c.fillRect(-24,-5,7,21);c.fillRect(-31,2,21,7)
+                        dot(43,-22,4.6,"#c49e48");dot(34,-13,4.6,"#5696df");dot(52,-13,4.6,"#e6756e");dot(43,-4,4.6,"#59b681")
+                        c.restore()
+                    }
+                }
+                Column {
+                    id: chooseText
+                    visible: hub.choosing
+                    x: hub.slim ? 21 : 34
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width * (hub.narrow ? 1 : 0.61) - x*2
+                    spacing: 15
+                    LabelText { text: hub.tr("СОВМЕСТНАЯ ИГРА"); color: hub.mintInk; font.pixelSize: 12; font.letterSpacing: 1.8; font.weight: Font.DemiBold }
+                    LabelText { text: hub.tr("Выбери роль"); font.weight: Font.DemiBold; font.pixelSize: hub.slim ? 30 : 40; font.letterSpacing: -1 }
+                    LabelText { width: parent.width; text: hub.tr("Если Xbox подключён к этому ПК, выбери владельца. Есть код от друга? Заходи как гость."); color: hub.sub; wrapMode: Text.Wrap; font.pixelSize: 15; lineHeight: 1.25 }
+                }
+                Column {
+                    id: guestText
+                    visible: hub.guesting
+                    x: hub.slim ? 21 : 34
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width * (hub.narrow ? 1 : 0.61) - x*2
+                    spacing: 13
+                    LabelText { text: hub.tr("ГОСТЬ · БЕЗ БРАУЗЕРА"); color: hub.mintInk; font.pixelSize: 12; font.letterSpacing: 1.8; font.weight: Font.DemiBold }
+                    LabelText {
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: hub.gs.phase === "playing" ? (hub.gs.armed ? hub.tr("Вы управляете") : hub.tr("Идёт показ")) : hub.gs.phase === "check" ? hub.tr("Сверьте число") : hub.gs.phase === "resuming" ? hub.tr("Переподключение") : hub.gs.phase === "reply" ? hub.tr("Ответ готов") : hub.guestLive ? hub.tr("Подключение…") : hub.tr("Войти по приглашению")
+                        font.pixelSize: hub.slim ? 27 : 36; font.weight: Font.DemiBold; font.letterSpacing: -0.7
+                    }
+                    LabelText {
+                        width: parent.width; color: hub.gs.error ? "#ff9d94" : hub.sub; wrapMode: Text.Wrap; maximumLineCount: 4; font.pixelSize: 15; lineHeight: 1.2
+                        text: hub.trGo(hub.gs.error || hub.gs.text) || hub.tr("Вставьте приглашение от владельца. Видео и звук игры — прямо в окне Veyra, без браузера.")
+                    }
+                }
+                Column {
+                    id: ownText
+                    visible: hub.owning
+                    x: hub.slim ? 21 : 34
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width * (hub.narrow ? 1 : 0.61) - x*2
+                    spacing: 13
+                    LabelText { text: hub.tr("ВЛАДЕЛЕЦ · БЕЗ БРАУЗЕРА"); color: hub.mintInk; font.pixelSize: 12; font.letterSpacing: 1.8; font.weight: Font.DemiBold }
+                    LabelText {
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: hub.ow.phase === "live" ? (hub.ow.armed ? hub.tr("Управление у друга") : hub.tr("Идёт показ")) : hub.ow.phase === "check" ? hub.tr("Сверьте число") : hub.ow.phase === "starting" ? hub.tr("Запуск видео…") : hub.ow.phase === "resuming" ? hub.tr("Переподключение") : hub.ow.phase === "invite" ? hub.tr("Приглашение готово") : hub.ow.phase === "connecting" ? hub.tr("Подключение…") : hub.ow.phase === "waiting" || hub.ow.phase === "opening" ? hub.tr("Комната открыта") : hub.tr("Пригласить друга")
+                        font.pixelSize: hub.slim ? 27 : 36; font.weight: Font.DemiBold; font.letterSpacing: -0.7
+                    }
+                    LabelText {
+                        width: parent.width; color: hub.ow.error ? "#ff9d94" : hub.sub; wrapMode: Text.Wrap; maximumLineCount: 4; font.pixelSize: 15; lineHeight: 1.2
+                        text: hub.trGo(hub.ow.error || hub.ow.text) || hub.tr("Комната прямо из Veyra: видео Native RTP с кадра Veyra, звук игры и управление Xbox без панели в браузере.")
+                    }
+                }
+                Column {
+                    id: ownerText
+                    visible: !hub.choosing && !hub.guesting && !hub.owning
+                    x: hub.slim ? 21 : 34
+                    width: parent.width - x*2
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 13
+                    Row {
+                        spacing: 8
+                        Rectangle { width:8; height:8; radius:4; anchors.verticalCenter: parent.verticalCenter; color: veyra.running ? hub.mint : "#a8b8b4" }
+                        LabelText { color: hub.sub; font.pixelSize:13; text: veyra.running ? hub.tr("Идёт воспроизведение") : veyra.hasSource ? hub.tr("Источник выбран") : hub.tr("Источник не выбран") }
+                    }
+                    LabelText { text: veyra.hasSource ? hub.tr("Вернуться к видео") : hub.tr("Играть с консоли"); font.pixelSize: hub.slim ? 27 : 36; font.weight: Font.DemiBold; font.letterSpacing: -0.7 }
+                    LabelText { width: parent.width*(hub.narrow ? 1 : 0.61); color: hub.sub; text: veyra.hasCaptureSession ? veyra.captureSessionSummary : hub.tr("Видео с карты захвата и управление через Xbox V2") ; wrapMode: Text.Wrap; maximumLineCount: 2 }
+                    Flow {
+                        // The order of work for the owner; the first step reflects the real source state.
+                        width: parent.width
+                        spacing: 6
+                        Repeater {
+                            model: [
+                                { n: "1", t: hub.tr("Карта захвата"), done: veyra.hasSource },
+                                { n: "2", t: "Xbox V2", done: false },
+                                { n: "3", t: hub.tr("Пригласить друга"), done: false }
+                            ]
+                            Row {
+                                spacing: 6
+                                Rectangle {
+                                    width: 20; height: 20; radius: 10
+                                    color: modelData.done ? hub.mint : "transparent"
+                                    border.color: modelData.done ? hub.mint : "#6f8a82"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    LabelText { anchors.centerIn: parent; text: modelData.done ? "✓" : modelData.n; font.pixelSize: 11; font.weight: Font.DemiBold; color: modelData.done ? "#0e2b1d" : hub.sub }
+                                }
+                                LabelText { text: modelData.t; font.pixelSize: 13; color: modelData.done ? hub.mintInk : hub.sub; anchors.verticalCenter: parent.verticalCenter }
+                                LabelText { visible: index < 2; text: "—"; color: "#5d6f69"; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter; leftPadding: 2; rightPadding: 2 }
+                            }
+                        }
+                    }
+                    Item { width: 1; height: 2 }
+                    Row {
+                        spacing: 9
+                        Btn { objectName:"capture"; glyph: veyra.hasSource ? "play" : "video"; highlight:true; text: veyra.hasSource ? hub.tr("Открыть видео") : hub.tr("Карта захвата"); onClicked: veyra.hasSource ? hub.page("min") : veyra.openCaptureDialog() }
+                        Btn { objectName:"xbox"; glyph:"gamepad"; text:"Xbox V2"; onClicked: veyra.openXboxDialog() }
+                    }
+                }
+            }
+            GridLayout {
+                visible: hub.choosing
+                Layout.fillWidth: true
+                columns: hub.narrow ? 1 : 2
+                columnSpacing: 14
+                rowSpacing: 12
+                Tile { objectName:"chooseHost"; glyph:"cast"; art:"owner"; text:hub.tr("Я владелец"); hint:hub.tr("Настроить Xbox и пригласить друга"); onClicked: hub.choosing = false }
+                Tile { objectName:"chooseGuest"; glyph:"gamepad"; art:"guest"; tint:"#b8b1ff"; text:hub.tr("Я гость"); hint:hub.tr("Вставить приглашение и проверить геймпад"); enabled: hub.nativeGuest; onClicked: { hub.choosing = false; hub.guesting = true } }
+            }
+            GuestPanel { visible: hub.guesting; Layout.fillWidth: true }
+            GridLayout {
+                visible: !hub.choosing && !hub.guesting && !hub.owning
+                Layout.fillWidth: true; columns: hub.narrow ? 2 : 3; columnSpacing: 12; rowSpacing: 12
+                Tile { objectName:"host"; enabled: hub.nativeGuest; glyph:"cast"; art:"invite"; primary: true; text:hub.tr("Пригласить друга"); hint:hub.tr("Одно приглашение в чат"); onClicked: hub.owning = true }
+                Tile { objectName:"image"; glyph:"sliders"; art:"image"; text:hub.tr("Изображение"); hint:hub.tr("Масштаб, цвет и эффекты"); tint:"#f3ca93"; onClicked: hub.page("pro") }
+                Tile { objectName:"padCheck"; enabled: hub.nativeGuest; glyph:"gamepad"; art:"pad"; tint:"#b8b1ff"; text:hub.tr("Проверка геймпада"); hint:hub.tr("Видно каждую кнопку, стики и курки"); onClicked: hub.checking = !hub.checking }
+            }
+            Card {
+                objectName: "padCheckCard"
+                visible: hub.checking && !hub.choosing && !hub.guesting && !hub.owning
+                Layout.fillWidth: true
+                Layout.preferredHeight: checkCol.implicitHeight + 40
+                Column {
+                    id: checkCol
+                    anchors.fill: parent; anchors.margins: 20; spacing: 10
+                    PadCheck { width: parent.width }
+                    Flow {
+                        width: parent.width; spacing: 6
+                        Btn { flat: true; glyph: "gamepad"; text: hub.tr("Тест вибрации"); enabled: !!hub.localPad; onClicked: hub.guestCall({ op: "rumble" }) }
+                        Btn {
+                            visible: (hub.padLocal.pads || []).length > 1; flat: true; glyph: "right"; text: hub.tr("Другой геймпад")
+                            onClicked: {
+                                const pads = hub.padLocal.pads, cur = hub.localPad ? pads.findIndex(x => x.slot === hub.localPad.slot) : -1
+                                hub.guestCall({ op: "slot", slot: pads[(cur + 1) % pads.length].slot })
+                            }
+                        }
+                        Btn { flat: true; glyph: "x"; text: hub.tr("Закрыть"); onClicked: hub.checking = false }
+                    }
+                }
+            }
+            Card {
+                objectName: "friendsCard"
+                visible: hub.nativeGuest && !hub.guesting && !hub.owning && (hub.choosing || !hub.checking)
+                Layout.fillWidth: true
+                Layout.preferredHeight: friendsCol.implicitHeight + 36
+                FriendsList { id: friendsCol; anchors.fill: parent; anchors.margins: 18 }
+            }
+            OwnerPanel { visible: hub.owning; Layout.fillWidth: true }
+            Flow {
+                visible: !hub.choosing && !hub.guesting && !hub.ownLive
+                Layout.fillWidth: true; spacing: 4
+                Btn { glyph:"folder"; text:hub.tr("Файл"); flat:true; onClicked: veyra.openFileDialog() }
+                Btn { glyph:"monitor"; text:hub.tr("Захват экрана"); flat:true; onClicked: veyra.openScreenCaptureDialog() }
+                Btn { visible: veyra.hasSource; glyph:"video"; text:hub.tr("Сменить карту"); flat:true; onClicked: veyra.openCaptureDialog() }
+                Btn { glyph:"layers"; text:hub.tr("Все источники"); flat:true; onClicked: hub.classic() }
+            }
+        }
+    }
+    // 10.4: the guest's video, full page, inside Veyra
+    Rectangle {
+        id: stage
+        visible: hub.watching
+        anchors.fill: parent
+        color: "#050607"
+        Item {
+            id: videoArea
+            anchors { left: parent.left; right: parent.right; top: parent.top; bottom: bar.top }
+            onWidthChanged: Qt.callLater(hub.sendView)
+            onHeightChanged: Qt.callLater(hub.sendView)
+            LabelText { anchors.centerIn: parent; text: hub.tr("ждём кадры"); color: "#6b737c"; font.pixelSize: 14 }
+        }
+        Rectangle {
+            id: bar
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: 58
+            color: hub.light ? "#ffffff" : "#121417"
+            RowLayout {
+                anchors.fill: parent; anchors.leftMargin: 18; anchors.rightMargin: 12; spacing: 14
+                Rectangle { width: 8; height: 8; radius: 4; color: hub.gs.armed ? hub.mint : "#a8b8b4" }
+                LabelText {
+                    Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 13; color: hub.sub
+                    text: (hub.gs.armed ? hub.tr("Вы управляете") : hub.tr("Управление у владельца.")) + "  ·  " + (hub.gs.frames ? Math.round(hub.gs.fps) + hub.tr(" к/с · ") + (hub.gs.rate || 0).toFixed(1) + hub.tr(" Мбит/с") : hub.tr("ждём кадры")) + (hub.gs.rtt ? "  ·  RTT " + hub.gs.rtt + hub.tr(" мс") : "")
+                }
+                Btn { visible: !!hub.gs.audio; flat: true; implicitHeight: 36; glyph: "music"; text: hub.gs.muted ? hub.tr("Включить звук") : hub.tr("Выключить звук"); onClicked: hub.guestCall({ op: "audio", mute: !hub.gs.muted }) }
+                Btn { objectName: "stageDown"; flat: true; implicitHeight: 36; glyph: "sliders"; text: hub.tr("Качество ниже"); onClicked: hub.guestCall({ op: "quality", dir: "down" }) }
+                Btn { objectName: "stageUp"; flat: true; implicitHeight: 36; text: hub.tr("Выше"); onClicked: hub.guestCall({ op: "quality", dir: "up" }) }
+                Btn { objectName: "stageFriend"; visible: !!hub.fr.incoming; highlight: true; implicitHeight: 36; glyph: "right"; text: hub.tr("Принять в друзья ") + "«" + (hub.fr.incoming || "") + "»"; onClicked: hub.frCall({ op: "friend-accept", on: true }) }
+                Btn { flat: true; implicitHeight: 36; glyph: "settings"; text: hub.tr("Подробности"); onClicked: hub.details = true }
+                Btn { objectName: "stageEnd"; implicitHeight: 36; glyph: "x"; text: hub.tr("Завершить"); onClicked: hub.guestCall({ op: "stop" }) }
+            }
+        }
+    }
+}
