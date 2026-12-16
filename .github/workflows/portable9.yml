@@ -1,5 +1,5 @@
 name: Portable Together 10.7.1 Alpha
-# 11.0 work: the work branch builds the next version as an artifact (side menu, profiles)
+# 11.0 work: the work branch builds the next version as an artifact (side menu, profiles, pad charts)
 on:
   push:
     # The work branch builds and uploads the ZIP as an artifact; only release/video9 publishes.
