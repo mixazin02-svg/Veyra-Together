@@ -189,7 +189,7 @@ jobs:
               if ($d -like 'api-ms-*' -or $d -like 'ext-ms-*' -or (Test-Path "$stage\$d") -or (Test-Path "$env:SystemRoot\System32\$d")) { continue }
               if ($d -like 'Qt6*') { $qt += $d; continue }
               # The official package links OpenSSL statically; so does this build (vcpkg x64-windows-static, /MT like Veyra).
-              if ($d -like 'libcrypto*' -or $d -like 'libssl*') { throw "$d: OpenSSL must be linked statically" }
+              if ($d -like 'libcrypto*' -or $d -like 'libssl*') { throw "${d}: OpenSSL must be linked statically" }
               $found = $env:PATH -split ';' | Where-Object { $_ } | ForEach-Object { Join-Path $_ $d } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
               if (-not $found) { throw "Unresolved dependency $d" }
               Write-Host "Bundled dependency $d from $found"
