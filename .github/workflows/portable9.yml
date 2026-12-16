@@ -116,21 +116,29 @@ jobs:
           New-Item -ItemType Directory -Force engine-stage | Out-Null
           Copy-Item engine/veyra_qml_ui.exe engine-stage
           Get-ChildItem engine -Filter *.dll | Where-Object Name -ne 'pkgconf-8.dll' | Copy-Item -Destination engine-stage
+          if (Test-Path engine/OPENSSL-LICENSE.txt) { New-Item -ItemType Directory -Force engine-licenses | Out-Null; Copy-Item engine/OPENSSL-LICENSE.txt engine-licenses }
           Write-Host '--- dependents: patched'; dumpbin /nologo /dependents engine/veyra_qml_ui.exe | Write-Host
           Write-Host '--- dependents: official'; dumpbin /nologo /dependents verify/Veyra-Together/app/veyra_qml_ui.exe | Write-Host
           Copy-Item -Recurse verify/Veyra-Together verify-engine
           Copy-Item engine-stage/* verify-engine/app -Force
           python studio/manifest.py verify-engine/app engine-stage engine-overlay.zip
           "found=1" >> $env:GITHUB_OUTPUT
+      # A player's PATH: no Qt, OpenSSL or FFmpeg of the runner may stand in for a missing file.
       - name: Launch Veyra with the patched engine twice
         if: steps.engine.outputs.found == '1'
         run: |
+          $py = (Get-Command python).Source
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
           $env:QT_QUICK_BACKEND='software'
-          python studio/verify_launch.py verify-engine engine-overlay.zip
+          & $py studio/verify_launch.py verify-engine engine-overlay.zip
+          if ($LASTEXITCODE) { throw "verify_launch $LASTEXITCODE" }
       - name: Check Together with the patched engine
         if: steps.engine.outputs.found == '1'
         run: |
-          python studio/verify_runtime.py verify-engine
+          $py = (Get-Command python).Source
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          & $py studio/verify_runtime.py verify-engine
+          if ($LASTEXITCODE) { throw "verify_runtime $LASTEXITCODE" }
           $lines = Get-ChildItem verify-engine/logs -Recurse -File | Select-String -Pattern 'together-stream' | ForEach-Object Line
           $lines | Select-Object -First 20 | Write-Host
           if (-not ($lines -match 'together-stream.*ready')) { throw 'The patched engine did not open the Together stream memory' }
@@ -142,6 +150,7 @@ jobs:
           $src = 'overlay/Veyra-Together/Together-licenses/veyra-engine'
           New-Item -ItemType Directory -Force $src | Out-Null
           Copy-Item studio/veyra-patch/together-stream.patch, studio/veyra-patch/README-RU.md, engine/BUILD-INFO.json, engine/COMPARE-2.2.5.txt, engine/VEYRA-LICENSE.txt $src
+          if (Test-Path engine-licenses) { Copy-Item engine-licenses/* $src }
           Copy-Item studio/veyra-patch/ENGINE-RU.txt overlay/Veyra-Together
       - name: Upload the engine overlay (work branch only)
         if: steps.engine.outputs.found == '1'

@@ -172,6 +172,31 @@ jobs:
           Copy-Item C:\b\veyra_qml_ui.exe $stage
           Copy-Item C:\v\installed\x64-windows\bin\*.dll $stage
           Copy-Item C:\dovi\bin\*.dll $stage
+          # Every library the exe and its libraries load must travel with them: the
+          # runner has OpenSSL, Qt and more on PATH, a player's PC does not. Qt comes
+          # from the Veyra package (checked in the next step), Windows from System32.
+          $deps = { param($file) dumpbin /nologo /dependents $file | Where-Object { $_ -match '^\s+(\S+\.dll)\s*$' } | ForEach-Object { $Matches[1] } }
+          $todo = [System.Collections.Generic.Queue[string]]::new()
+          Get-ChildItem $stage -File | Where-Object Extension -in '.exe','.dll' | ForEach-Object { $todo.Enqueue($_.FullName) }
+          $seen = @{}; $qt = @()
+          while ($todo.Count) {
+            foreach ($d in (& $deps $todo.Dequeue())) {
+              if ($seen[$d.ToLower()]) { continue }
+              $seen[$d.ToLower()] = $true
+              if ($d -like 'api-ms-*' -or $d -like 'ext-ms-*' -or (Test-Path "$stage\$d") -or (Test-Path "$env:SystemRoot\System32\$d")) { continue }
+              if ($d -like 'Qt6*') { $qt += $d; continue }
+              $found = $env:PATH -split ';' | Where-Object { $_ } | ForEach-Object { Join-Path $_ $d } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+              if (-not $found) { throw "Unresolved dependency $d" }
+              Write-Host "Bundled dependency $d from $found"
+              Copy-Item $found $stage
+              $todo.Enqueue((Join-Path $stage $d))
+            }
+          }
+          $qt | Sort-Object -Unique | Set-Content -Encoding utf8 "$stage\QT-DEPENDENCIES.txt"
+          if (Test-Path "$stage\libcrypto-3-x64.dll") {
+            $lic = Get-ChildItem 'C:\Program Files\OpenSSL*' -Recurse -Include 'license.txt','LICENSE*' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($lic) { Copy-Item $lic.FullName "$stage\OPENSSL-LICENSE.txt" }
+          }
           Copy-Item ..\together\studio\veyra-patch\together-stream.patch $stage
           Copy-Item LICENSE "$stage\VEYRA-LICENSE.txt"
           [ordered]@{
@@ -192,6 +217,13 @@ jobs:
             $state = if (-not (Test-Path $o)) { 'new' } elseif ((Get-FileHash $o).Hash -eq (Get-FileHash $f.FullName).Hash) { 'same' } else { 'differs' }
             '{0,-34} {1,10} {2}' -f $f.Name, $f.Length, $state
           }
+          foreach ($q in Get-Content "$stage\QT-DEPENDENCIES.txt") {
+            if (-not (Test-Path (Join-Path $root $q))) { throw "The Veyra package has no $q" }
+          }
+          $qtOfficial = (Get-Item (Join-Path $root 'Qt6Core.dll')).VersionInfo.ProductVersion
+          $qtBuilt = (Get-Item "$env:QT_ROOT_DIR\bin\Qt6Core.dll").VersionInfo.ProductVersion
+          $rows += "Qt in the package $qtOfficial, built against $qtBuilt"
+          if ([version]($qtOfficial -replace '[^0-9.].*$') -lt [version]($qtBuilt -replace '[^0-9.].*$')) { throw "Qt $qtOfficial in the package is older than $qtBuilt" }
           $rows | Set-Content -Encoding utf8 "$stage\COMPARE-2.2.5.txt"
           $rows | Write-Host
           Write-Host '--- Official package: DLLs at the top level'
