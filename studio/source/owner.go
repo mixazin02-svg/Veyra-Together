@@ -54,10 +54,13 @@ type ownerState struct {
 	Mode       string  `json:"mode"`   // 10.3: room (six digits over PeerJS) or invite (VC3, no server)
 	Invite     string  `json:"invite"` // the VC3 text while the owner waits for VR3
 	// 10.5: quality during the stream and the encoder in use
-	FPS     int          `json:"fps"`
-	Auto    bool         `json:"auto"`
-	Encoder string       `json:"encoder"`
-	Note    string       `json:"note"`    // the friend's last request
+	FPS     int    `json:"fps"`
+	Auto    bool   `json:"auto"`
+	Encoder string `json:"encoder"`
+	Note    string `json:"note"` // the friend's last request
+	// 11.0: the frame goes through Veyra's virtual camera (a Veyra without the
+	// Together stream, or a GPU it refused): the screen turns the camera on.
+	Camera  bool         `json:"camera,omitempty"`
 	VHeight int          `json:"vheight"` // what the encoder sends now
 	VFPS    int          `json:"vfps"`
 	Target  int          `json:"target"` // Mbit/s the encoder aims at
@@ -1180,6 +1183,9 @@ func (s *ownerSession) startVideo() {
 				}
 				if v, ok := m["encoder"].(string); ok {
 					x.Encoder = v
+				}
+				if v, ok := m["camera"].(bool); ok {
+					x.Camera = v
 				}
 				// 10.7.1: the frame fell back to the window (video7_windows.go)
 				if v, ok := m["note"].(string); ok {

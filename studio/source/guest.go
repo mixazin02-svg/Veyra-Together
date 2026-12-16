@@ -256,6 +256,11 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		setViewLang(c.Code)
 	case "theme":
 		setViewTheme(c.Code)
+	case "engine-stream":
+		// 11.0 Zero Copy: this Veyra encodes the frame for Together itself, so
+		// "Кадр Veyra" does not need its virtual camera (engine_windows.go).
+		out, _ := json.Marshal(map[string]bool{"ready": engineStreamReady()})
+		return out
 	case "keyboard":
 		if c.On != nil {
 			g.keys.Store(*c.On)

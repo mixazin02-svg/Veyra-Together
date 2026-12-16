@@ -302,6 +302,46 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		if !r.Render && !ownedWindow(r.HWND) {
 			return errors.New("Окно закрыто")
 		}
+		// 11.0 Zero Copy: a Veyra with the Together stream encodes the frame
+		// on the GPU itself (engine_windows.go); no camera, no VTEncode.
+		if vcam && r.Codec == "h264" {
+			sub, kill := context.WithCancel(ctx)
+			es, e := openEngineStream(sub, r.Height, r.FPS, rate.limit)
+			if e == nil {
+				source = "кадр Veyra · GPU"
+				emit(map[string]any{"camera": false})
+				ls.encLimit = rate.limit
+				controls = es
+				stop = kill
+				done = make(chan error, 1)
+				go func() {
+					last := time.Now()
+					err := readLive(es, &encodeTime, func(data []byte) error {
+						now := time.Now()
+						d := now.Sub(last)
+						last = now
+						if d < time.Millisecond || d > 100*time.Millisecond {
+							d = time.Second / time.Duration(r.FPS)
+						}
+						if e := track.WriteSample(media.Sample{Data: data, Duration: d}); e != nil {
+							return e
+						}
+						total.Add(uint64(len(data)))
+						frames.Add(1)
+						return nil
+					}, stamp.set)
+					es.Close()
+					kill()
+					done <- err
+				}()
+				return nil
+			}
+			kill()
+			logEvent("rtp: engine stream: %v", e)
+		}
+		if r.Render {
+			emit(map[string]any{"camera": true})
+		}
 		if r.Render && !waitFrames(ctx, 8*time.Second) {
 			// 10.7.1: the virtual camera is off: share the window rather than nothing.
 			if !ownedWindow(r.HWND) {

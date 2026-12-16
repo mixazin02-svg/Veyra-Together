@@ -1,0 +1,204 @@
+name: Veyra engine with the Together stream
+
+# 11.0 Zero Copy: builds Veyra 2.2.5 (Likely7/Veyra-NRVideo, GPL-3.0) with
+# studio/veyra-patch/together-stream.patch, so the engine encodes the shown
+# picture for Together on the GPU (TogetherStream). The build steps are
+# Veyra's own windows-build.yml at v2.2.5; only the checkout, the patch and
+# the packaging differ. Output: veyra_qml_ui.exe and the libraries it was
+# built against, compared with the official 2.2.5 package.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/veyra-engine.yml'
+      - 'studio/veyra-patch/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: veyra-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VEYRA_TAG: v2.2.5
+  VCPKG_COMMIT: 30ef65cad98f08e7197c9a1656fbd871bcb72f2d   # = vcpkg.json builtin-baseline at v2.2.5
+  QT_VERSION: '6.8.3'
+  CARGO_C_VERSION: '0.10.26'
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 340
+    defaults:
+      run:
+        working-directory: veyra
+        shell: pwsh -NoProfile -Command "$ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true; . '{0}'"
+    steps:
+      - name: Keep LF line endings (the patch is LF)
+        working-directory: ${{ github.workspace }}
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          path: together
+          persist-credentials: false
+
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          repository: Likely7/Veyra-NRVideo
+          ref: ${{ env.VEYRA_TAG }}
+          path: veyra
+          persist-credentials: false
+
+      - name: Apply the Together stream patch
+        run: |
+          git apply --check -v ../together/studio/veyra-patch/together-stream.patch
+          git apply ../together/studio/veyra-patch/together-stream.patch
+          git status --short
+
+      - name: Stage pinned SDK headers and import libraries
+        run: |
+          if (Test-Path third_party_local) { throw 'third_party_local must not be tracked in Git' }
+          scripts/ci/fetch-sdks.ps1 -VeyraRoot . -WorkRoot C:\sdk-src -ManifestOut C:\sdk-manifest.json
+
+      - name: Install Qt ${{ env.QT_VERSION }}
+        uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          cache: false
+
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
+
+      - name: Restore cargo-c
+        id: cargo-c-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~\.cargo\bin\cargo-c*
+          key: cargo-c-${{ env.CARGO_C_VERSION }}-v1
+
+      - name: Build libdovi 3.4.0 from source
+        run: |
+          if ('${{ steps.cargo-c-cache.outputs.cache-hit }}' -ne 'true') {
+            cargo install cargo-c --version $env:CARGO_C_VERSION --locked
+          }
+          Push-Location (Join-Path $env:DOVI_SOURCE 'dolby_vision')
+          cargo cinstall --release --locked --prefix C:\dovi --library-type cdylib
+          Pop-Location
+          # find_library() looks for dovi.lib; cargo-c names the MSVC import library dovi.dll.lib.
+          if (-not (Test-Path C:\dovi\lib\dovi.lib) -and (Test-Path C:\dovi\lib\dovi.dll.lib)) {
+            Copy-Item C:\dovi\lib\dovi.dll.lib C:\dovi\lib\dovi.lib
+          }
+          if (-not (Test-Path C:\dovi\include\libdovi\rpu_parser.h)) { throw 'libdovi header missing' }
+          Get-ChildItem C:\dovi -Recurse -File | Select-Object -ExpandProperty FullName
+
+      - name: Save cargo-c
+        if: steps.cargo-c-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~\.cargo\bin\cargo-c*
+          key: cargo-c-${{ env.CARGO_C_VERSION }}-v1
+
+      - name: Fetch vcpkg at the builtin-baseline and prepare the patched FFmpeg port
+        run: |
+          git init -q C:\v
+          git -C C:\v remote add origin https://github.com/microsoft/vcpkg.git
+          git -C C:\v fetch -q --depth 1 origin $env:VCPKG_COMMIT
+          git -C C:\v -c advice.detachedHead=false checkout -q FETCH_HEAD
+          C:\v\bootstrap-vcpkg.bat -disableMetrics
+          python scripts/ci/make-ffmpeg-overlay.py C:\v . C:\vcpkg-overlay
+          $all = (Get-ChildItem C:\vcpkg-overlay -Recurse -File | Get-FileHash | ForEach-Object Hash) -join ''
+          "OVERLAY_HASH=$([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($all))))" >> $env:GITHUB_ENV
+
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: C:\vcache
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-v1
+
+      - name: Build FFmpeg 9.0.2 (slices256, deinterlace, D3D12VA reference pool), dav1d, zlib and libass
+        env:
+          VCPKG_BINARY_SOURCES: clear;files,C:\vcache,readwrite
+          VCPKG_DISABLE_METRICS: '1'
+        run: |
+          New-Item -ItemType Directory -Force C:\vcache | Out-Null
+          # --classic: vcpkg.json in the repo root would otherwise force manifest mode.
+          C:\v\vcpkg.exe install --classic --overlay-ports=C:\vcpkg-overlay --clean-after-build `
+            'ffmpeg[core,avcodec,avformat,avfilter,swresample,swscale,dav1d,zlib]:x64-windows' `
+            'libass:x64-windows-static'
+          $list = C:\v\vcpkg.exe list --classic
+          $list | Set-Content -Encoding utf8 C:\vcpkg-list.txt
+          $list | Write-Host
+          if (-not ($list -match '^ffmpeg:x64-windows')) { throw 'ffmpeg not installed' }
+
+      - name: Save vcpkg binary cache
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: C:\vcache
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-v1
+
+      - name: Stage CUDA driver headers (native VFG and VFX SR)
+        run: |
+          # Headers only, from NVIDIA's PyPI wheel; without cuda.h both backends compile out.
+          python -m pip install --no-deps --only-binary=:all: --target C:\cuda-hdr nvidia-cuda-runtime-cu12==12.8.90
+          if (-not (Test-Path C:\cuda-hdr\nvidia\cuda_runtime\include\cuda.h)) { throw 'cuda.h missing' }
+
+      - name: Configure (preset x64-release)
+        run: |
+          cmake --preset x64-release -B C:\b `
+            -DVEYRA_BUILD_QML_UI=ON `
+            -DVEYRA_ENABLE_EXPERIMENTAL_DLSSNR=ON `
+            "-DVEYRA_DLSS_SDK_ROOT=$((Resolve-Path third_party_local/nvidia/DLSS_SDK_310.9.16).Path)" `
+            -DVEYRA_FFMPEG_ROOT=C:/v/installed/x64-windows `
+            -DVEYRA_LIBASS_ROOT=C:/v/installed/x64-windows-static `
+            -DVEYRA_LIBDOVI_ROOT=C:/dovi `
+            -DVEYRA_CUDA_DRIVER_INCLUDE_DIR=C:/cuda-hdr/nvidia/cuda_runtime/include `
+            "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+
+      - name: Build veyra_qml_ui
+        run: |
+          cmake --build C:\b --parallel --target veyra_qml_ui
+
+      - name: Stage the engine
+        run: |
+          $stage = 'C:\out\veyra-together-engine'
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item C:\b\veyra_qml_ui.exe $stage
+          Copy-Item C:\v\installed\x64-windows\bin\*.dll $stage
+          Copy-Item C:\dovi\bin\*.dll $stage
+          Copy-Item ..\together\studio\veyra-patch\together-stream.patch $stage
+          Copy-Item LICENSE "$stage\VEYRA-LICENSE.txt"
+          [ordered]@{
+            veyraTag = $env:VEYRA_TAG; veyraCommit = (git rev-parse HEAD); together = $env:GITHUB_SHA; runId = $env:GITHUB_RUN_ID
+            runner = "$env:ImageOS $env:ImageVersion"; msvc = $env:VCToolsVersion; windowsSdk = $env:WindowsSDKVersion; qt = $env:QT_VERSION
+            vcpkgCommit = $env:VCPKG_COMMIT; vcpkgPackages = (Get-Content C:\vcpkg-list.txt)
+          } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 "$stage\BUILD-INFO.json"
+
+      - name: Compare with the official Veyra 2.2.5 package
+        run: |
+          curl.exe -fsSL --retry 3 https://github.com/Likely7/Veyra-NRVideo/releases/download/v2.2.5/Veyra-2.2.5-NVIDIA-win64-portable.zip -o C:\base.zip
+          if ((Get-FileHash C:\base.zip).Hash -ne '33570e6958582fc73304f470ec5e0d1b88c1d7225cb042a5ee521b286eca5e4e') { throw 'Veyra checksum' }
+          7z x -y -bso0 C:\base.zip -oC:\base
+          $root = (Get-ChildItem C:\base -Filter veyra_qml_ui.exe -Recurse | Select-Object -First 1).Directory.FullName
+          $stage = 'C:\out\veyra-together-engine'
+          $rows = foreach ($f in Get-ChildItem $stage -File) {
+            $o = Join-Path $root $f.Name
+            $state = if (-not (Test-Path $o)) { 'new' } elseif ((Get-FileHash $o).Hash -eq (Get-FileHash $f.FullName).Hash) { 'same' } else { 'differs' }
+            '{0,-34} {1,10} {2}' -f $f.Name, $f.Length, $state
+          }
+          $rows | Set-Content -Encoding utf8 "$stage\COMPARE-2.2.5.txt"
+          $rows | Write-Host
+          Write-Host '--- Official package: DLLs at the top level'
+          Get-ChildItem $root -Filter *.dll | Sort-Object Name | ForEach-Object { '{0,-34} {1,10}' -f $_.Name, $_.Length } | Write-Host
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: veyra-together-engine
+          path: C:\out\veyra-together-engine
+          retention-days: 90

@@ -100,15 +100,33 @@ Rectangle {
             else veyra.virtualCameraEnabled = true
         } catch (e) {}
     }
+    // 11.0 Zero Copy: a Veyra with the Together stream encodes the frame itself;
+    // the camera is turned on only when the owner side asks for it (ow.camera).
+    property int engineStream: -1
+    function hasEngineStream() {
+        if (engineStream < 0) {
+            try { engineStream = JSON.parse(vyView.guest(JSON.stringify({ op: "engine-stream" }))).ready ? 1 : 0 } catch (e) { engineStream = 0 }
+        }
+        return engineStream === 1
+    }
     function ownCall(cmd) {
         if (!nativeGuest) return
         if (["owner-start", "owner-set", "owner-friend"].indexOf(cmd.op) >= 0) {
             cmd.profile = ownProfile
-            if (cmd.source === "frame") frameCam()
+            if (cmd.source === "frame" && !hasEngineStream()) frameCam()
         }
         try { ow = JSON.parse(vyView.guest(JSON.stringify(cmd))) } catch (e) {}
     }
-    onOwChanged: if (ow.phase === "idle" && ow.height) { ownHeight = ow.height; ownRate = ow.bitrate || ownRate; ownFps = ow.fps || 60; ownSource = ow.source || ownSource; ownAuto = ow.auto !== false; ownProfile = ow.profile || ownProfile } else if (ow.profile) ownProfile = ow.profile
+    property bool camAsked: false
+    onOwChanged: {
+        // once per request: a camera the user turns off later stays off
+        if (ow.camera === true && !camAsked) { camAsked = true; frameCam() }
+        else if (ow.camera !== true) camAsked = false
+        syncOwn()
+    }
+    function syncOwn() {
+        if (ow.phase === "idle" && ow.height) { ownHeight = ow.height; ownRate = ow.bitrate || ownRate; ownFps = ow.fps || 60; ownSource = ow.source || ownSource; ownAuto = ow.auto !== false; ownProfile = ow.profile || ownProfile } else if (ow.profile) ownProfile = ow.profile
+    }
     readonly property bool ownLive: ["opening", "waiting", "invite", "connecting", "check", "starting", "live", "resuming"].indexOf(ow.phase) >= 0
     Timer {
         interval: hub.ownLive ? 300 : 1000

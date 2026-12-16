@@ -1,0 +1,616 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f321e85..dcb2b83 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2137,6 +2137,8 @@ add_executable(veyra_sr_reconstruction_tests tests/integration/SrReconstructionT
+   target_sources(veyra_engine PRIVATE src/engine/NrLabRecipe.cpp)
+   target_sources(veyra_engine PRIVATE src/engine/GpuOverlayPass.cpp)
+   target_sources(veyra_engine PRIVATE src/engine/VirtualCamera.cpp src/virtualcam/CameraRegistration.cpp)
++  # Veyra Together: GPU-encoded stream for Together guests.
++  target_sources(veyra_engine PRIVATE src/engine/TogetherStream.cpp)
+   target_link_libraries(veyra_engine PUBLIC veyra_virtualcam_transport advapi32)
+   # On-screen text for live translation: OCR reading logic (portable, ported from
+   # VI Translator, MIT) and the Windows OCR reader of the presented picture.
+diff --git a/include/veyra/engine/EngineController.h b/include/veyra/engine/EngineController.h
+index 33622c6..75782da 100644
+--- a/include/veyra/engine/EngineController.h
++++ b/include/veyra/engine/EngineController.h
+@@ -39,6 +39,7 @@
+ #include "veyra/engine/ExportOptions.h"
+ #include "veyra/engine/LiveRecorder.h"
+ #include "veyra/engine/VirtualCamera.h"
++#include "veyra/engine/TogetherStream.h"
+ #include "veyra/engine/GpuOverlay.h"
+ #include "veyra/engine/ScreenTextCapture.h"
+ #include "veyra/engine/ConsoleAimReadback.h"
+@@ -486,7 +487,10 @@ private:
+     PresentCaptureFanout recordingCaptures_{*recorder_,*replay_};
+     std::unique_ptr<VirtualCamera> virtualCamera_=std::make_unique<VirtualCamera>();
+     std::unique_ptr<ScreenTextCapture> screenText_=std::make_unique<ScreenTextCapture>();
+-    PresentCaptureFanout outputCaptures_{*virtualCamera_,*screenText_};
++    // Veyra Together: the stream a Together guest watches (TogetherStream.h).
++    std::unique_ptr<TogetherStream> togetherStream_=std::make_unique<TogetherStream>();
++    PresentCaptureFanout cameraCaptures_{*virtualCamera_,*togetherStream_};
++    PresentCaptureFanout outputCaptures_{cameraCaptures_,*screenText_};
+     ConsoleAimReadback aimReadback_;
+     PresentCaptureFanout observedCaptures_{outputCaptures_,aimReadback_};
+     PresentCaptureFanout captures_{recordingCaptures_,observedCaptures_};
+diff --git a/include/veyra/engine/TogetherStream.h b/include/veyra/engine/TogetherStream.h
+new file mode 100644
+index 0000000..ed42a62
+--- /dev/null
++++ b/include/veyra/engine/TogetherStream.h
+@@ -0,0 +1,43 @@
++#pragma once
++// TogetherStream (Veyra Together): hands the presented picture to a Together
++// guest as H.264 with no CPU copy of the frame.
++//
++// Inside the presentation command list one compute pass scales the frame to
++// the size Together asks for and converts it to NV12 (VirtualCameraNv12, HDR
++// mapped to SDR); NVENC waits for it on the GPU and encodes with streaming
++// settings (CBR, no B-frames, no lookahead, one slice). Only the compressed
++// access units leave the GPU: they go into a ring in shared memory that
++// Together's VeyraLink reads and sends as RTP.
++//
++// Nothing runs until Together asks. The engine creates the shared memory
++// "Local\VeyraTogetherStreamV1-<pid>" at start; its presence tells Together
++// that this build has the stream. Together keeps consumerTick fresh while it
++// wants pictures and sets the size, rate and bit rate there. NVIDIA only: on
++// other GPUs state reads "failed" and Together keeps its own encoder.
++#include <cstdint>
++#include <memory>
++
++#include "veyra/engine/PresentCapture.h"
++
++namespace veyra::engine {
++
++class TogetherStream final : public PresentCapture {
++public:
++    TogetherStream();
++    ~TogetherStream() override;
++    TogetherStream(const TogetherStream&)=delete;
++    TogetherStream& operator=(const TogetherStream&)=delete;
++
++    // PresentCapture: engine thread, inside VideoPresenter::present().
++    bool needsFrame() const override;
++    bool blocksPrepareAhead() const override {return false;}
++    bool record(ID3D12GraphicsCommandList* list,const Frame& frame) override;
++    void submitted(ID3D12Fence* fence,uint64_t value) override;
++    void discarded() override;
++
++    struct State;
++private:
++    std::unique_ptr<State> s_;
++};
++
++} // namespace veyra::engine
+diff --git a/include/veyra/sink/NvencLiveEncoder.h b/include/veyra/sink/NvencLiveEncoder.h
+index 884cabc..faf1b9a 100644
+--- a/include/veyra/sink/NvencLiveEncoder.h
++++ b/include/veyra/sink/NvencLiveEncoder.h
+@@ -23,6 +23,10 @@ public:
+         uint32_t bitrateMbps=20; // VBR target
+         uint32_t multipass=0;    // 0 off, 1 two-pass at quarter resolution, 2 at full resolution
+         bool psychoAq=false;     // spatial AQ, plus temporal AQ where the GPU supports it
++        // Veyra Together stream: ultra-low-latency tuning, CBR with a VBV of
++        // about two frames, H.264 constrained baseline in one slice per frame,
++        // a one-second GOP. multipass and psychoAq are ignored.
++        bool lowLatency=false;
+     };
+     struct Packet {
+         std::vector<uint8_t> data;
+@@ -45,6 +49,8 @@ public:
+     // The oldest submitted frame. Without `wait`, false when it is still
+     // encoding (ready stays false); with it, waits up to timeoutMs.
+     bool takeOldest(Packet& packet,bool wait,uint32_t timeoutMs,bool& ready);
++    // A new target bit rate without a new session or keyframe (Together stream).
++    bool setBitrate(uint32_t mbps);
+     size_t inFlight() const;
+     size_t capacity() const;
+     void close();
+diff --git a/src/engine/TogetherStream.cpp b/src/engine/TogetherStream.cpp
+new file mode 100644
+index 0000000..0f928e1
+--- /dev/null
++++ b/src/engine/TogetherStream.cpp
+@@ -0,0 +1,407 @@
++// SPDX-License-Identifier: GPL-3.0-only
++// Veyra Together: the Together stream (TogetherStream.h).
++#include "veyra/engine/TogetherStream.h"
++#include "veyra/pipeline/GpuPassUtils.h"
++#include "veyra/sink/NvencLiveEncoder.h"
++#include "veyra/Log.h"
++
++#include <dxgi1_6.h>
++#include <wrl/client.h>
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <bit>
++#include <cmath>
++#include <condition_variable>
++#include <cstring>
++#include <deque>
++#include <format>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++
++namespace veyra::engine {
++namespace {
++using Microsoft::WRL::ComPtr;
++
++// ---- shared memory, protocol 1 (all fields little-endian) -------------------
++// Header (4096 bytes):
++//   0 magic 'VTTZ'   4 version 1   8 owner pid   12 engineTick (GetTickCount, last frame seen)
++//  16 consumerTick (Together, GetTickCount; streams while fresher than 2 s)
++//  20 height (Together: 720 or 1080, the box is height*16/9 x height)
++//  24 fps (Together: 30, 60 or 120)   28 mbps (Together: CBR target)
++//  32 keys (Together: +1 asks for an IDR)   36 state (engine: 0 idle, 1 streaming, 2 failed)
++//  40 width, 44 codedHeight (engine: the coded extent)
++//  48 written (engine, u64: ring bytes published)   56 packets (u64)   64 dropped (u64)
++//  72 reserved (engine, u64: ring bytes being written; a reader that is passed
++//     by it while copying has a torn record)
++//  88 session (Together: +1 per stream it starts)   92 sessionSeen (engine: state
++//     and error below belong to this session)   128 error (UTF-8, 256 bytes)
++// Ring (8 MiB) at 4096. A record starts on 8 bytes: size u32, encodeUs u32
++// (present to packet ready), mbps u32, flags u32 (1 key), number u64, then the
++// Annex B access unit, padded to 8. A record never wraps: size 0, or fewer
++// than 24 bytes left, means "continue at the ring start".
++constexpr uint32_t kMagic=0x5A545456,kVersion=1;
++constexpr size_t kHeaderBytes=4096,kRingBytes=size_t(8)<<20,kMapBytes=kHeaderBytes+kRingBytes;
++constexpr size_t kRecordHeader=24;
++constexpr unsigned kSlots=3;
++constexpr uint32_t kStaleMs=2000;
++
++int64_t now100ns(){
++    LARGE_INTEGER c{},f{};QueryPerformanceCounter(&c);QueryPerformanceFrequency(&f);
++    return c.QuadPart/f.QuadPart*10000000+c.QuadPart%f.QuadPart*10000000/f.QuadPart;
++}
++uint32_t adapterVendor(ID3D12Device* device){
++    ComPtr<IDXGIFactory4> factory;
++    if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))return 0;
++    ComPtr<IDXGIAdapter1> adapter;
++    if(FAILED(factory->EnumAdapterByLuid(device->GetAdapterLuid(),IID_PPV_ARGS(&adapter))))return 0;
++    DXGI_ADAPTER_DESC1 desc{};
++    return SUCCEEDED(adapter->GetDesc1(&desc))?desc.VendorId:0;
++}
++std::string narrow(const std::wstring& text){
++    if(text.empty())return {};
++    const int n=WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),nullptr,0,nullptr,nullptr);
++    std::string out(size_t(n>0?n:0),'\0');
++    if(n>0)WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),out.data(),n,nullptr,nullptr);
++    return out;
++}
++// The largest even extent of the source's shape inside the box; never larger than the source.
++void fit(uint32_t sourceW,uint32_t sourceH,uint32_t boxH,uint32_t& w,uint32_t& h){
++    const uint32_t boxW=boxH*16/9;
++    const double scale=std::min({1.0,double(boxW)/double(sourceW),double(boxH)/double(sourceH)});
++    w=std::clamp<uint32_t>((uint32_t(std::lround(sourceW*scale))+1u)&~1u,16u,boxW&~1u);
++    h=std::clamp<uint32_t>((uint32_t(std::lround(sourceH*scale))+1u)&~1u,16u,boxH&~1u);
++}
++
++struct Want {
++    uint32_t height=0,fps=0,mbps=0,keys=0;
++};
++
++// GPU side for one device, source size and coded size. Engine thread records;
++// the worker owns the encoder that reads the slots.
++struct Surfaces {
++    ComPtr<ID3D12Device> device;
++    uint32_t inputWidth=0,inputHeight=0,hdrMode=0,width=0,height=0;
++    pipeline::ComputePass convert;
++    pipeline::DescriptorStager staging;
++    pipeline::StateTracker states;
++    ComPtr<ID3D12Resource> y,uv;
++    struct Slot {
++        ComPtr<ID3D12Resource> nv12;  // NVENC input, COMMON outside the presentation list
++        std::atomic<int> state{0};    // 0 free, 1 recorded, 2 with the worker
++        ComPtr<ID3D12Fence> fence;
++        uint64_t value=0;
++        int64_t at100ns=0;            // when the frame was presented
++    };
++    std::array<Slot,kSlots> slots;
++    bool idle() const {for(auto& s:slots)if(s.state.load()!=0)return false;return true;}
++    bool matches(ID3D12Device* d,const PresentCapture::Frame& f,uint32_t w,uint32_t h) const {
++        return device.Get()==d&&inputWidth==f.width&&inputHeight==f.height&&hdrMode==f.hdrMode&&width==w&&height==h;
++    }
++    bool create(ID3D12Device* d,const PresentCapture::Frame& f,uint32_t w,uint32_t h){
++        device=d;inputWidth=f.width;inputHeight=f.height;hdrMode=f.hdrMode;width=w;height=h;
++        std::vector<uint8_t> shader;
++        if(!convert.loadShader("VirtualCameraNv12.dxil",shader)||!convert.create(d,shader,kSlots*3+2,3,2,20,0,true)||!staging.initialize(d,kSlots*3))return false;
++        y=pipeline::makeTexture(d,w,h,DXGI_FORMAT_R8_UNORM,true);
++        uv=pipeline::makeTexture(d,w/2,h/2,DXGI_FORMAT_R8G8_UNORM,true);
++        if(!y||!uv)return false;
++        pipeline::makeUav(d,y.Get(),DXGI_FORMAT_R8_UNORM,pipeline::cpuHandleOf(convert,kSlots*3));
++        pipeline::makeUav(d,uv.Get(),DXGI_FORMAT_R8G8_UNORM,pipeline::cpuHandleOf(convert,kSlots*3+1));
++        for(auto& s:slots){
++            s.nv12=pipeline::makeTexture(d,w,h,DXGI_FORMAT_NV12,false);
++            if(!s.nv12)return false;
++        }
++        return true;
++    }
++    void record(ID3D12GraphicsCommandList* list,const PresentCapture::Frame& f,unsigned index){
++        auto& slot=slots[index];
++        const UINT srv=index*3u;
++        D3D12_SHADER_RESOURCE_VIEW_DESC view{};view.Format=f.format;view.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
++        view.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;view.Texture2D.MipLevels=1;
++        staging.stageSrv(f.texture,&view,convert.heap.Get(),srv);
++        // No subtitles or HUD: the overlay inputs are null views the shader never samples.
++        D3D12_SHADER_RESOURCE_VIEW_DESC none=view;none.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
++        staging.stageSrv(nullptr,&none,convert.heap.Get(),srv+1u);
++        staging.stageSrv(nullptr,&none,convert.heap.Get(),srv+2u);
++        D3D12_RESOURCE_BARRIER source{};source.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
++        source.Transition.pResource=f.texture;source.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
++        source.Transition.StateBefore=D3D12_RESOURCE_STATE_COMMON;source.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
++        list->ResourceBarrier(1,&source);
++        states.transition(list,y.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++        states.transition(list,uv.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++        // VirtualCameraNv12 constants: extent, input, HDR mode, bicubic, content, two empty overlay rects, extra.
++        const float constants[20]={
++            std::bit_cast<float>(width),std::bit_cast<float>(height),std::bit_cast<float>(inputWidth),std::bit_cast<float>(inputHeight),
++            std::bit_cast<float>(hdrMode),std::bit_cast<float>(1u),std::bit_cast<float>(width),std::bit_cast<float>(height),
++            0.0f,0.0f,0.0f,0.0f, 0.0f,0.0f,0.0f,0.0f, 0.0f,0.0f,0.0f,0.0f};
++        convert.bind(list,constants,pipeline::gpuHandleOf(convert,srv).ptr,pipeline::gpuHandleOf(convert,kSlots*3u).ptr);
++        list->Dispatch((width+15)/16,(height+15)/16,1);
++        states.uavBarrier(list,y.Get());states.uavBarrier(list,uv.Get());
++        states.transition(list,y.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE);
++        states.transition(list,uv.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE);
++        std::swap(source.Transition.StateBefore,source.Transition.StateAfter);
++        list->ResourceBarrier(1,&source);
++        D3D12_RESOURCE_BARRIER target{};target.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;target.Transition.pResource=slot.nv12.Get();
++        target.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
++        target.Transition.StateBefore=D3D12_RESOURCE_STATE_COMMON;target.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_DEST;
++        list->ResourceBarrier(1,&target);
++        for(UINT plane=0;plane<2;++plane){
++            D3D12_TEXTURE_COPY_LOCATION from{},to{};
++            from.pResource=plane?uv.Get():y.Get();from.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;from.SubresourceIndex=0;
++            to.pResource=slot.nv12.Get();to.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;to.SubresourceIndex=plane;
++            list->CopyTextureRegion(&to,0,0,0,&from,nullptr);
++        }
++        std::swap(target.Transition.StateBefore,target.Transition.StateAfter);
++        list->ResourceBarrier(1,&target);
++    }
++};
++
++struct Job {
++    std::shared_ptr<Surfaces> surfaces;
++    unsigned index=0;
++};
++} // namespace
++
++struct TogetherStream::State {
++    HANDLE map=nullptr,packet=nullptr;
++    uint8_t* base=nullptr;
++    // Engine thread.
++    std::shared_ptr<Surfaces> surfaces,pending;
++    int pendingIndex=-1;
++    D3D12_RESOURCE_STATES pendingY=D3D12_RESOURCE_STATE_COMMON,pendingUV=D3D12_RESOURCE_STATE_COMMON;
++    int64_t lastTake=0;
++    uint32_t keysTaken=0;
++    bool refused=false;       // this device cannot stream (not NVIDIA, or the GPU work failed)
++    bool watching=false;
++    ID3D12Device* refusedDevice=nullptr;
++    // Worker.
++    std::thread worker;
++    std::mutex m;
++    std::condition_variable cv;
++    std::deque<Job> jobs;
++    bool shutdown=false;
++    uint64_t number=0;
++
++    template<class T> std::atomic_ref<T> field(size_t offset) const {return std::atomic_ref<T>(*reinterpret_cast<T*>(base+offset));}
++    uint32_t get(size_t offset) const {return field<uint32_t>(offset).load(std::memory_order_acquire);}
++    void put(size_t offset,uint32_t v) const {field<uint32_t>(offset).store(v,std::memory_order_release);}
++    void add64(size_t offset,uint64_t v) const {field<uint64_t>(offset).fetch_add(v,std::memory_order_acq_rel);}
++    bool want(Want& w) const {
++        if(!base)return false;
++        const uint32_t tick=get(16);
++        if(!tick||GetTickCount()-tick>kStaleMs)return false;
++        w.height=get(20);w.fps=get(24);w.mbps=get(28);w.keys=get(32);
++        return (w.height==720||w.height==1080)&&(w.fps==30||w.fps==60||w.fps==120)&&w.mbps>=1&&w.mbps<=400;
++    }
++    void setError(const std::wstring& text){
++        if(!base)return;
++        const auto u=narrow(text);
++        char buffer[256]{};std::memcpy(buffer,u.data(),std::min<size_t>(u.size(),255));
++        std::memcpy(base+128,buffer,256);
++        put(36,2);
++        log::error("together-stream",u);
++    }
++    // Worker: one access unit into the ring.
++    void publish(const std::vector<uint8_t>& data,uint32_t encodeUs,uint32_t mbps,bool key){
++        if(data.empty()||data.size()>kRingBytes/2)return;
++        uint64_t at=field<uint64_t>(48).load(std::memory_order_acquire);
++        const size_t need=(kRecordHeader+data.size()+7)&~size_t(7);
++        size_t offset=size_t(at%kRingBytes);
++        uint64_t end=at;
++        if(kRingBytes-offset<need){end+=kRingBytes-offset;offset=0;}
++        end+=need;
++        field<uint64_t>(72).store(end,std::memory_order_release);
++        std::atomic_thread_fence(std::memory_order_seq_cst);
++        if(end-at>need){
++            const size_t from=size_t(at%kRingBytes);
++            if(kRingBytes-from>=4)std::memset(base+kHeaderBytes+from,0,4);
++        }
++        uint8_t* r=base+kHeaderBytes+offset;
++        const uint32_t head[4]={uint32_t(data.size()),encodeUs,mbps,key?1u:0u};
++        const uint64_t n=++number;
++        std::memcpy(r,head,16);std::memcpy(r+16,&n,8);std::memcpy(r+kRecordHeader,data.data(),data.size());
++        field<uint64_t>(48).store(end,std::memory_order_release);
++        add64(56,1);
++        SetEvent(packet);
++    }
++    void run();
++};
++
++void TogetherStream::State::run(){
++    sink::NvencLiveEncoder encoder;
++    std::shared_ptr<Surfaces> active,failed;
++    uint32_t mbps=0,keys=0;
++    int64_t t0=0;
++    auto close=[&]{
++        if(active){encoder.close();active.reset();put(36,0);log::info("together-stream","encoder closed");}
++    };
++    for(;;){
++        Job job;
++        {
++            std::unique_lock lock(m);
++            cv.wait_for(lock,std::chrono::milliseconds(500),[&]{return shutdown||!jobs.empty();});
++            if(shutdown)break;
++            if(jobs.empty()){
++                Want w;
++                if(!want(w))close();
++                continue;
++            }
++            job=std::move(jobs.front());jobs.pop_front();
++        }
++        auto& slot=job.surfaces->slots[job.index];
++        Want w;
++        const bool wanted=want(w);
++        if(!wanted||job.surfaces==failed){slot.fence.Reset();slot.state=0;continue;}
++        if(job.surfaces!=active){
++            close();
++            sink::NvencLiveEncoder::Config config;
++            config.width=job.surfaces->width;config.height=job.surfaces->height;
++            config.fps=w.fps;config.bitrateMbps=w.mbps;config.lowLatency=true;
++            std::vector<ID3D12Resource*> inputs;for(auto& s:job.surfaces->slots)inputs.push_back(s.nv12.Get());
++            if(!encoder.open(job.surfaces->device.Get(),config,inputs)){
++                setError(L"NVENC: "+encoder.lastError());
++                encoder.close();failed=job.surfaces;slot.fence.Reset();slot.state=0;continue;
++            }
++            active=job.surfaces;mbps=w.mbps;keys=w.keys;t0=slot.at100ns;
++            put(40,config.width);put(44,config.height);put(36,1);
++            log::info("together-stream",std::format("encoder open {}x{} from {}x{} hdr={} fps={} cbrMbps={}",
++                config.width,config.height,active->inputWidth,active->inputHeight,active->hdrMode,w.fps,w.mbps));
++        }
++        if(w.mbps!=mbps){
++            if(encoder.setBitrate(w.mbps))mbps=w.mbps;
++            else log::warn("together-stream",std::format("bit rate {} Mbit/s refused",w.mbps));
++        }
++        const bool key=w.keys!=keys;keys=w.keys;
++        const int64_t ptsUs=std::max<int64_t>(0,(slot.at100ns-t0)/10);
++        if(!encoder.submit(job.index,slot.fence.Get(),slot.value,ptsUs,key)){
++            setError(L"NVENC: "+encoder.lastError());
++            close();failed=job.surfaces;slot.fence.Reset();slot.state=0;continue;
++        }
++        sink::NvencLiveEncoder::Packet out;bool ready=false;
++        const bool ok=encoder.takeOldest(out,true,1000,ready);
++        if(!ok||!ready){
++            setError(L"NVENC: "+encoder.lastError());
++            close();failed=job.surfaces;slot.fence.Reset();slot.state=0;continue;
++        }
++        auto& done=job.surfaces->slots[out.input];
++        const int64_t age=now100ns()-done.at100ns;
++        publish(out.data,uint32_t(std::clamp<int64_t>(age/10,0,0xFFFFFFFF)),mbps,out.key);
++        done.fence.Reset();done.state=0;
++    }
++    close();
++}
++
++TogetherStream::TogetherStream():s_(std::make_unique<State>()){
++    auto& s=*s_;
++    const DWORD pid=GetCurrentProcessId();
++    const auto name=std::format(L"Local\\VeyraTogetherStreamV1-{}",pid);
++    s.map=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,DWORD(kMapBytes),name.c_str());
++    if(s.map)s.base=static_cast<uint8_t*>(MapViewOfFile(s.map,FILE_MAP_ALL_ACCESS,0,0,kMapBytes));
++    s.packet=CreateEventW(nullptr,FALSE,FALSE,std::format(L"Local\\VeyraTogetherStreamV1Packet-{}",pid).c_str());
++    if(!s.base||!s.packet){
++        log::warn("together-stream",std::format("shared memory unavailable win32={}",GetLastError()));
++        if(s.base){UnmapViewOfFile(s.base);s.base=nullptr;}
++        return;
++    }
++    s.put(4,kVersion);s.put(8,pid);
++    s.put(0,kMagic); // last: Together checks it before anything else
++    s.worker=std::thread([this]{s_->run();});
++    log::info("together-stream","ready");
++}
++
++TogetherStream::~TogetherStream(){
++    auto& s=*s_;
++    if(s.worker.joinable()){
++        {std::lock_guard lock(s.m);s.shutdown=true;}
++        s.cv.notify_all();
++        s.worker.join();
++    }
++    if(s.base){s.put(0,0);UnmapViewOfFile(s.base);}
++    if(s.map)CloseHandle(s.map);
++    if(s.packet)CloseHandle(s.packet);
++}
++
++// A paused picture still answers a guest that joins or lost a frame.
++bool TogetherStream::needsFrame() const{
++    Want w;
++    return s_->want(w)&&(w.keys!=s_->keysTaken||!s_->lastTake);
++}
++
++bool TogetherStream::record(ID3D12GraphicsCommandList* list,const Frame& frame){
++    auto& s=*s_;
++    if(!s.base||!list||!frame.texture||s.pending)return false;
++    s.put(12,GetTickCount());
++    Want w;
++    if(!s.want(w)){
++        // Nobody watches: let the GPU memory go once the worker is done with it.
++        if(s.surfaces&&s.surfaces->idle())s.surfaces.reset();
++        s.lastTake=0;s.watching=false;
++        return false;
++    }
++    if(const uint32_t session=s.get(88);!s.watching||session!=s.get(92)){
++        // A new stream: earlier failures are forgotten and tried again.
++        s.watching=true;s.refused=false;s.refusedDevice=nullptr;
++        if(s.surfaces&&s.surfaces->idle())s.surfaces.reset();
++        std::memset(s.base+128,0,256);s.put(36,0);s.put(92,session);
++    }
++    if(frame.width<16||frame.height<16||frame.width>8192||frame.height>8192)return false;
++    const int64_t now=now100ns();
++    const int64_t interval=10000000/int64_t(w.fps);
++    if(s.lastTake&&w.keys==s.keysTaken&&now-s.lastTake<interval*3/4)return false;
++    ComPtr<ID3D12Device> device;
++    if(FAILED(frame.texture->GetDevice(IID_PPV_ARGS(&device))))return false;
++    if(s.refused&&s.refusedDevice==device.Get())return false;
++    uint32_t width=0,height=0;
++    fit(frame.width,frame.height,w.height,width,height);
++    if(!s.surfaces||!s.surfaces->matches(device.Get(),frame,width,height)){
++        if(s.surfaces&&!s.surfaces->idle()){s.add64(64,1);return false;}
++        s.surfaces.reset();
++        if(adapterVendor(device.Get())!=0x10DE){
++            s.refused=true;s.refusedDevice=device.Get();
++            s.setError(L"the Together stream needs an NVIDIA GPU (NVENC)");
++            return false;
++        }
++        auto next=std::make_shared<Surfaces>();
++        if(!next->create(device.Get(),frame,width,height)){
++            s.refused=true;s.refusedDevice=device.Get();
++            s.setError(L"GPU memory for the Together stream could not be allocated");
++            return false;
++        }
++        s.surfaces=std::move(next);
++    }
++    unsigned index=kSlots;
++    for(unsigned i=0;i<kSlots;++i){int free=0;if(s.surfaces->slots[i].state.compare_exchange_strong(free,1)){index=i;break;}}
++    if(index==kSlots){s.add64(64,1);return false;}
++    s.pendingY=s.surfaces->states.get(s.surfaces->y.Get());
++    s.pendingUV=s.surfaces->states.get(s.surfaces->uv.Get());
++    s.surfaces->record(list,frame,index);
++    s.surfaces->slots[index].at100ns=now;
++    s.pending=s.surfaces;s.pendingIndex=int(index);
++    s.lastTake=now;s.keysTaken=w.keys;
++    return true;
++}
++
++void TogetherStream::submitted(ID3D12Fence* fence,uint64_t value){
++    auto& s=*s_;
++    if(!s.pending)return;
++    if(!fence||!value){discarded();return;}
++    auto& slot=s.pending->slots[size_t(s.pendingIndex)];
++    slot.fence=fence;slot.value=value;slot.state=2;
++    {std::lock_guard lock(s.m);s.jobs.push_back({s.pending,unsigned(s.pendingIndex)});}
++    s.cv.notify_one();
++    s.pending.reset();s.pendingIndex=-1;
++}
++
++void TogetherStream::discarded(){
++    auto& s=*s_;
++    if(!s.pending)return;
++    s.pending->states.set(s.pending->y.Get(),s.pendingY);
++    s.pending->states.set(s.pending->uv.Get(),s.pendingUV);
++    s.pending->slots[size_t(s.pendingIndex)].state=0;
++    s.pending.reset();s.pendingIndex=-1;
++}
++
++} // namespace veyra::engine
+diff --git a/src/sink/NvencLiveEncoder.cpp b/src/sink/NvencLiveEncoder.cpp
+index 1b09035..5d3e05e 100644
+--- a/src/sink/NvencLiveEncoder.cpp
++++ b/src/sink/NvencLiveEncoder.cpp
+@@ -19,6 +19,8 @@ struct NvencLiveEncoder::Impl {
+     NV_ENC_BUFFER_FORMAT format=NV_ENC_BUFFER_FORMAT_NV12;
+     std::wstring error;
+     std::vector<uint8_t> sequence;
++    NV_ENC_INITIALIZE_PARAMS init{};
++    NV_ENC_CONFIG encodeConfig{};
+     struct Input {
+         NV_ENC_REGISTERED_PTR registered=nullptr;
+         NV_ENC_INPUT_PTR mapped=nullptr;
+@@ -105,7 +107,8 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+     // Recording favours quality over latency, but B-frames would reorder the
+     // output and make DTS differ from PTS; keep IPPP with a 2 s GOP.
+     NV_ENC_PRESET_CONFIG preset{};preset.version=NV_ENC_PRESET_CONFIG_VER;preset.presetCfg.version=NV_ENC_CONFIG_VER;
+-    if(!p.check(p.api.nvEncGetEncodePresetConfigEx(p.encoder,codec,NV_ENC_PRESET_P4_GUID,NV_ENC_TUNING_INFO_HIGH_QUALITY,&preset),"GetPreset"))return false;
++    const NV_ENC_TUNING_INFO tuning=config.lowLatency?NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY:NV_ENC_TUNING_INFO_HIGH_QUALITY;
++    if(!p.check(p.api.nvEncGetEncodePresetConfigEx(p.encoder,codec,NV_ENC_PRESET_P4_GUID,tuning,&preset),"GetPreset"))return false;
+     auto& cfg=preset.presetCfg;
+     const uint32_t fps=std::clamp(config.fps,1u,480u);
+     cfg.frameIntervalP=1;cfg.gopLength=fps*2;cfg.rcParams.enableLookahead=0;
+@@ -118,7 +121,18 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+     // Encoder tuning (from PushFPS): a first pass that decides each frame's bits, and adaptive
+     // quantization that moves bits to where the eye notices (flat skies, shadows, still detail).
+     if(config.multipass)cfg.rcParams.multiPass=config.multipass>=2?NV_ENC_TWO_PASS_FULL_RESOLUTION:NV_ENC_TWO_PASS_QUARTER_RESOLUTION;
+-    if(config.psychoAq){
++    if(config.lowLatency){
++        // Together stream: a constant rate the network can plan for, a VBV of
++        // about 34 ms so one frame never waits for the next, no reordering.
++        cfg.gopLength=fps;
++        cfg.rcParams.rateControlMode=NV_ENC_PARAMS_RC_CBR;
++        cfg.rcParams.maxBitRate=bits;
++        cfg.rcParams.vbvBufferSize=bits/1000u*34u;
++        cfg.rcParams.vbvInitialDelay=cfg.rcParams.vbvBufferSize;
++        cfg.rcParams.zeroReorderDelay=1;
++        cfg.rcParams.multiPass=NV_ENC_MULTI_PASS_DISABLED;
++        cfg.rcParams.enableAQ=1;cfg.rcParams.aqStrength=7;
++    }else if(config.psychoAq){
+         cfg.rcParams.enableAQ=1;
+         int temporal=0;caps.capsToQuery=NV_ENC_CAPS_SUPPORT_TEMPORAL_AQ;
+         p.api.nvEncGetEncodeCaps(p.encoder,codec,&caps,&temporal);
+@@ -143,6 +157,10 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+     }else{
+         auto& h264=cfg.encodeCodecConfig.h264Config;
+         h264.idrPeriod=cfg.gopLength;h264.repeatSPSPPS=1;
++        if(config.lowLatency){
++            cfg.profileGUID=NV_ENC_H264_PROFILE_BASELINE_GUID;
++            h264.sliceMode=3;h264.sliceModeData=1; // one slice per frame: the receiver delimits frames by slice
++        }
+         auto& vui=h264.h264VUIParameters;
+         vui.videoSignalTypePresentFlag=1;vui.videoFormat=NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;vui.videoFullRangeFlag=0;vui.colourDescriptionPresentFlag=1;
+         vui.colourPrimaries=NV_ENC_VUI_COLOR_PRIMARIES_BT709;
+@@ -150,11 +168,12 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+         vui.colourMatrix=NV_ENC_VUI_MATRIX_COEFFS_BT709;
+     }
+     NV_ENC_INITIALIZE_PARAMS init{};init.version=NV_ENC_INITIALIZE_PARAMS_VER;
+-    init.encodeGUID=codec;init.presetGUID=NV_ENC_PRESET_P4_GUID;init.tuningInfo=NV_ENC_TUNING_INFO_HIGH_QUALITY;
++    init.encodeGUID=codec;init.presetGUID=NV_ENC_PRESET_P4_GUID;init.tuningInfo=tuning;
+     init.encodeWidth=config.width;init.encodeHeight=config.height;init.darWidth=config.width;init.darHeight=config.height;
+     init.frameRateNum=fps;init.frameRateDen=1;init.enablePTD=1;init.encodeConfig=&cfg;
+     init.maxEncodeWidth=config.width;init.maxEncodeHeight=config.height;init.bufferFormat=p.format;
+-    if(!p.check(p.api.nvEncInitializeEncoder(p.encoder,&init),"InitializeEncoder"))return false;
++    p.encodeConfig=cfg;p.init=init;p.init.encodeConfig=&p.encodeConfig;
++    if(!p.check(p.api.nvEncInitializeEncoder(p.encoder,&p.init),"InitializeEncoder"))return false;
+     p.sequence.resize(4096);uint32_t size=0;
+     NV_ENC_SEQUENCE_PARAM_PAYLOAD seq{};seq.version=NV_ENC_SEQUENCE_PARAM_PAYLOAD_VER;seq.inBufferSize=4096;seq.spsppsBuffer=p.sequence.data();seq.outSPSPPSPayloadSize=&size;
+     if(!p.check(p.api.nvEncGetSequenceParams(p.encoder,&seq),"GetSequenceParams"))return false;
+@@ -219,6 +238,23 @@ bool NvencLiveEncoder::submit(unsigned index,ID3D12Fence* waitFence,uint64_t val
+     return true;
+ }
+ 
++bool NvencLiveEncoder::setBitrate(uint32_t mbps){
++    auto& p=*p_;
++    if(!p.encoder)return p.fail(L"NVENC bit rate change without a session");
++    const uint32_t bits=std::clamp(mbps,1u,400u)*1000000u;
++    auto& rc=p.encodeConfig.rcParams;
++    rc.averageBitRate=bits;
++    if(p.config.lowLatency){rc.maxBitRate=bits;rc.vbvBufferSize=bits/1000u*34u;}
++    else{rc.maxBitRate=bits+bits/2;rc.vbvBufferSize=bits/2;}
++    rc.vbvInitialDelay=rc.vbvBufferSize;
++    NV_ENC_RECONFIGURE_PARAMS r{};r.version=NV_ENC_RECONFIGURE_PARAMS_VER;
++    r.reInitEncodeParams=p.init;r.reInitEncodeParams.encodeConfig=&p.encodeConfig;
++    r.resetEncoder=0;r.forceIDR=0;
++    if(!p.check(p.api.nvEncReconfigureEncoder(p.encoder,&r),"Reconfigure"))return false;
++    p.config.bitrateMbps=mbps;
++    return true;
++}
++
+ bool NvencLiveEncoder::takeOldest(Packet& packet,bool wait,uint32_t timeoutMs,bool& ready){
+     auto& p=*p_;
+     ready=false;
