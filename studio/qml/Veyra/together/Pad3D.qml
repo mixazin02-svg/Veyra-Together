@@ -15,6 +15,7 @@ Item {
     property var st: null             // padview.go: { b, ax, lt, rt }
     property bool live: true
     property bool expanded: false
+    property bool bare: false // 11.5: the hero of the home screen: no controls over it
     signal expand(bool on)
     readonly property string geom: ({ series: "series", one: "series", x360: "series", ps5: "ps5", ps4: "ps4", switch: "switch" })[model] || "series"
 
@@ -103,7 +104,7 @@ Item {
         if (view === "studio" && back) { spin = 0; show("studio") }
     }
     Timer {
-        running: p3.view === "studio" && p3.visible && hub.motion && !drag.active && !p3.easing && p3.quiet
+        running: p3.view === "studio" && p3.visible && hub.ambient && p3.Window.active && !drag.active && !p3.easing && p3.quiet
         interval: 33; repeat: true
         onTriggered: { p3.yaw += 0.25; p3.spin += 0.25 }
     }
@@ -142,7 +143,7 @@ Item {
             lightProbe: Texture { source: "pad3d/studio.hdr" }
             probeExposure: hub.light ? 0.9 : 0.7
         }
-        PerspectiveCamera { id: cam; z: 330 / p3.zoom; fieldOfView: 30; clipNear: 5; clipFar: 2000 }
+        PerspectiveCamera { id: cam; z: (p3.bare ? 300 : 330) / p3.zoom; fieldOfView: 30; clipNear: 5; clipFar: 2000 }
         DirectionalLight { eulerRotation: Qt.vector3d(-42, -28, 0); brightness: 0.85; castsShadow: true; shadowMapQuality: Light.ShadowMapQualityHigh; shadowFactor: 30 }
         DirectionalLight { eulerRotation: Qt.vector3d(-8, 145, 0); brightness: 0.28 }
         Node {
@@ -191,6 +192,7 @@ Item {
     // ---- the controls over the scene ----
     Row {
         anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 12
+        visible: !p3.bare
         spacing: 8
         IconBtn { glyph: "spin"; tip: hub.tr("Студия: медленное вращение"); on: p3.view === "studio"; onClicked: p3.show(p3.view === "studio" ? "front" : "studio") }
         IconBtn { glyph: "reset"; tip: hub.tr("Сбросить вид"); onClicked: p3.reset() }
@@ -199,13 +201,14 @@ Item {
     Column {
         anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 14
         spacing: 3
-        visible: p3.width > 520
+        visible: p3.width > 520 && !p3.bare
         Row { spacing: 6; NavIcon { width: 14; height: 14; name: "mouse"; color: hub.dim } LabelText { text: hub.tr("Тяните, чтобы вращать"); font.pixelSize: 11; color: hub.dim } }
         Row { spacing: 6; NavIcon { width: 14; height: 14; name: "spin"; color: hub.dim } LabelText { text: hub.tr("Колесо — ближе, двойной щелчок — сброс"); font.pixelSize: 11; color: hub.dim } }
     }
     // colour dots
     Column {
         anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 10
+        visible: !p3.bare
         spacing: 4
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -237,6 +240,7 @@ Item {
     // the view menu, as a pill
     AbstractButton {
         id: viewBtn
+        visible: !p3.bare
         anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 12
         implicitWidth: viewRow.implicitWidth + 26; implicitHeight: 34
         hoverEnabled: true

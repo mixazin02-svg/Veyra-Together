@@ -25,6 +25,8 @@ probe=b'''
             console.warn("Together probe owner " + root.studioView.guest(JSON.stringify({ op: "owner-state" })).slice(0, 60))
             console.warn("Together probe pads " + root.studioView.guest(JSON.stringify({ op: "pad-view" })).slice(0, 40))
             console.warn("Together probe remote " + root.studioView.guest(JSON.stringify({ op: "owner-pad" })).slice(0, 40))
+            var c3 = Qt.createComponent(Qt.resolvedUrl("together/pad3d/Pad_ps5.qml"))
+            console.warn("Together probe 3d " + c3.status + " " + (c3.status === Component.Error ? c3.errorString() : "ok"))
             root.studioAction.trigger()
             console.warn("Together probe done")
         }
@@ -56,6 +58,10 @@ try:
         for name in ['base','a','lt','up','ls-cap','icon']:
             assert (root/'app/qml/Veyra/pads'/model/(name+'.png')).is_file(), (model,name)
     assert 'pads/' not in text, 'a gamepad picture failed to load'
+    # 11.5: Qt Quick 3D is in the package and the generated gamepad meshes compile
+    assert 'Together probe 3d 1 ok' in text, 'Qt Quick 3D or together/pad3d did not load'
+    for name in ['Qt6Quick3D.dll','Qt6Quick3DRuntimeRender.dll','Qt6ShaderTools.dll','qml/QtQuick3D/qmldir','qml/QtQuick3D/Helpers/qmldir']:
+        assert (root/'app'/name).is_file(), name
     assert not (root/'logs/together-webview.log').exists(), 'a WebView2 panel was started'
     print('Together runs without WebView2: guest and owner states over the Qt bridge',flush=True)
 finally:

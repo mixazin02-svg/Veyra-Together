@@ -149,7 +149,7 @@ GridLayout {
                 spacing: 10
                 visible: !!hub.gs.audio
                 Btn { flat: true; implicitHeight: 34; glyph: "music"; text: hub.gs.muted ? hub.tr("Включить звук") : hub.tr("Выключить звук"); onClicked: hub.guestCall({ op: "audio", mute: !hub.gs.muted }) }
-                Slider {
+                StudioSlider {
                     width: 130; from: 0; to: 100; stepSize: 5
                     value: hub.gs.volume
                     anchors.verticalCenter: parent.verticalCenter

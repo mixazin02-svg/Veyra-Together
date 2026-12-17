@@ -20,7 +20,7 @@ Column {
         spacing: 6
         width: parent.width
         LabelText { text: hub.tr("Мбит/с"); color: hub.dim; font.pixelSize: 13; width: 92; anchors.verticalCenter: parent.verticalCenter }
-        Slider {
+        StudioSlider {
             id: rate
             objectName: "ownRate"
             width: Math.min(320, parent.width - 160)
@@ -29,17 +29,6 @@ Column {
             value: hub.ownRate
             onMoved: { hub.ownRate = Math.round(value); rateSend.restart() }
             Accessible.name: hub.tr("Мбит/с")
-            background: Rectangle {
-                x: rate.leftPadding; y: rate.topPadding + rate.availableHeight / 2 - 2
-                width: rate.availableWidth; height: 4; radius: 2; color: hub.line
-                Rectangle { width: rate.visualPosition * parent.width; height: 4; radius: 2; color: hub.mint }
-            }
-            handle: Rectangle {
-                x: rate.leftPadding + rate.visualPosition * (rate.availableWidth - width)
-                y: rate.topPadding + rate.availableHeight / 2 - 8
-                width: 16; height: 16; radius: 8; color: hub.mint
-                border.color: rate.activeFocus ? hub.ink : "transparent"
-            }
         }
         LabelText { anchors.verticalCenter: parent.verticalCenter; text: hub.ownRate; font.pixelSize: 14; font.weight: Font.DemiBold; width: 30 }
     }
