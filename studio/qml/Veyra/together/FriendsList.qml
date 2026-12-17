@@ -39,10 +39,61 @@ Column {
             onEditingFinished: if (text.trim() && text.trim() !== hub.fr.me) hub.frCall({ op: "friend-name", name: text.trim() })
         }
     }
+    // 11.3: add a friend by code, no session needed (friendcall.go)
+    Rectangle {
+        width: parent.width; height: codeRow.implicitHeight + 20; radius: 12
+        color: hub.light ? "#f4f6f8" : "#111417"
+        Flow {
+            id: codeRow
+            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 10 }
+            spacing: 10
+            Row {
+                spacing: 8; height: 36
+                LabelText { anchors.verticalCenter: parent.verticalCenter; text: hub.tr("Ваш код"); color: hub.dim; font.pixelSize: 12 }
+                LabelText {
+                    objectName: "friendCode"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: hub.fr.code || "…"; font.pixelSize: 17; font.weight: Font.DemiBold; font.family: "Consolas"; font.letterSpacing: 1.5; color: hub.mintInk
+                }
+                Btn {
+                    flat: true; implicitHeight: 32; text: copied ? hub.tr("Скопировано") : hub.tr("Копировать")
+                    property bool copied: false
+                    enabled: !!hub.fr.code
+                    onClicked: { hub.copyText(hub.fr.code); copied = true; copiedTimer.restart() }
+                    Timer { id: copiedTimer; interval: 1800; onTriggered: parent.copied = false }
+                }
+            }
+            Item { width: 12; height: 36 }
+            Row {
+                spacing: 8; height: 36
+                Field {
+                    id: codeField
+                    objectName: "friendCodeIn"
+                    width: 150; height: 34
+                    placeholderText: hub.tr("Код друга")
+                    maximumLength: 12
+                    font.family: "Consolas"; font.capitalization: Font.AllUppercase
+                    onAccepted: addBtn.clicked()
+                }
+                Btn {
+                    id: addBtn
+                    objectName: "friendAdd"
+                    implicitHeight: 34; glyph: "right"; text: hub.tr("Добавить")
+                    enabled: codeField.text.replace(/[\s-]/g, "").length === 8 && !hub.fr.asking
+                    onClicked: { hub.frCall({ op: "friend-add", code: codeField.text }); codeField.text = "" }
+                }
+            }
+        }
+    }
+    LabelText {
+        visible: !!hub.fr.callNote
+        width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.mintInk
+        text: hub.trGo(hub.fr.callNote || "")
+    }
     LabelText {
         visible: !(hub.fr.list || []).length
         width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
-        text: hub.tr("Пока никого. Во время сеанса нажмите «Добавить в друзья» — дальше подключайтесь одной кнопкой, без кода и сверки.")
+        text: hub.tr("Пока никого. Отправьте другу свой код (один раз) или введите его код — дальше «Позвать» и «Подключиться» работают одной кнопкой, без кода и сообщений.")
     }
     Repeater {
         model: hub.fr.list || []
@@ -75,12 +126,27 @@ Column {
                     LabelText { width: parent.width; elide: Text.ElideRight; text: modelData.name; font.weight: Font.DemiBold; color: modelData.blocked ? hub.dim : hub.ink }
                     // 11.0: how many sessions and when the last one was
                     LabelText {
-                        width: parent.width; elide: Text.ElideRight; font.pixelSize: 11; color: hub.dim
-                        text: modelData.blocked ? hub.tr("заблокирован") : hub.friendSeen(modelData)
+                        width: parent.width; elide: Text.ElideRight; font.pixelSize: 11
+                        readonly property string st: (hub.fr.status || {})[modelData.id] || ""
+                        color: st ? hub.mintInk : hub.dim
+                        font.weight: st ? Font.DemiBold : Font.Normal
+                        text: modelData.blocked ? hub.tr("заблокирован") : st === "host" ? hub.tr("зовёт играть — нажмите «Подключиться»") : st === "want" ? hub.tr("хочет поиграть — нажмите «Позвать»") : hub.friendSeen(modelData)
                     }
                 }
-                Btn { objectName: "friendShow"; enabled: !modelData.blocked; implicitHeight: 36; highlight: true; glyph: "cast"; text: hub.narrow ? "" : hub.tr("Показать"); Accessible.name: hub.tr("Показать"); onClicked: hub.friendShow(modelData.id) }
-                Btn { objectName: "friendJoin"; enabled: !modelData.blocked; implicitHeight: 36; glyph: "right"; text: hub.narrow ? "" : hub.tr("Подключиться"); Accessible.name: hub.tr("Подключиться"); onClicked: hub.friendJoin(modelData.id) }
+                Btn {
+                    objectName: "friendShow"; enabled: !modelData.blocked; implicitHeight: 36
+                    highlight: (hub.fr.status || {})[modelData.id] !== "host"
+                    glyph: "cast"; text: hub.narrow ? "" : hub.tr("Позвать"); Accessible.name: hub.tr("Позвать")
+                    ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: hub.tr("Показать свою Veyra: у друга появится кнопка «Подключиться»")
+                    onClicked: hub.friendShow(modelData.id)
+                }
+                Btn {
+                    objectName: "friendJoin"; enabled: !modelData.blocked; implicitHeight: 36
+                    highlight: (hub.fr.status || {})[modelData.id] === "host"
+                    glyph: "right"; text: hub.narrow ? "" : hub.tr("Подключиться"); Accessible.name: hub.tr("Подключиться")
+                    ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: hub.tr("Смотреть Veyra друга: если он ещё не показывает, у него появится «хочет поиграть»")
+                    onClicked: hub.friendJoin(modelData.id)
+                }
                 Btn {
                     objectName: "friendFav"
                     flat: true; implicitHeight: 36; implicitWidth: 40
@@ -110,6 +176,6 @@ Column {
     LabelText {
         visible: !!(hub.fr.list || []).length
         width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
-        text: hub.tr("«Показать» — вы делитесь своей Veyra. «Подключиться» — вы смотрите Veyra друга. Второй нажимает противоположную кнопку у себя; кто нажал первым, тот ждёт.")
+        text: hub.tr("«Позвать» — вы показываете свою Veyra, а у друга сразу появляется «зовёт играть» и кнопка «Подключиться». «Подключиться» — вы смотрите Veyra друга; если он ещё не показывает, у него появится «хочет поиграть». Писать друг другу не нужно, достаточно, чтобы Veyra Together была открыта.")
     }
 }

@@ -53,6 +53,7 @@ const friendHistory = 10
 
 type friendFile struct {
 	Me      string        `json:"me"`
+	Code    string        `json:"code,omitempty"` // 11.3: the friend code of this install (friendcall.go)
 	Friends []friendEntry `json:"friends"`
 }
 
@@ -311,6 +312,7 @@ type friendCommand struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	On   *bool  `json:"on"`
+	Code string `json:"code"` // 11.3: a friend's code for friend-add
 }
 
 // command serves the "friends…" ops for Qt.
@@ -318,6 +320,14 @@ func (h *friendHub) command(raw []byte) []byte {
 	var c friendCommand
 	json.Unmarshal(raw, &c)
 	switch c.Op {
+	case "friends":
+		friendCalls.start() // 11.3: the screens are open, knock on the friends' rooms
+	case "friend-add":
+		friendCalls.request(c.Code)
+	case "friend-request":
+		friendCalls.answer(c.ID, c.On != nil && *c.On)
+	case "friend-hide":
+		friendCalls.hide(c.ID)
 	case "friend-name":
 		friendFileLock.Lock()
 		f := loadFriends()
@@ -398,6 +408,10 @@ func (h *friendHub) command(raw []byte) []byte {
 func (h *friendHub) state() []byte {
 	friendFileLock.Lock()
 	f := loadFriends()
+	if f.Code == "" {
+		f.Code = newFriendCode()
+		saveFriends(f)
+	}
 	friendFileLock.Unlock()
 	list := make([]friendView, 0, len(f.Friends))
 	for _, x := range f.Friends {
@@ -423,6 +437,9 @@ func (h *friendHub) state() []byte {
 	st := map[string]any{"me": myName(f), "list": list, "live": h.send != nil, "sent": h.outgoing != "", "note": h.note}
 	if h.incoming != nil {
 		st["incoming"] = h.incoming.Name
+	}
+	for k, v := range friendCalls.view(f.Friends, f.Code) {
+		st[k] = v
 	}
 	out, _ := json.Marshal(st)
 	return out

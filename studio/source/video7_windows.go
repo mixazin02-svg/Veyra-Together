@@ -270,6 +270,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	source := srcLabel()
 	var controls io.WriteCloser
 	var encodeTime atomic.Uint64
+	var encInfo atomic.Value // 11.3: what VTEncode reported (video9.go)
 	var priorTime uint64
 	var lastKey time.Time
 	go func() {
@@ -382,6 +383,10 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			}
 			cmd = nativeExe(sub, "VTEncode", from, fmt.Sprint(r.Height), fmt.Sprint(r.FPS), fmt.Sprint(rate.limit), r.Codec)
 			ls.encLimit = rate.limit
+			encInfo.Store(encoderInfo{})
+			if errs, e := cmd.StderrPipe(); e == nil {
+				go watchEncoder(errs, &encInfo) // 11.3: sizes and profile
+			}
 			controls, e = cmd.StdinPipe()
 			if e != nil {
 				kill()
@@ -465,6 +470,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	}
 	var sent, num uint64
 	var silent int
+	var warned string // 11.3: the small-source advice already shown
 	var loss uint8
 	for {
 		select {
@@ -576,8 +582,13 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				timing = fmt.Sprintf(label, float64(us-priorTime)/1000/float64(f-num))
 				priorTime = us
 			}
-			if !emit(status(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), encoderLabel(r.Encoder), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + ls.tier.note() + rate.summary() + timing + pace.summary() + fecLine(fec)})) {
+			enc, _ := encInfo.Load().(encoderInfo)
+			if !emit(status(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", strings.ToUpper(r.Codec), encoderLabel(r.Encoder), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + ls.tier.note() + enc.summary() + rate.summary() + timing + pace.summary() + fecLine(fec)})) {
 				return
+			}
+			if note := enc.smallSource(ls.height); note != "" && note != warned {
+				warned = note
+				emit(map[string]any{"note": note})
 			}
 			last = now
 			sent = n

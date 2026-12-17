@@ -166,29 +166,52 @@ bad:
     avfilter_graph_free(&g);return NULL;
 }
 
-static int openEncoder(AVCodecContext *c,const AVCodec *codec,AVFrame *f,int test,int av1){
-    c->width=f->width;c->height=f->height;c->pix_fmt=f->format;
-    if(f->hw_frames_ctx){
-        if(f->format!=AV_PIX_FMT_D3D11)return 7;
-        c->hw_frames_ctx=av_buffer_ref(f->hw_frames_ctx);
-        if(!c->hw_frames_ctx)return 8;
+static int openEncoder(AVCodecContext **cp,const AVCodec *codec,AVFrame *f,int test,int av1){
+    for(int safe=0;;safe=1){
+        AVCodecContext *c=*cp;
+        c->width=f->width;c->height=f->height;c->pix_fmt=f->format;
+        if(f->hw_frames_ctx){
+            if(f->format!=AV_PIX_FMT_D3D11)return 7;
+            c->hw_frames_ctx=av_buffer_ref(f->hw_frames_ctx);
+            if(!c->hw_frames_ctx)return 8;
+        }
+        AVDictionary *opts=NULL;
+        av_dict_set(&opts,"preset",test?"ultrafast":"p4",0);
+        av_dict_set(&opts,"tune",test?"zerolatency":"ull",0);
+        if(!test){
+            av_dict_set(&opts,"rc","cbr",0);
+            av_dict_set(&opts,"spatial-aq","1",0);
+            av_dict_set(&opts,"aq-strength","7",0);
+            av_dict_set(&opts,"zerolatency","1",0);
+            av_dict_set(&opts,"delay","0",0);
+            av_dict_set(&opts,"rc-lookahead","0",0);
+            /* 11.3: High rather than Baseline: CABAC and the 8x8 transform
+               give the same picture for ~15% fewer bits, and flat areas (sky,
+               menus) no longer show the 16x16 grid at 10-15 Mbit/s. Every
+               guest decodes with FFmpeg (VTPlay), so the profile is free to
+               choose. A quarter-resolution first pass spreads the bits of a
+               frame better under the tight VBV for well under a millisecond.
+               A driver that refuses either gets the 11.2 settings. */
+            if(!av1)av_dict_set(&opts,"profile",safe?"baseline":"high",0);
+            if(!safe)av_dict_set(&opts,"multipass","qres",0);
+        }
+        const int ret=avcodec_open2(c,codec,&opts);
+        if(ret>=0){
+            if(av_dict_count(opts)>0){fprintf(stderr,"unused: %s\n",av_dict_iterate(opts,NULL)->key);return 9;}
+            av_dict_free(&opts);
+            if(!test)fprintf(stderr,"encoder %dx%d %s\n",c->width,c->height,safe?"baseline":"high qres");
+            return 0;
+        }
+        av_dict_free(&opts);
+        fprintf(stderr,"avcodec_open2: %s\n",av_err2str(ret));
+        if(safe||test)return 1;
+        AVCodecContext *n=avcodec_alloc_context3(codec);
+        if(!n)return 6;
+        n->time_base=c->time_base;n->framerate=c->framerate;
+        lowDelay(n,c->framerate.num);
+        n->bit_rate=c->bit_rate;n->rc_max_rate=c->rc_max_rate;n->rc_buffer_size=c->rc_buffer_size;
+        avcodec_free_context(cp);*cp=n;
     }
-    AVDictionary *opts=NULL;
-    av_dict_set(&opts,"preset",test?"ultrafast":"p4",0);
-    av_dict_set(&opts,"tune",test?"zerolatency":"ull",0);
-    if(!test){
-        av_dict_set(&opts,"rc","cbr",0);
-        av_dict_set(&opts,"spatial-aq","1",0);
-        av_dict_set(&opts,"aq-strength","7",0);
-        av_dict_set(&opts,"zerolatency","1",0);
-        av_dict_set(&opts,"delay","0",0);
-        av_dict_set(&opts,"rc-lookahead","0",0);
-        if(!av1)av_dict_set(&opts,"profile","baseline",0);
-    }
-    CHECK(avcodec_open2(c,codec,&opts));
-    if(av_dict_count(opts)>0){fprintf(stderr,"unused: %s\n",av_dict_iterate(opts,NULL)->key);return 9;}
-    av_dict_free(&opts);
-    return 0;
 }
 /* Send one frame and write every packet; age is subtracted from the measured
    time when the caller knows when the frame came into existence. */
@@ -265,7 +288,7 @@ static int camera(DWORD owner,int h,int fps,int mb,int av1){
         int ret;
         while((ret=av_buffersink_get_frame(sink,out))>=0){
             if(!opened){
-                int e=openEncoder(c,codec,out,0,av1);
+                int e=openEncoder(&c,codec,out,0,av1);
                 if(e&&out->hw_frames_ctx){
                     /* NVENC refused D3D11 input: scale on the CPU and let NVENC upload. */
                     fprintf(stderr,"NVENC D3D11 input failed (%d), using CPU frames\n",e);
@@ -340,7 +363,7 @@ int main(int argc,char **argv){
         CHECK(ret);
         if(!i){
             if(!test&&(!f->hw_frames_ctx||f->format!=AV_PIX_FMT_D3D11))return 7;
-            int e=openEncoder(c,codec,f,test,av1);
+            int e=openEncoder(&c,codec,f,test,av1);
             if(e)return e;
         }
         f->pts=i;f->pict_type=((!test||i>=12)&&input(c,mb))?AV_PICTURE_TYPE_I:AV_PICTURE_TYPE_NONE;

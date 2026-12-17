@@ -1,10 +1,10 @@
-name: Portable Together 11.2 Alpha
+name: Portable Together 11.3 Alpha
 # 11.0: side menu, profiles, pad charts, engine stream; the patched Veyra engine ships as an optional overlay
 on:
   push:
     # The work branch builds and uploads the ZIP as an artifact; only release/video9 publishes.
     branches: ['release/video9', 'claude/optimistic-knuth-m14cu3']
-    paths: ['.github/workflows/portable9.yml','portable1120-notes.md']
+    paths: ['.github/workflows/portable9.yml','portable1130-notes.md']
   workflow_dispatch:
 permissions:
   contents: write
@@ -34,7 +34,7 @@ jobs:
           CGO_ENABLED: '1'
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTPAssembler|RTPSink|RTPGuest|SplitNAL|Oberon|Version|PackPaths|OneClick|FEC|Keyboard|TurnSettings|OwnerCommand|Invite|SystemProxy|PeerJSReasons|Tier|Encoder|OwnerLive|PadView|FreshBridge|BeatBeforeReady|Friends|LossWait|Profiles|JitterAndPath|SealKey|SignedManifest|EngineStream|Pacer|ViewMotion' -v .
+          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTPAssembler|RTPSink|RTPGuest|SplitNAL|Oberon|Version|PackPaths|OneClick|FEC|Keyboard|TurnSettings|OwnerCommand|Invite|SystemProxy|PeerJSReasons|Tier|Encoder|OwnerLive|PadView|FreshBridge|BeatBeforeReady|Friends|LossWait|Profiles|JitterAndPath|SealKey|SignedManifest|EngineStream|Pacer|ViewMotion|FriendCall|FriendCode' -v .
       - name: Compile Live and test native player
         run: ./studio/media8.ps1
       - uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005
@@ -85,7 +85,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-11.2.0-Alpha-NVIDIA-win64-portable
+          name: Veyra-Together-11.3.0-Alpha-NVIDIA-win64-portable
           path: portable.zip
           retention-days: 14
           compression-level: 0
@@ -93,7 +93,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-11.2.0-Alpha-update
+          name: Veyra-Together-11.3.0-Alpha-update
           path: update-pack.zip
           retention-days: 14
           compression-level: 0
@@ -158,7 +158,7 @@ jobs:
         if: steps.engine.outputs.found == '1'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-11.2-engine-overlay
+          name: Veyra-Together-11.3-engine-overlay
           path: overlay
           retention-days: 14
       - name: Publish standalone ZIP
@@ -169,24 +169,24 @@ jobs:
           VT_SIGN_KEY: ${{ secrets.VT_SIGN_KEY }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          $file='Veyra-Together-11.2.0-Alpha-NVIDIA-win64-portable.zip'
-          $tag='v11.2.0-alpha.1'
-          $pack='Veyra-Together-11.2.0-Alpha-update.zip'
+          $file='Veyra-Together-11.3.0-Alpha-NVIDIA-win64-portable.zip'
+          $tag='v11.3.0-alpha.1'
+          $pack='Veyra-Together-11.3.0-Alpha-update.zip'
           Move-Item portable.zip $file
           Move-Item update-pack.zip $pack
           $hash=(Get-FileHash $file).Hash.ToLower()
           $packHash=(Get-FileHash $pack).Hash.ToLower()
-          Add-Content portable1120-notes.md "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
+          Add-Content portable1130-notes.md "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
           $assets=@($file,$pack)
           # 11.0 Zero Copy trial: the patched engine, checked above, as an optional overlay
-          $overlay='Veyra-Together-11.2.0-Alpha-engine-overlay.zip'
+          $overlay='Veyra-Together-11.3.0-Alpha-engine-overlay.zip'
           if ('${{ steps.engine.outputs.found }}' -ne '1') { throw 'The engine overlay was not built' }
           Push-Location overlay
           7z a -tzip -mx=9 -bso0 (Join-Path $env:GITHUB_WORKSPACE $overlay) Veyra-Together
           Pop-Location
           7z t $overlay
           $overlayHash=(Get-FileHash $overlay).Hash.ToLower()
-          Add-Content portable1120-notes.md "SHA-256 пробного движка · $overlayHash"
+          Add-Content portable1130-notes.md "SHA-256 пробного движка · $overlayHash"
           $assets+=$overlay
           if ($env:VT_SIGN_KEY) {
             Push-Location studio/source
@@ -194,4 +194,4 @@ jobs:
             Pop-Location
             $assets+='update-manifest.json','update-manifest.json.sig'
           }
-          gh release create $tag @assets --target $env:GITHUB_SHA --prerelease --title "Veyra Together 11.2 Alpha · x64 · быстрое восстановление картинки, ровная отправка видео" --notes-file portable1120-notes.md
+          gh release create $tag @assets --target $env:GITHUB_SHA --prerelease --title "Veyra Together 11.3 Alpha · x64 · быстрое восстановление картинки, ровная отправка видео" --notes-file portable1130-notes.md

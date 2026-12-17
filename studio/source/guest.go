@@ -183,6 +183,7 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		if c.Route == "lan" || c.Route == "turn" {
 			route = c.Route
 		}
+		friendCalls.want(f.Key) // 11.3: the friend's app shows "хочет поиграть"
 		g.start(guestConfig{Code: friendRoom(f.Key), Route: route, GPU: c.GPU, Secret: f.Key, Friend: f.Name, Since: time.Now()})
 	case "start":
 		code, vc3, err := parseInvitation(c.Code)
@@ -433,7 +434,7 @@ func (g *nativeGuest) start(cfg guestConfig) {
 		if cfg.Count == 0 {
 			g.st.Phase, g.st.Text = "connecting", "Подключаемся к другу «"+cfg.Friend+"»…"
 			if !cfg.Since.IsZero() && time.Since(cfg.Since) > 5*time.Second {
-				g.st.Text = "Ждём, когда «" + cfg.Friend + "» нажмёт «Показать» у себя в списке друзей…"
+				g.st.Text = "Ждём «" + cfg.Friend + "»: у него в Veyra Together появилось, что вы хотите поиграть. Как только он нажмёт «Позвать», картинка откроется…"
 			}
 		}
 	}
@@ -469,6 +470,7 @@ func (g *nativeGuest) start(cfg guestConfig) {
 }
 
 func (g *nativeGuest) stop(reason string) {
+	friendCalls.unwantAll()
 	g.mu.Lock()
 	cancel := g.cancel
 	g.cancel = nil
@@ -490,6 +492,7 @@ func (g *nativeGuest) finish(run uint64, reason string, failed bool) {
 	if g.run != run {
 		return
 	}
+	friendCalls.unwantAll()
 	g.st.Phase = "ended"
 	g.st.Armed = false
 	g.st.Input = "off"
@@ -594,13 +597,13 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 			g.update(func(s *guestState) {
 				s.Text = "Ждём второй ПК в комнате " + cfg.Code + "…"
 				if cfg.Friend != "" && cfg.Count == 0 {
-					s.Text = "Ждём, когда «" + cfg.Friend + "» нажмёт «Показать» у себя в списке друзей…"
+					s.Text = "Ждём «" + cfg.Friend + "»: у него в Veyra Together появилось, что вы хотите поиграть. Как только он нажмёт «Позвать», картинка откроется…"
 				}
 			})
 			return &cfg
 		}
 		if cfg.Friend != "" && cfg.Count == 0 {
-			return fail("«" + cfg.Friend + "» так и не открыл показ. Попросите друга нажать «Показать» и подключитесь снова.")
+			return fail("«" + cfg.Friend + "» так и не открыл показ. Попросите друга нажать «Позвать» и подключитесь снова.")
 		}
 		return fail(reason)
 	}
@@ -1224,6 +1227,9 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 			return
 		}
 		s.ready = true
+		if s.cfg.Friend != "" {
+			friendCalls.unwant(s.cfg.Secret)
+		}
 		out := s.g.outbox
 		gen := friends.attach(func(v any) {
 			select {

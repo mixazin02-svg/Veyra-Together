@@ -298,7 +298,7 @@ func (o *nativeOwner) start(cfg ownerConfig) {
 	if cfg.Friend != "" {
 		o.st.Friend, o.st.Code = cfg.Friend, ""
 		if cfg.Count == 0 {
-			o.st.Phase, o.st.Text = "waiting", "Комната для друга «"+cfg.Friend+"» открыта. Пусть он нажмёт «Подключиться» у себя в списке друзей — код не нужен."
+			o.st.Phase, o.st.Text = "waiting", "Позвали «"+cfg.Friend+"». Если у него открыт Veyra Together, там уже появилась кнопка «Подключиться» — писать ему не нужно."
 		}
 	}
 	o.mu.Unlock()
@@ -673,12 +673,19 @@ func (o *nativeOwner) session(ctx context.Context, cfg ownerConfig, cmds chan fu
 				return fail("Время ожидания истекло. Создайте новое приглашение.")
 			}
 			if cfg.Friend != "" && cfg.Count == 0 {
-				return fail("Друг «" + cfg.Friend + "» так и не подключился. Нажмите «Показать» ещё раз, когда он будет готов.")
+				return fail("Друг «" + cfg.Friend + "» так и не подключился. Нажмите «Позвать» ещё раз, когда он будет готов.")
 			}
 			return fail("Друг не вернулся. Создайте комнату заново.")
 		case m := <-pjIn:
 			switch m.Type {
 			case "OFFER":
+				if isKnock(m) {
+					// 11.3: a friend's app asks whether we share (friendcall.go)
+					if cfg.Friend != "" && s.roomPC == nil && s.dc == nil {
+						answerKnock(pj, m)
+					}
+					continue
+				}
 				var off pjOffer
 				if json.Unmarshal(m.Payload, &off) != nil || off.Label != "vc10" || off.SDP.Type != "offer" || len(off.SDP.SDP) > 65536 {
 					continue

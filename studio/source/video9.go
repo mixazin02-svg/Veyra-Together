@@ -183,7 +183,10 @@ type videoTier struct {
 }
 
 func newTierControl(height, fps int, now time.Time) *tierControl {
-	all := []videoTier{{1080, 60, 8, 12}, {720, 60, 4, 7}, {720, 30, 0, 0}}
+	// 11.3: 1080p60 needs 12 Mbit/s (was 8) and 16 to come back: from a
+	// noisy Xbox stream 1080p at 8-11 Mbit/s showed 16x16 blocks, where 720p
+	// at the same rate is clean.
+	all := []videoTier{{1080, 60, 12, 16}, {720, 60, 4, 7}, {720, 30, 0, 0}}
 	start := 0
 	switch {
 	case height <= 720 && fps <= 30:
@@ -306,4 +309,52 @@ func (l *liveState) rateAction() liveAction {
 		return liveRate
 	}
 	return liveRestart
+}
+
+// encoderInfo (11.3) is what VTEncode said about the picture: the size Veyra's
+// virtual camera gives, the size sent and the H.264 profile it opened with.
+type encoderInfo struct {
+	camW, camH, outW, outH int
+	profile                string
+}
+
+// watchEncoder reads VTEncode's stderr: every line goes to the log, the size
+// and profile lines into info.
+func watchEncoder(r io.Reader, info *atomic.Value) {
+	defer guard("encoder-log")
+	s := bufio.NewScanner(r)
+	cur := encoderInfo{}
+	for s.Scan() {
+		line := s.Text()
+		logEvent("VTEncode: %s", line)
+		var a, b, c, d int
+		if n, _ := fmt.Sscanf(line, "virtual camera %dx%d -> %dx%d", &a, &b, &c, &d); n == 4 {
+			cur.camW, cur.camH = a, b
+			info.Store(cur)
+		} else if n, _ := fmt.Sscanf(line, "encoder %dx%d", &a, &b); n == 2 {
+			cur.outW, cur.outH = a, b
+			cur.profile = "High"
+			if strings.HasSuffix(line, "baseline") {
+				cur.profile = "Baseline"
+			}
+			info.Store(cur)
+		}
+	}
+}
+
+// summary is the owner's status addition: " · 1920×1080 High".
+func (e encoderInfo) summary() string {
+	if e.outH == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" · %d×%d %s", e.outW, e.outH, e.profile)
+}
+
+// smallSource is the advice when Veyra gives a smaller picture than chosen:
+// the guest then stretches it and every block of the encoder grows with it.
+func (e encoderInfo) smallSource(height int) string {
+	if e.camH == 0 || e.camH >= height-8 {
+		return ""
+	}
+	return fmt.Sprintf("Veyra отдаёт картинку %d×%d — меньше выбранных %dp, и у друга она растягивается. Разверните окно Veyra и выберите в ней качество потока 1080p.", e.camW, e.camH, height)
 }
