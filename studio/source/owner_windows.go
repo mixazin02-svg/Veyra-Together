@@ -7,7 +7,10 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/pion/rtp"
 	rtc "github.com/pion/webrtc/v4"
@@ -84,20 +87,86 @@ func ownerAudio(ctx context.Context) *rtc.TrackLocalStaticRTP {
 		return nil
 	}
 	done := make(chan struct{})
+	// 11.4: "Не слышать игру у себя": the tap gives Veyra's sound to the
+	// friend and silences the speakers; the process loopback below then
+	// hears silence and stays quiet. Without the tap the loopback goes on.
+	var wmu sync.Mutex
+	var fromTap atomic.Bool
+	write := func(pcm []byte, tap bool) error {
+		if tap != fromTap.Load() {
+			return nil
+		}
+		wmu.Lock()
+		defer wmu.Unlock()
+		_, err := stdin.Write(pcm)
+		return err
+	}
 	go func() {
 		<-ctx.Done()
 		close(done)
 		udp.Close()
+		wmu.Lock()
 		stdin.Close()
+		wmu.Unlock()
 	}()
+	if tapInstall() {
+		go func() {
+			defer guard("owner-audio-tap")
+			defer func() { tapSet(false, false); ownerMute.Store(0) }()
+			buf := make([]int16, 2*4800)
+			out := make([]byte, 0, 4*4800)
+			tick := time.NewTicker(10 * time.Millisecond)
+			defer tick.Stop()
+			var asked time.Time
+			for {
+				select {
+				case <-done:
+					return
+				case <-tick.C:
+				}
+				mute := !ownerHear.Load()
+				tapSet(mute, mute)
+				if !mute {
+					fromTap.Store(false)
+					ownerMute.Store(0)
+					asked = time.Time{}
+					continue
+				}
+				if asked.IsZero() {
+					asked = time.Now()
+				}
+				age := tapAge()
+				live := age >= 0 && age < 300*time.Millisecond
+				fromTap.Store(live)
+				switch {
+				case live:
+					ownerMute.Store(1)
+				case time.Since(asked) > 2*time.Second:
+					ownerMute.Store(2) // Veyra's stream was opened before the hooks: the owner still hears
+				}
+				n := tapRead(buf)
+				if n == 0 || !live {
+					continue
+				}
+				out = out[:0]
+				for _, v := range buf[:2*n] {
+					out = append(out, byte(v), byte(uint16(v)>>8))
+				}
+				if write(out, true) != nil {
+					return
+				}
+			}
+		}()
+	} else if !ownerHear.Load() {
+		ownerMute.Store(2)
+	}
 	go func() {
 		defer guard("owner-audio-capture")
 		err := captureApp(token, done, func(pcm []byte) error {
 			if pcm == nil {
 				return nil
 			}
-			_, err := stdin.Write(pcm)
-			return err
+			return write(pcm, false)
 		})
 		if err != nil {
 			logEvent("owner: audio capture: %v", err)

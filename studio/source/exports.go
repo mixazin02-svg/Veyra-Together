@@ -8,7 +8,10 @@ import "unsafe"
 //
 //export VeyraStart
 func VeyraStart(out *C.char, capacity C.int) C.int {
-	startOnce.Do(start)
+	startOnce.Do(func() {
+		start()
+		tapEarly() // 11.4: Veyra's sound for "Не слышать игру у себя" (audiotap_windows.c)
+	})
 	data := uiURL + "\n" + playerPort + "\n" + playerSecret
 	if current == nil || out == nil || int(capacity) <= len(data) {
 		return 0

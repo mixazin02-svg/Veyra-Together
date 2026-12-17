@@ -39,7 +39,7 @@ ColumnLayout {
             Stat { label: hub.tr("Отклик ввода"); value: hub.num(g.inputRtt || undefined, " мс"); grade: hub.grade(g.inputRtt, 40, 90) }
             Stat { label: hub.tr("Опрос геймпада"); value: hub.num(g.pollHz || undefined, " Гц") }
             Stat { label: hub.tr("Частота ввода"); value: g.inRate ? g.inRate + hub.tr(" Гц") : hub.tr("авто") }
-            Stat { label: hub.tr("Профиль"); value: hub.profileName(g.profile) }
+            Stat { label: hub.tr("Потери"); value: hub.lossName(g.profile) }
             Stat { label: hub.tr("Джиттер"); value: hub.num(g.diag ? g.diag.jitterMs : undefined, " мс", 1); grade: hub.grade(g.diag ? g.diag.jitterMs : undefined, 5, 15) }
             Stat { label: hub.tr("Окно потерь"); value: hub.num(g.diag ? g.diag.lossWaitMs : undefined, " мс") }
             Stat { label: hub.tr("Разрывы (NACK)"); value: g.diag ? g.diag.gaps + " / " + g.diag.gapSkips : "—" }
@@ -62,7 +62,7 @@ ColumnLayout {
             Stat { label: hub.tr("Маршрут"); value: hub.routeName }
             Stat { label: hub.tr("Пинг"); value: hub.num(o.rtt || undefined, " мс"); grade: hub.grade(o.rtt, 40, 90) }
             Stat { label: hub.tr("Кодировщик"); value: o.encoder || "—" }
-            Stat { label: hub.tr("Профиль"); value: hub.profileName(o.profile) }
+            Stat { label: hub.tr("Потери"); value: hub.lossName(o.profile) }
             Stat { label: hub.tr("Отправляем"); value: o.vheight ? o.vheight + "p" + (o.vfps ? o.vfps : "") : "—" }
             Stat { label: hub.tr("Цель, Мбит/с"); value: hub.num(o.target || undefined) }
             Stat { label: hub.tr("Мбит/с"); value: hub.num(o.phase === "live" ? o.rate : undefined, "", 1) }

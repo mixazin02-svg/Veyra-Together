@@ -3,8 +3,10 @@ package main
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -57,5 +59,37 @@ func TestOwnerLiveQuality(t *testing.T) {
 	}
 	if v := videoChoice(ownerCommand{Height: 900, FPS: 45, Rate: 500, Source: "x"}); v.Height != 1080 || v.FPS != 60 || v.Rate != 20 || v.Source != "frame" || v.Manual {
 		t.Fatal("defaults for bad values", v)
+	}
+}
+
+// 11.4: "Звук у вас": the owner's choice to hear the game is kept in
+// view.json and shown in the state; the friend's sound does not depend on it.
+func TestOwnerHear(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	t.Setenv("LOCALAPPDATA", home)
+	t.Cleanup(func() { ownerHear.Store(true) })
+	hearLoaded = sync.Once{}
+	ownerHear.Store(true)
+	var st ownerState
+	json.Unmarshal(guest.command([]byte(`{"op":"owner-state"}`)), &st)
+	if !st.Hear || st.Mute != "" {
+		t.Fatalf("default: %+v", st)
+	}
+	json.Unmarshal(guest.command([]byte(`{"op":"owner-hear","on":false}`)), &st)
+	if st.Hear || readView().Hear != "off" {
+		t.Fatalf("off: hear %v view %q", st.Hear, readView().Hear)
+	}
+	// a new start of Veyra reads the choice back
+	hearLoaded = sync.Once{}
+	ownerHear.Store(true)
+	loadHear()
+	if ownerHear.Load() {
+		t.Fatal("the choice was not kept")
+	}
+	json.Unmarshal(guest.command([]byte(`{"op":"owner-hear","on":true}`)), &st)
+	if !st.Hear || readView().Hear != "" {
+		t.Fatalf("on: hear %v view %q", st.Hear, readView().Hear)
 	}
 }

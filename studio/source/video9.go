@@ -117,7 +117,7 @@ func (n *netControl) feedback(s netSample, now time.Time) bool {
 		next = max(3, n.rate*3/4)
 	case n.queued >= 2 || n.queued == 1 && s.rtt > n.base+3*margin:
 		next = max(3, n.rate*85/100)
-	case n.good >= 15:
+	case n.good >= n.climbAfter():
 		next = min(n.limit, n.rate+max(1, n.rate/5))
 	}
 	if next == n.rate {
@@ -126,6 +126,16 @@ func (n *netControl) feedback(s netSample, now time.Time) bool {
 	n.rate = next
 	n.good, n.bad, n.queued = 0, 0, 0
 	return true
+}
+
+// climbAfter (11.4) is how many quiet reports raise the rate: 15 near the
+// limit, 8 while the rate is at three quarters of it or lower, so a short
+// loss burst does not leave the picture soft for a minute.
+func (n *netControl) climbAfter() int {
+	if n.rate*4 <= n.limit*3 {
+		return 8
+	}
+	return 15
 }
 
 // roundTrip follows RFC 3550 6.4.1: now - LSR - DLSR in NTP 16.16 units.

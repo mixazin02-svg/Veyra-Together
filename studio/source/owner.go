@@ -45,6 +45,8 @@ type ownerState struct {
 	Video      string  `json:"video"`
 	Rate       float64 `json:"rate"`
 	Audio      bool    `json:"audio"`
+	Hear       bool    `json:"hear"` // 11.4: the owner hears the game (audiotap_windows.c)
+	Mute       string  `json:"mute"` // 11.4: "", "ok" (silent here, the friend hears) or "fail"
 	Route      string  `json:"route"`
 	Height     int     `json:"height"`
 	Bitrate    int     `json:"bitrate"`
@@ -95,6 +97,18 @@ type nativeOwner struct {
 	cmds   chan func(*ownerSession)
 }
 
+// 11.4: whether the owner hears the game while sharing. Off: the speakers get
+// silence and the friend still gets the sound (audiotap_windows.c).
+var ownerHear = func() *atomic.Bool { b := &atomic.Bool{}; b.Store(true); return b }()
+
+// ownerMute: 0 not asked, 1 the speakers are silent and the friend hears the
+// game, 2 asked but Veyra's sound could not be taken (the owner still hears).
+var ownerMute atomic.Int32
+
+var hearLoaded sync.Once
+
+func loadHear() { hearLoaded.Do(func() { ownerHear.Store(readView().Hear != "off") }) }
+
 var hostNative = &nativeOwner{st: ownerState{Phase: "idle", Route: "auto", Height: 1080, Bitrate: 20, Source: "frame", FPS: 60, Auto: true, Version: togetherVersion}}
 
 // nativeBusy: one Native video at a time, from the panel or from Qt.
@@ -126,7 +140,15 @@ func (o *nativeOwner) do(f func(*ownerSession)) {
 func (o *nativeOwner) command(raw []byte) []byte {
 	var c ownerCommand
 	json.Unmarshal(raw, &c)
+	loadHear()
 	switch c.Op {
+	case "owner-hear":
+		if c.On != nil {
+			ownerHear.Store(*c.On)
+			v := readView()
+			v.Hear = map[bool]string{false: "off"}[*c.On]
+			writeView(v)
+		}
 	case "owner-pad":
 		return ownerPadJSON() // 10.6: what reached this PC from the friend (padview.go)
 	case "owner-start":
@@ -196,6 +218,8 @@ func (o *nativeOwner) command(raw []byte) []byte {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.st.Available = nativeRTPAvailable || ownerVideo != nil
+	o.st.Hear = ownerHear.Load()
+	o.st.Mute = [...]string{"", "ok", "fail"}[ownerMute.Load()%3]
 	o.st.Turn = ""
 	if t, ok := loadTurn(); ok {
 		o.st.Turn = t.label()

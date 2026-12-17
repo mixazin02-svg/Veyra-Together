@@ -173,7 +173,7 @@ func (s *rateState) feedback(loss uint8) bool {
 	next := s.rate
 	if s.bad >= 2 {
 		next = max(3, s.rate*3/4)
-	} else if s.good >= 15 {
+	} else if s.good >= 15 || s.good >= 8 && s.rate*4 <= s.limit*3 { // 11.4: back faster from a deep cut
 		next = min(s.limit, s.rate+max(1, s.rate/5))
 	}
 	if next == s.rate {

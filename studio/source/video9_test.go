@@ -32,9 +32,16 @@ func TestNetControl(t *testing.T) {
 	}
 	quiet := netSample{rtt: 20 * time.Millisecond, jitter: 2 * time.Millisecond}
 	n := &netControl{rate: 10, limit: 20}
+	// 11.4: at 3/4 of the limit or lower the rate climbs after 8 quiet reports
+	if step(n, quiet, 7) != 0 || step(n, quiet, 1) != 1 || n.rate != 12 {
+		t.Fatalf("quiet network must raise a deep cut after 8 reports: %d", n.rate)
+	}
+	n.rate = 10
+	n.limit = 13
 	if step(n, quiet, 14) != 0 || step(n, quiet, 1) != 1 || n.rate != 12 {
 		t.Fatalf("quiet network must raise the rate after 15 reports: %d", n.rate)
 	}
+	n.limit = 20
 	// A filling queue: RTT 20 -> 90 ms without loss lowers the rate after 2 reports.
 	queued := netSample{rtt: 90 * time.Millisecond, jitter: 5 * time.Millisecond}
 	if step(n, queued, 1) != 0 || step(n, queued, 1) != 1 || n.rate != 10 {

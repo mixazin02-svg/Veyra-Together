@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-const togetherVersion = "11.3.0-alpha.1"
+const togetherVersion = "11.4.0-alpha.1"
 
 const releasesAPI = "https://api.github.com/repos/mixazin02-svg/Veyra-Together/releases?per_page=8"
 const releasesPage = "https://github.com/mixazin02-svg/Veyra-Together/releases"
@@ -211,6 +211,7 @@ type viewFile struct {
 	Color  string `json:"color"`
 	Lang   string `json:"lang"`
 	Motion string `json:"motion,omitempty"` // 11.2: "less" = fewer animations on the Qt screens
+	Hear   string `json:"hear,omitempty"`   // 11.4: "off" = the owner does not hear the game while sharing
 }
 
 func writeView(v viewFile) {
