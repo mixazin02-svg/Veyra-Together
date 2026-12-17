@@ -10,8 +10,8 @@ Rectangle {
     id: side
     objectName: "togetherSide"
     readonly property bool compact: width < 120
-    color: hub.light ? "#ffffff" : "#0d0f11"
-    Rectangle { anchors { top: parent.top; bottom: parent.bottom; right: parent.right } width: 1; color: hub.line }
+    // 11.5: the menu stands in the studio itself, no panel and no divider
+    color: "transparent"
     Flickable {
         anchors.fill: parent
         anchors.rightMargin: 1
@@ -24,14 +24,12 @@ Rectangle {
             readonly property int at: hub.sections.findIndex(x => x.k === hub.section)
             readonly property Item target: at >= 0 && navRep.count > at ? navRep.itemAt(at) : null
             visible: !!target
-            x: menu.x; width: menu.width; height: 40; radius: 10
+            x: menu.x; width: menu.width; height: 40; radius: 20
             y: target ? menu.y + target.y : 0
-            color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.2 : 0.14)
+            color: hub.paper
+            border.color: hub.light ? "#00ffffff" : hub.hair
             Behavior on y { enabled: hub.motion && pill.visible; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
-            Rectangle {
-                width: 3; height: 18; radius: 2; color: hub.mint
-                anchors.verticalCenter: parent.verticalCenter
-            }
+            Rectangle { z: -1; anchors.fill: parent; anchors.topMargin: 2; anchors.bottomMargin: -2; radius: parent.radius; color: Qt.rgba(0, 0, 0, hub.light ? 0.06 : 0.3) }
         }
         Column {
             id: menu
@@ -69,8 +67,8 @@ Rectangle {
                     readonly property bool current: hub.section === modelData.k
                     readonly property bool marked: hub.sectionMark(modelData.k)
                     objectName: "nav-" + modelData.k
-                    width: menu.width; height: 40; radius: 10
-                    color: !current && (area.containsMouse || activeFocus) ? (hub.light ? "#eef1f4" : "#171a1e") : hub.light ? "#00eef1f4" : "#00171a1e"
+                    width: menu.width; height: 40; radius: 20
+                    color: !current && (area.containsMouse || activeFocus) ? Qt.rgba(hub.paper.r, hub.paper.g, hub.paper.b, 0.55) : Qt.rgba(hub.paper.r, hub.paper.g, hub.paper.b, 0)
                     Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } }
                     border.color: activeFocus ? hub.mint : "transparent"
                     activeFocusOnTab: true
@@ -85,7 +83,7 @@ Rectangle {
                         x: side.compact ? Math.round((parent.width - 20) / 2) : 12
                         spacing: 11
                         NavIcon {
-                            name: modelData.k; color: item.current ? hub.mintInk : hub.sub; anchors.verticalCenter: parent.verticalCenter
+                            name: modelData.k; color: item.current ? hub.ink : hub.dim; anchors.verticalCenter: parent.verticalCenter
                             // the icon of the chosen section nudges once
                             scale: 1
                             SequentialAnimation on scale {

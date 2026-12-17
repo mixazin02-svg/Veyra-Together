@@ -54,9 +54,13 @@ Column {
     }
     // 11.2: the drawing shakes while the vibration test runs
     function shake() { if (hub.motion) shakeAnim.restart() }
-    PadView {
-        id: padPic
-        objectName: pc.remote ? "padRemote" : "padLocal"
+    // 11.5: the gamepad in 3D (Pad3D); the flat drawing where Qt Quick 3D is missing
+    Item {
+        id: stage
+        width: parent.width
+        height: !threeD ? padPic.implicitHeight : hub.pad3dBig && !pc.remote ? Math.max(440, pc.Window.height - 240) : Math.round(Math.min(440, Math.max(300, width * 0.58)))
+        readonly property bool threeD: l3.status === Loader.Ready
+        Behavior on height { enabled: hub.motion && stage.threeD; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
         transform: Translate { id: jolt }
         SequentialAnimation {
             id: shakeAnim
@@ -65,11 +69,29 @@ Column {
             NumberAnimation { target: jolt; property: "x"; to: -3; duration: 50 }
             NumberAnimation { target: jolt; property: "x"; to: 0; duration: 25 }
         }
-        width: Math.min(parent.width, 560)
-        anchors.horizontalCenter: parent.horizontalCenter
-        model: pc.model
-        st: pc.entry
-        opacity: pc.entry && pc.fresh ? 1 : 0.55
+        Loader {
+            id: l3
+            objectName: pc.remote ? "pad3dRemote" : "pad3dLocal"
+            anchors.fill: parent
+            source: "Pad3D.qml"
+            onLoaded: {
+                item.model = Qt.binding(() => pc.model)
+                item.st = Qt.binding(() => pc.entry)
+                item.live = Qt.binding(() => !!pc.entry && pc.fresh)
+                item.expanded = Qt.binding(() => hub.pad3dBig && !pc.remote)
+                item.expand.connect(on => hub.pad3dBig = on)
+            }
+        }
+        PadView {
+            id: padPic
+            visible: !stage.threeD
+            objectName: pc.remote ? "padRemote" : "padLocal"
+            width: Math.min(parent.width, 560)
+            anchors.horizontalCenter: parent.horizontalCenter
+            model: pc.model
+            st: pc.entry
+            opacity: pc.entry && pc.fresh ? 1 : 0.55
+        }
     }
     LabelText {
         width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.sub

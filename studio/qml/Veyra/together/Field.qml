@@ -11,6 +11,6 @@ TextField {
     font.family: "Segoe UI"; font.pixelSize: 13
     color: hub.ink
     placeholderTextColor: hub.light ? "#9aa3ad" : "#5d656e"
-    background: Rectangle { radius: 9; color: hub.light ? "#f1f3f6" : "#0f1113"; border.color: f.activeFocus ? hub.mint : hub.line }
-    leftPadding: 10
+    background: Rectangle { radius: height / 2; color: hub.raised; border.width: f.activeFocus ? 1.5 : 1; border.color: f.activeFocus ? hub.mint : "transparent" }
+    leftPadding: 16; rightPadding: 16
 }

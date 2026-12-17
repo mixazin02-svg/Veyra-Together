@@ -30,18 +30,19 @@ AbstractButton {
         from: 0; to: 1; duration: 1600; loops: Animation.Infinite
     }
     onLivelyChanged: if (!lively) live = 0
-    background: Rectangle {
-        color: hub.light ? (t.down ? "#e6ebe9" : t.hovered ? "#f7f9fa" : "#ffffff") : (t.down ? "#202a29" : t.hovered ? "#22272c" : "#181b1f")
-        radius: 16
-        border.color: t.hovered || t.visualFocus ? t.ink : t.primary ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.45) : hub.line
-        Behavior on border.color { enabled: hub.motion; ColorAnimation { duration: 160 } }
+    // 11.5: a card of the studio look; the main tile carries a wash of the accent
+    background: Card {
+        color: t.down ? hub.raised : hub.paper
+        border.color: t.visualFocus ? t.ink : hub.light ? (t.hovered ? hub.hair : "#00ffffff") : t.hovered ? hub.dim : hub.hair
         Behavior on color { enabled: hub.motion; ColorAnimation { duration: 160 } }
-        gradient: t.primary ? primaryFill : null
-        Gradient {
-            id: primaryFill
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: Qt.tint(hub.light ? "#ffffff" : "#181b1f", Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, t.hovered ? 0.24 : 0.17)) }
-            GradientStop { position: 1; color: Qt.tint(hub.light ? "#ffffff" : "#181b1f", Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.04)) }
+        Rectangle {
+            visible: t.primary
+            anchors.fill: parent; radius: parent.radius
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, t.hovered ? 0.2 : 0.13) }
+                GradientStop { position: 1; color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0) }
+            }
         }
     }
     contentItem: Item {

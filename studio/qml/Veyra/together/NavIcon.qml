@@ -49,6 +49,24 @@ Canvas {
                 line([10 + Math.cos(a) * 5.2, 10 + Math.sin(a) * 5.2, 10 + Math.cos(a) * 7.4, 10 + Math.sin(a) * 7.4])
             }
             ring(10, 10, 5.2); break
+        case "reset": // 11.5: the 3D pad viewer
+            c.beginPath(); c.arc(10, 10, 6, Math.PI * 0.75, Math.PI * 2.45); c.stroke()
+            line([3.2, 4.8, 4.9, 8.4, 8.6, 7.2]); break
+        case "spin":
+            c.beginPath(); c.ellipse(2.5, 6.5, 15, 7); c.stroke()
+            line([13.5, 13.4, 15.5, 13.6, 14.2, 15.6]); ring(10, 10, 1.2); break
+        case "expand":
+            line([3, 7.5, 3, 3, 7.5, 3]); line([12.5, 3, 17, 3, 17, 7.5]); line([17, 12.5, 17, 17, 12.5, 17]); line([7.5, 17, 3, 17, 3, 12.5]); break
+        case "shrink":
+            line([7.5, 3, 7.5, 7.5, 3, 7.5]); line([12.5, 3, 12.5, 7.5, 17, 7.5]); line([17, 12.5, 12.5, 12.5, 12.5, 17]); line([3, 12.5, 7.5, 12.5, 7.5, 17]); break
+        case "cube":
+            line([10, 2.5, 17, 6.3, 17, 13.7, 10, 17.5, 3, 13.7, 3, 6.3, 10, 2.5]); line([3, 6.3, 10, 10.1, 17, 6.3]); line([10, 10.1, 10, 17.5]); break
+        case "down":
+            line([6, 8, 10, 12, 14, 8]); break
+        case "check":
+            line([5, 10.5, 8.5, 14, 15, 6.5]); break
+        case "mouse":
+            c.beginPath(); c.moveTo(6, 7); c.arc(10, 7, 4, Math.PI, 0); c.lineTo(14, 13); c.arc(10, 13, 4, 0, Math.PI); c.closePath(); c.stroke(); line([10, 4.5, 10, 7.5]); break
         case "updates":
             c.beginPath(); c.arc(10, 10, 6.5, -Math.PI * 0.3, Math.PI * 1.45); c.stroke()
             line([12.5, 2.8, 15.5, 4.8, 13, 7.3]); line([10, 7, 10, 13]); line([7.8, 11, 10, 13.2, 12.2, 11]); break

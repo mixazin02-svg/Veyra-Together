@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// 11.5: the gamepad in 3D, in a soft photo studio. Drag to turn it, the
+// wheel brings it closer, the menu shows it from a side, the dots repaint it.
+// Pressed buttons light up, sticks tilt and triggers move with the live input.
+// Loaded by PadCheck through a Loader: without Qt Quick 3D it falls back to
+// the flat PadView.
+import QtQuick
+import QtQuick.Controls
+import QtQuick3D
+import ".."
+Item {
+    id: p3
+    objectName: "pad3d"
+    property string model: "series"  // PadView's names: series one x360 ps5 ps4 switch
+    property var st: null             // padview.go: { b, ax, lt, rt }
+    property bool live: true
+    property bool expanded: false
+    signal expand(bool on)
+    readonly property string geom: ({ series: "series", one: "series", x360: "series", ps5: "ps5", ps4: "ps4", switch: "switch" })[model] || "series"
+
+    // colours of each kind; the light strip and the glow follow the accent
+    readonly property var palettes: ({
+        ps5: [
+            { t: hub.tr("Белый"), shell: "#eef0f3", core: "#1b1c20", face: "#e2e5ea", glyph: "#8f95a0" },
+            { t: hub.tr("Чёрный"), shell: "#1f2024", core: "#131417", face: "#2b2d32", glyph: "#7d838d" },
+            { t: hub.tr("Красный"), shell: "#a3192c", core: "#17181b", face: "#26272b", glyph: "#8a8f98" },
+            { t: hub.tr("Синий"), shell: "#7fa6e6", core: "#1b1d24", face: "#e3e8f2", glyph: "#8e97a8" },
+            { t: hub.tr("Фиолетовый"), shell: "#5b3fbf", core: "#16151c", face: "#27252e", glyph: "#8c88a0" },
+            { t: hub.tr("Розовый"), shell: "#ec8fb5", core: "#1d1a1d", face: "#f3e6ec", glyph: "#a5939b" }
+        ],
+        ps4: [
+            { t: hub.tr("Чёрный"), shell: "#202126", core: "#141518", face: "#2a2c31", glyph: "#888", glyph0: "#7c9ce6", glyph1: "#e5585f", glyph2: "#d983c9", glyph3: "#43c39b" },
+            { t: hub.tr("Белый"), shell: "#eceef1", core: "#1d1e22", face: "#2a2c31", glyph: "#888", glyph0: "#7c9ce6", glyph1: "#e5585f", glyph2: "#d983c9", glyph3: "#43c39b" },
+            { t: hub.tr("Синий"), shell: "#294c8f", core: "#141824", face: "#25324a", glyph: "#888", glyph0: "#9db6ee", glyph1: "#ef7a80", glyph2: "#e3a2d6", glyph3: "#6fd4b2" },
+            { t: hub.tr("Красный"), shell: "#9c1b2a", core: "#1a1214", face: "#3a2025", glyph: "#888", glyph0: "#9db6ee", glyph1: "#ff9da2", glyph2: "#e3a2d6", glyph3: "#6fd4b2" }
+        ],
+        series: [
+            { t: hub.tr("Белый"), shell: "#edeff2", core: "#232428", face: "#26272b", glyph: "#d0d3d9", glyph0: "#46c25d", glyph1: "#e5484d", glyph2: "#3d7bff", glyph3: "#f2b632" },
+            { t: hub.tr("Чёрный"), shell: "#24262a", core: "#16171a", face: "#1d1e22", glyph: "#9a9fa8", glyph0: "#46c25d", glyph1: "#e5484d", glyph2: "#3d7bff", glyph3: "#f2b632" },
+            { t: hub.tr("Синий"), shell: "#2f6fd6", core: "#18233a", face: "#16233d", glyph: "#c2cee5", glyph0: "#7ee08f", glyph1: "#ff8a8e", glyph2: "#9cc0ff", glyph3: "#ffd57a" },
+            { t: hub.tr("Красный"), shell: "#c41f30", core: "#2b1316", face: "#2a1416", glyph: "#e4c2c6", glyph0: "#7ee08f", glyph1: "#ff8a8e", glyph2: "#9cc0ff", glyph3: "#ffd57a" },
+            { t: hub.tr("Салатовый"), shell: "#c9dd3f", core: "#24261c", face: "#25261f", glyph: "#d8dca8", glyph0: "#46c25d", glyph1: "#e5484d", glyph2: "#3d7bff", glyph3: "#f2b632" }
+        ],
+        switch: [
+            { t: hub.tr("Чёрный"), shell: "#2a2c31", core: "#17181b", face: "#1d1e22", glyph: "#c7cad0", shellRough: 0.25 },
+            { t: hub.tr("Белый"), shell: "#eceef1", core: "#24262a", face: "#27292d", glyph: "#d0d3d9" },
+            { t: hub.tr("Синий"), shell: "#2fa7e0", core: "#17252e", face: "#1a2a33", glyph: "#d4e9f4" },
+            { t: hub.tr("Красный"), shell: "#e8453c", core: "#2a1514", face: "#2a1716", glyph: "#f3d2cf" }
+        ]
+    })
+    readonly property var colors: palettes[geom] || palettes.series
+    readonly property int colorAt: Math.min(hub.padColors[geom] || 0, colors.length - 1)
+    readonly property var paint: {
+        const c = colors[colorAt], o = { stick: "#1f2024", stickTop: "#2a2b30", dark: "#0f1012", light: hub.mint }
+        for (const k in c) if (k !== "t") o[k] = c[k]
+        return o
+    }
+
+    // ---- the camera: views, dragging, zoom ----
+    readonly property var views: [
+        { v: "studio", t: hub.tr("Студия"), yaw: 0, pitch: 12, zoom: 1, at: [0, 0, 0] },
+        { v: "front", t: hub.tr("Спереди"), yaw: 0, pitch: 0, zoom: 1, at: [0, 0, 0] },
+        { v: "back", t: hub.tr("Сзади"), yaw: 180, pitch: -8, zoom: 1, at: [0, 0, 0] },
+        { v: "top", t: hub.tr("Сверху"), yaw: 0, pitch: 82, zoom: 1.05, at: [0, 0, 0] },
+        { v: "bottom", t: hub.tr("Снизу"), yaw: 0, pitch: -78, zoom: 1.05, at: [0, 0, 0] },
+        { v: "side", t: hub.tr("Сбоку"), yaw: -90, pitch: 4, zoom: 1.05, at: [0, 0, 0] },
+        { v: "rt", t: hub.tr("Правый курок"), yaw: 150, pitch: 22, zoom: 2.3, at: [44, 34, -16] },
+        { v: "lt", t: hub.tr("Левый курок"), yaw: -150, pitch: 22, zoom: 2.3, at: [-44, 34, -16] }
+    ]
+    property string view: "studio"
+    property real yaw: 0
+    property real pitch: 12
+    property real zoom: 1
+    property vector3d at: Qt.vector3d(0, 0, 0)
+    property bool easing: false
+    property real spin: 0 // the slow turn of the studio view
+    function show(v) {
+        const w = views.find(x => x.v === v) || views[0]
+        view = w.v
+        easing = hub.motion
+        // the short way round
+        let y = w.yaw + (w.v === "studio" ? spin : 0)
+        while (y - yaw > 180) y -= 360
+        while (y - yaw < -180) y += 360
+        yaw = y; pitch = w.pitch; zoom = w.zoom; at = Qt.vector3d(w.at[0], w.at[1], w.at[2])
+        settle.restart()
+    }
+    function reset() { spin = 0; show("studio") }
+    Timer { id: settle; interval: 700; onTriggered: p3.easing = false }
+    Behavior on yaw { enabled: p3.easing; NumberAnimation { duration: 650; easing.type: Easing.InOutCubic } }
+    Behavior on pitch { enabled: p3.easing; NumberAnimation { duration: 650; easing.type: Easing.InOutCubic } }
+    Behavior on zoom { enabled: p3.easing; NumberAnimation { duration: 650; easing.type: Easing.InOutCubic } }
+    Behavior on at { enabled: p3.easing; Vector3dAnimation { duration: 650; easing.type: Easing.InOutCubic } }
+
+    // the studio view turns slowly while nobody touches it; a press brings the face round
+    readonly property bool pressing: !!st && live && (st.b !== 0 || st.ax.some(a => Math.abs(a) > 0.3) || st.lt > 0.1 || st.rt > 0.1)
+    property bool quiet: true
+    function touch() { quiet = false; idle.restart() }
+    Timer { id: idle; interval: 2500; onTriggered: p3.quiet = true }
+    onPressingChanged: if (pressing) {
+        touch()
+        const back = Math.abs((((yaw % 360) + 540) % 360) - 180) < 100
+        if (view === "studio" && back) { spin = 0; show("studio") }
+    }
+    Timer {
+        running: p3.view === "studio" && p3.visible && hub.motion && !drag.active && !p3.easing && p3.quiet
+        interval: 33; repeat: true
+        onTriggered: { p3.yaw += 0.25; p3.spin += 0.25 }
+    }
+
+    // ---- the soft floor shadow and the scene ----
+    Canvas {
+        id: floor
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: parent.height * 0.76
+        width: parent.width * 0.5 / Math.max(0.8, p3.zoom) * (0.7 + 0.3 * Math.abs(Math.cos(p3.yaw * Math.PI / 180)))
+        height: width * 0.16
+        opacity: (hub.light ? 0.30 : 0.6) / Math.max(1, p3.zoom * p3.zoom) * (1 - Math.min(0.6, Math.abs(p3.pitch) / 120))
+        onPaint: {
+            const c = getContext("2d")
+            c.reset()
+            c.save()
+            c.scale(1, height / width)
+            const g = c.createRadialGradient(width / 2, width / 2, 0, width / 2, width / 2, width / 2)
+            g.addColorStop(0, "rgba(0,0,0,0.9)")
+            g.addColorStop(0.45, "rgba(0,0,0,0.35)")
+            g.addColorStop(1, "rgba(0,0,0,0)")
+            c.fillStyle = g
+            c.fillRect(0, 0, width, width)
+            c.restore()
+        }
+        onWidthChanged: requestPaint()
+    }
+    View3D {
+        id: v3
+        anchors.fill: parent
+        camera: cam
+        environment: SceneEnvironment {
+            backgroundMode: SceneEnvironment.Transparent
+            antialiasingMode: SceneEnvironment.MSAA
+            antialiasingQuality: SceneEnvironment.High
+            lightProbe: Texture { source: "pad3d/studio.hdr" }
+            probeExposure: hub.light ? 0.9 : 0.7
+        }
+        PerspectiveCamera { id: cam; z: 330 / p3.zoom; fieldOfView: 30; clipNear: 5; clipFar: 2000 }
+        DirectionalLight { eulerRotation: Qt.vector3d(-42, -28, 0); brightness: 0.85; castsShadow: true; shadowMapQuality: Light.ShadowMapQualityHigh; shadowFactor: 30 }
+        DirectionalLight { eulerRotation: Qt.vector3d(-8, 145, 0); brightness: 0.28 }
+        Node {
+            id: turn
+            y: 6
+            eulerRotation: Qt.vector3d(p3.pitch, p3.yaw, 0)
+            Node {
+                position: p3.at.times(-1)
+                Loader3D {
+                    id: pad
+                    source: "pad3d/Pad_" + p3.geom + ".qml"
+                    asynchronous: false
+                    onLoaded: p3.bind()
+                }
+            }
+        }
+    }
+    function bind() {
+        if (!pad.item) return
+        pad.item.st = Qt.binding(() => p3.st)
+        pad.item.paint = Qt.binding(() => p3.paint)
+        pad.item.accent = Qt.binding(() => hub.mint)
+        pad.item.light = Qt.binding(() => hub.mint)
+        pad.item.live = Qt.binding(() => p3.live)
+    }
+
+    // ---- input: drag turns, the wheel zooms, a double click resets ----
+    DragHandler {
+        id: drag
+        target: null
+        property real y0: 0
+        property real p0: 0
+        onActiveChanged: if (active) { p3.easing = false; y0 = p3.yaw; p0 = p3.pitch; if (p3.view !== "studio") p3.view = "free" }
+        onTranslationChanged: if (active) {
+            p3.yaw = y0 + translation.x * 0.45
+            p3.pitch = Math.max(-89, Math.min(89, p0 + translation.y * 0.4))
+            p3.touch()
+        }
+    }
+    WheelHandler {
+        onWheel: event => { p3.easing = false; p3.zoom = Math.max(0.7, Math.min(3, p3.zoom * (event.angleDelta.y > 0 ? 1.1 : 1 / 1.1))); p3.touch() }
+    }
+    TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: p3.reset() }
+    HoverHandler { cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
+
+    // ---- the controls over the scene ----
+    Row {
+        anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 12
+        spacing: 8
+        IconBtn { glyph: "spin"; tip: hub.tr("Студия: медленное вращение"); on: p3.view === "studio"; onClicked: p3.show(p3.view === "studio" ? "front" : "studio") }
+        IconBtn { glyph: "reset"; tip: hub.tr("Сбросить вид"); onClicked: p3.reset() }
+        IconBtn { glyph: p3.expanded ? "shrink" : "expand"; tip: p3.expanded ? hub.tr("Обычный размер") : hub.tr("Крупно"); onClicked: p3.expand(!p3.expanded) }
+    }
+    Column {
+        anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 14
+        spacing: 3
+        visible: p3.width > 520
+        Row { spacing: 6; NavIcon { width: 14; height: 14; name: "mouse"; color: hub.dim } LabelText { text: hub.tr("Тяните, чтобы вращать"); font.pixelSize: 11; color: hub.dim } }
+        Row { spacing: 6; NavIcon { width: 14; height: 14; name: "spin"; color: hub.dim } LabelText { text: hub.tr("Колесо — ближе, двойной щелчок — сброс"); font.pixelSize: 11; color: hub.dim } }
+    }
+    // colour dots
+    Column {
+        anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 10
+        spacing: 4
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 10
+            Repeater {
+                model: p3.colors
+                AbstractButton {
+                    id: dot
+                    width: 22; height: 22
+                    hoverEnabled: true
+                    Accessible.name: modelData.t
+                    ToolTip.visible: hovered; ToolTip.text: modelData.t; ToolTip.delay: 300
+                    onClicked: { const m = Object.assign({}, hub.padColors); m[p3.geom] = index; hub.padColors = m }
+                    background: Item {
+                        Rectangle { anchors.centerIn: parent; width: 22; height: 22; radius: 11; color: "transparent"; border.width: 1.5; border.color: index === p3.colorAt ? hub.mint : "transparent" }
+                        Rectangle {
+                            anchors.centerIn: parent; width: 15; height: 15; radius: 7.5
+                            color: modelData.shell; border.color: Qt.rgba(0, 0, 0, 0.18)
+                            scale: dot.hovered ? 1.15 : 1
+                            Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 120 } }
+                        }
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                }
+            }
+        }
+        LabelText { anchors.horizontalCenter: parent.horizontalCenter; text: p3.colors[p3.colorAt].t; font.pixelSize: 11; color: hub.dim }
+    }
+    // the view menu, as a pill
+    AbstractButton {
+        id: viewBtn
+        anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 12
+        implicitWidth: viewRow.implicitWidth + 26; implicitHeight: 34
+        hoverEnabled: true
+        onClicked: viewMenu.opened ? viewMenu.close() : viewMenu.open()
+        background: Rectangle { radius: height / 2; color: viewBtn.hovered ? hub.raised : hub.glass; border.color: viewMenu.opened ? hub.mint : hub.hair; border.width: viewMenu.opened ? 1.5 : 1 }
+        contentItem: Item {
+            Row {
+                id: viewRow
+                anchors.centerIn: parent; spacing: 6
+                NavIcon { width: 15; height: 15; name: "cube"; color: hub.ink; anchors.verticalCenter: parent.verticalCenter }
+                LabelText { text: (p3.views.find(x => x.v === p3.view) || { t: hub.tr("Свободный вид") }).t; font.pixelSize: 12; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                NavIcon { width: 13; height: 13; name: "down"; color: hub.dim; anchors.verticalCenter: parent.verticalCenter }
+            }
+        }
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        Popup {
+            id: viewMenu
+            y: -height - 8; x: parent.width - width
+            width: 190; padding: 6
+            background: Rectangle { radius: 14; color: hub.paper; border.color: hub.hair }
+            contentItem: Column {
+                spacing: 1
+                Repeater {
+                    model: p3.views
+                    AbstractButton {
+                        id: vi
+                        width: 178; height: 32
+                        hoverEnabled: true
+                        onClicked: { p3.show(modelData.v); viewMenu.close() }
+                        background: Rectangle { radius: 9; color: vi.hovered ? hub.raised : "transparent" }
+                        contentItem: Item {
+                            LabelText { anchors.left: parent.left; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.t; font.pixelSize: 12; color: modelData.v === p3.view ? hub.mintInk : hub.ink }
+                            NavIcon { visible: modelData.v === p3.view; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; name: "check"; color: hub.mintInk }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -266,6 +266,8 @@ Rectangle {
     property var padLocal: ({ focus: true, pads: [] })
     property var padRemote: ({ ageMs: -1 })
     property string padModel: "auto"
+    property var padColors: ({}) // 11.5: the colour of each 3D pad (Pad3D)
+    property bool pad3dBig: false
     property bool checking: false // 11.0: kept for the harness: opens "pad"
     onCheckingChanged: if (checking) section = "pad"
     property bool ownPadShow: false
@@ -340,30 +342,43 @@ Rectangle {
     // 9.3.2: theme and accent follow the panel (view.json through TogetherBridge)
     readonly property bool light: !!vyView && vyView.light === true
     readonly property color accent: vyView && /^#[0-9a-f]{6}$/i.test(vyView.accent || "") ? vyView.accent : "#9af4c0"
-    readonly property color bg: light ? "#f4f6f8" : "#101214"
-    readonly property color ink: light ? "#16191d" : "#f6f7fa"
-    readonly property color dim: light ? "#59616c" : "#acb4bf"
-    readonly property color sub: light ? "#3d4a46" : "#c5d3cf"
-    readonly property color line: light ? "#dde1e6" : "#2a2e33"
+    readonly property color bg: light ? "#eceef1" : "#0e0f11"
+    readonly property color ink: light ? "#121417" : "#f4f5f7"
+    readonly property color dim: light ? "#6a717b" : "#9aa1ab"
+    readonly property color sub: light ? "#3f454d" : "#c9ced6"
+    readonly property color line: light ? "#e1e4e9" : "#2a2d33"
     readonly property color mint: accent
+    // 11.5: the studio look: white paper on a soft grey room, hairlines, frosted glass
+    readonly property color paper: light ? "#ffffff" : "#17191d"
+    readonly property color raised: light ? "#eef0f3" : "#262a30"
+    readonly property color glass: light ? Qt.rgba(1, 1, 1, 0.78) : Qt.rgba(0.13, 0.14, 0.16, 0.78)
+    readonly property color hair: light ? "#e2e5ea" : "#2c3036"
     // accent as text: darker on the light theme to stay readable
     readonly property color mintInk: light ? Qt.darker(accent, 2.1) : accent
     function tone(c) { return light ? Qt.darker(c, 1.9) : c }
     readonly property bool slim: width - sideW < 820
     readonly property bool narrow: width - sideW < 600
+    // 11.5: a photo studio: a bright sweep in the middle of a soft grey room
     Canvas {
-        // Same soft glow as the Together panel (style.css, body background).
         anchors.fill: parent
-        property color glow: Qt.tint(hub.bg, Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.22 : 0.12))
-        onGlowChanged: requestPaint()
+        property color hi: hub.light ? "#fbfbfc" : "#202328"
+        property color tint: Qt.tint(hub.bg, Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.10 : 0.06))
+        onHiChanged: requestPaint()
+        onTintChanged: requestPaint()
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         onPaint: {
             const c = getContext("2d")
             c.reset()
-            const g = c.createRadialGradient(width*0.12, -120, 0, width*0.12, -120, Math.max(700, width*0.8))
-            g.addColorStop(0, glow); g.addColorStop(0.7, hub.bg); g.addColorStop(1, hub.bg)
-            c.fillStyle = g; c.fillRect(0, 0, width, height)
+            c.fillStyle = hub.bg; c.fillRect(0, 0, width, height)
+            const cx = hub.sideW + (width - hub.sideW) / 2, r = Math.max(width, height) * 0.75
+            c.save(); c.translate(cx, height * 0.32); c.scale(1.35, 1)
+            const g = c.createRadialGradient(0, 0, 0, 0, 0, r)
+            g.addColorStop(0, hi); g.addColorStop(0.55, Qt.tint(hub.bg, Qt.rgba(hi.r, hi.g, hi.b, 0.5))); g.addColorStop(1, hub.bg)
+            c.fillStyle = g; c.fillRect(-r * 2, -r * 2, r * 4, r * 4); c.restore()
+            const t = c.createLinearGradient(0, 0, width, 0)
+            t.addColorStop(0, tint); t.addColorStop(0.4, Qt.rgba(tint.r, tint.g, tint.b, 0)); t.addColorStop(1, Qt.rgba(tint.r, tint.g, tint.b, 0))
+            c.globalAlpha = 0.9; c.fillStyle = t; c.fillRect(0, 0, width, height * 0.6)
         }
     }
     Sidebar {
@@ -397,7 +412,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
-                LabelText { objectName: "sectionTitle"; text: hub.sectionTitle(); font.pixelSize: 24; font.weight: Font.DemiBold; font.letterSpacing: -0.5 }
+                LabelText { objectName: "sectionTitle"; text: hub.sectionTitle(); font.pixelSize: 30; font.weight: Font.Medium; font.letterSpacing: -0.9 }
                 Item { Layout.fillWidth: true }
                 // 10.2: a guest without the panel chooses the language here (view.json)
                 Btn { visible: hub.section === "play" && !hub.choosing && !hub.guestLive && !hub.ownLive; objectName:"backRoles"; text: hub.narrow ? hub.tr("Роли") : hub.tr("Сменить роль"); glyph:"layers"; flat:true; onClicked: { hub.owning = false; hub.guesting = false; hub.choosing = true } }
