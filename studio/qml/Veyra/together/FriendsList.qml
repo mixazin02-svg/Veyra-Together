@@ -7,7 +7,24 @@ import QtQuick.Window
 import ".."
 // 10.7: the friends on the start screen
 Column {
+    id: fl
     spacing: 10
+    // 11.2: ids already on screen. The list is read again every few seconds
+    // and its rows are built anew; only a friend who was not there before
+    // slides in (and glows once), the first fill shows everyone still.
+    property var known: null
+    function isNew(id) {
+        if (known === null) return false
+        return known[id] !== true
+    }
+    function remember() {
+        if (!hub.frLoaded) return
+        const k = {}
+        for (const f of (hub.fr.list || [])) k[f.id] = true
+        known = k
+    }
+    Connections { target: hub; function onFrChanged() { Qt.callLater(fl.remember) } }
+    Component.onCompleted: Qt.callLater(remember)
     RowLayout {
         width: parent.width; spacing: 10
         LabelText { text: hub.tr("Друзья"); font.pixelSize: 16; font.weight: Font.DemiBold }
@@ -30,8 +47,22 @@ Column {
     Repeater {
         model: hub.fr.list || []
         Rectangle {
+            id: row
             width: parent.width; height: 52; radius: 12
             color: hub.light ? "#f4f6f8" : "#111417"
+            border.color: hub.mint; border.width: 0
+            transform: Translate { id: slide }
+            Component.onCompleted: if (hub.motion && fl.isNew(modelData.id)) arrive.start()
+            SequentialAnimation {
+                id: arrive
+                ParallelAnimation {
+                    NumberAnimation { target: row; property: "opacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: slide; property: "x"; from: -26; to: 0; duration: 380; easing.type: Easing.OutBack }
+                    ScriptAction { script: row.border.width = 2 }
+                }
+                PauseAnimation { duration: 500 }
+                NumberAnimation { target: row; property: "border.width"; to: 0; duration: 600 }
+            }
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 8; spacing: 8
                 Rectangle {

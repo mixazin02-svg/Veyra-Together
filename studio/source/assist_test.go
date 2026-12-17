@@ -100,3 +100,26 @@ func TestAssistViewAndReport(t *testing.T) {
 		t.Fatal("crash note missing")
 	}
 }
+
+// TestViewMotion (11.2): "Меньше анимаций" is kept in view.json next to the
+// theme; the theme switch and the panel's view save keep it.
+func TestViewMotion(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	if string(viewMotion("")) != `{"less":false}` {
+		t.Fatal("default")
+	}
+	if string(viewMotion("less")) != `{"less":true}` {
+		t.Fatal("set")
+	}
+	setViewTheme("light")
+	rec := httptest.NewRecorder()
+	saveView(rec, httptest.NewRequest("POST", "/view", strings.NewReader(`{"theme":"dark","color":"9cc3ff"}`)))
+	if rec.Code != 200 || string(viewMotion("other")) != `{"less":true}` {
+		t.Fatal("lost", rec.Code)
+	}
+	if string(viewMotion("full")) != `{"less":false}` {
+		t.Fatal("unset")
+	}
+}

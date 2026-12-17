@@ -28,19 +28,19 @@ ColumnLayout {
         Grid {
             width: parent.width; columns: Math.max(2, Math.floor(width / 170)); columnSpacing: 18; rowSpacing: 14
             Stat { label: hub.tr("Маршрут"); value: hub.routeName }
-            Stat { label: hub.tr("Пинг"); value: hub.num(g.rtt || undefined, " мс") }
-            Stat { label: hub.tr("Кадры в секунду"); value: hub.num(g.frames ? g.fps : undefined) }
+            Stat { label: hub.tr("Пинг"); value: hub.num(g.rtt || undefined, " мс"); grade: hub.grade(g.rtt, 40, 90) }
+            Stat { label: hub.tr("Кадры в секунду"); value: hub.num(g.frames ? g.fps : undefined); grade: g.frames ? hub.grade(-g.fps, -55, -30) : "" }
             Stat { label: hub.tr("Мбит/с"); value: hub.num(g.frames ? g.rate : undefined, "", 1) }
             Stat { label: hub.tr("Кадров получено"); value: hub.num(g.frames) }
             Stat { label: hub.tr("Кадров пропущено"); value: hub.num(g.frames ? g.skipped : undefined) }
             Stat { label: hub.tr("Кадр у владельца"); value: hub.num(g.ownerMs || undefined, " мс", 1) }
             Stat { label: hub.tr("Разброс пакетов"); value: hub.num(g.spreadMs || undefined, " мс", 1) }
             Stat { label: hub.tr("Ввод"); value: g.input === "native" ? hub.tr("прямой канал") : g.input === "panel" ? hub.tr("панель") : "—" }
-            Stat { label: hub.tr("Отклик ввода"); value: hub.num(g.inputRtt || undefined, " мс") }
+            Stat { label: hub.tr("Отклик ввода"); value: hub.num(g.inputRtt || undefined, " мс"); grade: hub.grade(g.inputRtt, 40, 90) }
             Stat { label: hub.tr("Опрос геймпада"); value: hub.num(g.pollHz || undefined, " Гц") }
             Stat { label: hub.tr("Частота ввода"); value: g.inRate ? g.inRate + hub.tr(" Гц") : hub.tr("авто") }
             Stat { label: hub.tr("Профиль"); value: hub.profileName(g.profile) }
-            Stat { label: hub.tr("Джиттер"); value: hub.num(g.diag ? g.diag.jitterMs : undefined, " мс", 1) }
+            Stat { label: hub.tr("Джиттер"); value: hub.num(g.diag ? g.diag.jitterMs : undefined, " мс", 1); grade: hub.grade(g.diag ? g.diag.jitterMs : undefined, 5, 15) }
             Stat { label: hub.tr("Окно потерь"); value: hub.num(g.diag ? g.diag.lossWaitMs : undefined, " мс") }
             Stat { label: hub.tr("Разрывы (NACK)"); value: g.diag ? g.diag.gaps + " / " + g.diag.gapSkips : "—" }
             Stat { label: hub.tr("FEC восстановил"); value: hub.num(g.diag ? g.diag.fec : undefined) }
@@ -60,7 +60,7 @@ ColumnLayout {
         Grid {
             width: parent.width; columns: Math.max(2, Math.floor(width / 170)); columnSpacing: 18; rowSpacing: 14
             Stat { label: hub.tr("Маршрут"); value: hub.routeName }
-            Stat { label: hub.tr("Пинг"); value: hub.num(o.rtt || undefined, " мс") }
+            Stat { label: hub.tr("Пинг"); value: hub.num(o.rtt || undefined, " мс"); grade: hub.grade(o.rtt, 40, 90) }
             Stat { label: hub.tr("Кодировщик"); value: o.encoder || "—" }
             Stat { label: hub.tr("Профиль"); value: hub.profileName(o.profile) }
             Stat { label: hub.tr("Отправляем"); value: o.vheight ? o.vheight + "p" + (o.vfps ? o.vfps : "") : "—" }

@@ -52,8 +52,19 @@ Column {
                    : pc.pressed ? hub.tr("Ввод обнаружен") : hub.tr("Нажмите любую кнопку"))
         }
     }
+    // 11.2: the drawing shakes while the vibration test runs
+    function shake() { if (hub.motion) shakeAnim.restart() }
     PadView {
+        id: padPic
         objectName: pc.remote ? "padRemote" : "padLocal"
+        transform: Translate { id: jolt }
+        SequentialAnimation {
+            id: shakeAnim
+            loops: 6
+            NumberAnimation { target: jolt; property: "x"; to: 3; duration: 25 }
+            NumberAnimation { target: jolt; property: "x"; to: -3; duration: 50 }
+            NumberAnimation { target: jolt; property: "x"; to: 0; duration: 25 }
+        }
         width: Math.min(parent.width, 560)
         anchors.horizontalCenter: parent.horizontalCenter
         model: pc.model

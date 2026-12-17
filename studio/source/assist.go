@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-const togetherVersion = "11.1.0-alpha.1"
+const togetherVersion = "11.2.0-alpha.1"
 
 const releasesAPI = "https://api.github.com/repos/mixazin02-svg/Veyra-Together/releases?per_page=8"
 const releasesPage = "https://github.com/mixazin02-svg/Veyra-Together/releases"
@@ -200,6 +200,7 @@ func saveView(w http.ResponseWriter, r *http.Request) {
 		v.Lang = "ru"
 	}
 	viewAccent.Store(v.Color)
+	v.Motion = readView().Motion // the panel does not know this setting
 	writeView(v)
 	fmt.Fprint(w, "ok")
 }
@@ -209,6 +210,7 @@ type viewFile struct {
 	Accent string `json:"accent"`
 	Color  string `json:"color"`
 	Lang   string `json:"lang"`
+	Motion string `json:"motion,omitempty"` // 11.2: "less" = fewer animations on the Qt screens
 }
 
 func writeView(v viewFile) {
@@ -241,6 +243,18 @@ func readView() viewFile {
 		}
 	}
 	return v
+}
+
+// viewMotion (11.2) reads and, with code "less" or "full", sets whether the
+// Qt screens keep their animations short and few.
+func viewMotion(code string) []byte {
+	v := readView()
+	if code == "less" || code == "full" {
+		v.Motion = map[string]string{"less": "less"}[code]
+		writeView(v)
+	}
+	out, _ := json.Marshal(map[string]bool{"less": v.Motion == "less"})
+	return out
 }
 
 // setViewLang switches the language from the Qt screen (10.2): a guest who

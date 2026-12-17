@@ -124,7 +124,7 @@ GridLayout {
             Row {
                 spacing: 18
                 Stat { label: hub.gs.friend ? hub.tr("Друг") : hub.tr("Комната"); value: hub.gs.friend || hub.gs.room || "—" }
-                Stat { label: hub.gs.resumed ? hub.tr("Сверка · ключ ✓") : hub.tr("Сверка"); value: hub.gs.check ? hub.gs.check.slice(0, 3) + " " + hub.gs.check.slice(3) : "······"; tint: hub.mintInk }
+                Stat { label: hub.gs.resumed ? hub.tr("Сверка · ключ ✓") : hub.tr("Сверка"); reveal: true; value: hub.gs.check ? hub.gs.check.slice(0, 3) + " " + hub.gs.check.slice(3) : "······"; tint: hub.mintInk }
                 Stat { label: "RTT"; value: (hub.gs.rtt ? hub.gs.rtt + hub.tr(" мс") : "—") + (hub.gs.relay ? " · " + hub.tr("через TURN") : "") }
             }
             Row {

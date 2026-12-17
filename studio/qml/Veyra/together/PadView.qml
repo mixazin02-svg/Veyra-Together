@@ -30,6 +30,7 @@ Item {
     Repeater {
         model: pv.roles
         Item {
+            id: part
             readonly property bool stick: index === 10 || index === 11
             readonly property bool trigger: index === 6 || index === 7
             readonly property var r: stick ? pv.art.caps[modelData] : pv.art.parts[modelData]
@@ -39,6 +40,16 @@ Item {
             width: r[2] * pv.k; height: r[3] * pv.k
             opacity: level > 0.03 ? (trigger ? 0.3 + 0.55 * level : 0.82) : 0
             visible: opacity > 0
+            // 11.2: a press lights at once (the check must not lag); a release
+            // fades, and a button pops a little as it goes down
+            readonly property bool on: level > 0.03
+            Behavior on opacity { enabled: hub.motion; NumberAnimation { duration: part.on ? 0 : 240; easing.type: Easing.OutQuad } }
+            onOnChanged: if (on && !trigger && hub.motion) pop.restart()
+            SequentialAnimation {
+                id: pop
+                NumberAnimation { target: part; property: "scale"; to: 1.14; duration: 70; easing.type: Easing.OutQuad }
+                NumberAnimation { target: part; property: "scale"; to: 1; duration: 200; easing.type: Easing.OutBack }
+            }
             TintImage { anchors.fill: parent; source: pv.file(modelData); tint: pv.tint }
         }
     }

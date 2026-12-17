@@ -6,10 +6,35 @@ import QtQuick.Layouts
 import QtQuick.Window
 import ".."
 Column {
+    id: st
     property string label
     property string value
     property color tint: hub.ink
+    // 11.2: grade colours a number: "good", "warn" or "bad" (hub.grade)
+    property string grade: ""
+    // 11.2: reveal shows a code one character at a time (the check number)
+    property bool reveal: false
     spacing: 3
-    LabelText { text: parent.label; color: hub.dim; font.pixelSize: 12 }
-    LabelText { text: parent.value; color: parent.tint; font.pixelSize: 15; font.weight: Font.DemiBold }
+    // A value "12.5 мс" counts from the old number to the new one; anything
+    // that is not a single number ("—", "123 456", "720p60") is shown as is.
+    readonly property var parts: {
+        const m = /^(-?\d+(?:\.(\d+))?)(\D*)$/.exec(value)
+        return m ? { n: parseFloat(m[1]), d: m[2] ? m[2].length : 0, rest: m[3] } : null
+    }
+    property real shown: 0
+    property int chars: 0
+    property bool primed: false
+    Behavior on shown { enabled: hub.motion && st.primed; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+    NumberAnimation { id: typing; target: st; property: "chars"; from: 0; to: st.value.length; duration: 75 * st.value.length }
+    onPartsChanged: if (parts) shown = parts.n
+    onValueChanged: if (reveal && primed && hub.motion) typing.restart(); else chars = value.length
+    Component.onCompleted: { if (parts) shown = parts.n; chars = value.length; primed = true }
+    LabelText { text: st.label; color: hub.dim; font.pixelSize: 12 }
+    LabelText {
+        text: st.reveal ? st.value.slice(0, st.chars) : st.parts ? st.shown.toFixed(st.parts.d) + st.parts.rest : st.value
+        color: st.grade === "good" ? hub.mintInk : st.grade === "warn" ? (hub.light ? "#9a6a00" : "#e8b64c") : st.grade === "bad" ? (hub.light ? "#c0392b" : "#ff8a80") : st.tint
+        font.pixelSize: 15; font.weight: Font.DemiBold
+        font.family: st.reveal ? "Consolas" : "Segoe UI"
+        Behavior on color { enabled: hub.motion; ColorAnimation { duration: 300 } }
+    }
 }
