@@ -1,4 +1,4 @@
-# 3D-геймпады (11.5, корпуса 11.6)
+# 3D-геймпады (11.5, корпуса 11.6, курки и стики 11.6.3)
 
 Модели для экрана «Проверка геймпада» и главного экрана (`together/Pad3D.qml`).
 Это собственные упрощённые формы, построенные из функций расстояния (SDF):
@@ -29,7 +29,7 @@
 ```
 python -m venv venv && venv/bin/pip install numpy scikit-image scipy pyfqmr Pillow
 cd studio/pads3d
-../../venv/bin/python make_pads3d.py            # все модели, ~3–4 минуты
+../../venv/bin/python make_pads3d.py            # все модели, ~6–7 минут
 ../../venv/bin/python make_pads3d.py ps5 switch # только эти
 ../../venv/bin/python make_shadow.py
 ```
