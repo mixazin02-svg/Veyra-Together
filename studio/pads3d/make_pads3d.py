@@ -155,7 +155,7 @@ def sony_symbols(bx, by, sp):
     }
 
 
-def arrows(pad, dx, dy, mat, lift=1.6, size=1.0, glyphs=True):
+def arrows(pad, dx, dy, mat, lift=1.6, size=1.0, glyphs=True, hw=3.7):
     """Four separate direction buttons pointing out of (dx, dy)."""
     for role, ang in ((UP, 90), (RIGHT, 0), (DOWN, -90), (LEFT, 180)):
         a = np.radians(ang)
@@ -165,7 +165,7 @@ def arrows(pad, dx, dy, mat, lift=1.6, size=1.0, glyphs=True):
             c, s = np.cos(-a), np.sin(-a)
             u = (c * (x - dx) - s * (y - dy)) / size
             w = (s * (x - dx) + c * (y - dy)) / size
-            box = S.box2(u, w, 8.6, 0, 5.2, 3.7, 1.4)
+            box = S.box2(u, w, 8.6, 0, 5.2, hw, 1.4)
             return S.smax(box, np.abs(w) - (u - 1.6) * 1.0, 0.7) * size
         g = None
         if glyphs:
@@ -212,6 +212,46 @@ def shoulders(pad, cx_abs, corner, bump_y, bump_z, mat_b="core", mat_t="core", r
                 step=0.25, tris=1800, kind="trigger", role=rt, origin=(cx, yc + 15, zc - 4.5), angle=-16)
 
 
+def shell_shoulders(pad, top, bumper, trigger, mat_b="core", mat_t="core", angle=-16.0, round_=1.0, bridge=None):
+    """11.6: bumpers and triggers as curved shells that follow the body.
+
+    bumper / trigger: dict(x=(x0, x1), z=(z0, z1), y=ymin, off=(near, far)),
+    x measured outwards from the middle; trigger also takes pivot=(y, z)."""
+    body = pad.body
+
+    def piece(d):
+        (x0, x1), (z0, z1), ymin, (a, b) = d["x"], d["z"], d["y"], d["off"]
+
+        def f(p, s):
+            ax = p[:, 0] * s
+            region = np.maximum(np.maximum(x0 - ax, ax - x1), np.maximum(np.maximum(p[:, 2] - z1, z0 - p[:, 2]), ymin - p[:, 1]))
+            band = np.abs(body(p) - (a + b) / 2) - (b - a) / 2
+            return S.smax(band, region, round_)
+        return f
+
+    if bridge is not None:  # a fixed strip between the bumpers, so they read as one band along the top
+        f = piece(bridge)
+        (x0, x1), (z0, z1), ymin, (a, b) = bridge["x"], bridge["z"], bridge["y"], bridge["off"]
+        pad.add("topband", mat_b, lambda p: f(p, 1), (-x1 - 2, ymin - 2, z0 - 2), (x1 + 2, top + b + 2, z1 + 2), step=0.3, tris=1500)
+
+    for s, rb, rt in ((-1, LB, LT), (1, RB, RT)):
+        side = "L" if s < 0 else "R"
+        for d, nm, role, mat in ((bumper, "bumper", rb, mat_b), (trigger, "trigger", rt, mat_t)):
+            f = piece(d)
+            (x0, x1), (z0, z1), ymin, (a, b) = d["x"], d["z"], d["y"], d["off"]
+            lo = (min(s * x0, s * x1) - 2, ymin - 2, z0 - 2)
+            hi = (max(s * x0, s * x1) + 2, top + b + 2, z1 + 2)
+            cx = s * (x0 + x1) / 2
+            g = lambda p, f=f, s=s: f(p, s)
+            if nm == "bumper":
+                pad.add(nm + side, mat, g, lo, hi, step=0.25, tris=1600, kind="button", role=role,
+                        origin=(cx, top, (z0 + z1) / 2), dir=[0, 1, 0], press=0.8)
+            else:
+                py, pz = d["pivot"]
+                pad.add(nm + side, mat, g, lo, hi, step=0.25, tris=2000, kind="trigger", role=role,
+                        origin=(cx, py, pz), angle=angle)
+
+
 # ---------------------------------------------------------------------------
 # 11.6: the DualSense drawn again, closer to the real pad: a true front
 # outline, grips that are deeper than wide and lean back, swellings round the
@@ -223,7 +263,7 @@ DS_HALF = [(0, 40.6), (16, 40.8), (28, 40.7), (36, 39.2), (45, 37.6), (54, 36.2)
            (50.5, -50), (47, -43), (43.5, -35.5), (39.5, -30.5), (31, -28.3), (20, -27.3), (9, -26.4), (0, -26.2)]
 # the inner edge of the right white plate, from the top down to below the grip
 DS_PLATE = [(34.2, 46), (33.6, 38), (32.4, 28), (31.0, 17), (30.6, 9), (33.2, 3.5), (38.5, -2.5), (42.6, -9),
-            (45.2, -19), (48.6, -30), (53.0, -41), (57.6, -51), (61.0, -60), (63.5, -70), (95, -70), (95, 46)]
+            (47.2, -19), (51.4, -30), (55.8, -41), (60.2, -51), (63.4, -60), (65.5, -70), (95, -70), (95, 46)]
 
 
 def dualsense():
@@ -232,9 +272,10 @@ def dualsense():
     def body(p):
         x, y, z = p[:, 0], p[:, 1], p[:, 2]
         ax = np.abs(x)
-        mid = S.round_box(p, (0, 10, -1), (66, 31, 17), 15)
+        mid = S.round_box(p, (0, 10, -4), (66, 31, 20), 15)
+        mid = S.smax(mid, -(z + 18 + 0.002 * x * x), 8)  # the back deepens towards the grips
         k = 0.83  # the grips are deeper than wide
-        grip = S.round_cone(np.c_[ax, y, z * k], (62, -2, -9 * k), (66, -56, -27 * k), 21.0, 12.5)
+        grip = S.round_cone(np.c_[ax, y, z * k], (62, -2, -9 * k), (65, -51, -25 * k), 21.0, 12.5)  # thick, then a quick round end
         d = S.smin(mid, grip, 16)
         boss = S.ellipsoid(np.c_[ax, y, z], (25.6, -12, 1), (17, 15, 11))  # round the sticks
         d = S.smin(d, boss, 6)
@@ -248,18 +289,23 @@ def dualsense():
     box = ((-84, -68, -46), (84, 45, 18))
     plate = S.Outline(DS_PLATE, per=8)
 
-    def shell(p):  # the white plates: front and sides, not the dark underside
+    def core_region(p):  # dark: the front middle under the touchpad, the inner sides of the grips, the grip ends
         x, y, z = p[:, 0], p[:, 1], p[:, 2]
-        region = plate(np.abs(x), y)
-        under = -(z + 19 + 0.3 * np.maximum(-y - 8, 0))  # the dark back, leaning with the grips
-        return S.smax(S.smax(body(p) - 0.4, region, 0.4), under, 1.5)
+        zc = -5 - 0.3 * soft_lin(-y - 10, 6)
+        front = np.maximum(np.maximum(-plate(np.abs(x), y), y - 6), zc - z)
+        return np.minimum(front, y + 59.0)
+
+    def shell(p):  # the white shell: plates, top, back
+        return S.smax(body(p) - 0.4, -core_region(p), 0.5)
     pad.add("core", "core", body, *box, step=0.5, tris=9000)
     pad.add("shell", "shell", shell, *box, step=0.4, tris=14000)
 
     # the touchpad: wider at the top, a little proud of the dark frame round it
     tp = S.Outline(S.mirrored([(0, 40.2), (20, 40.3), (30.8, 39.4), (31.4, 36), (29.4, 20), (27.6, 7.5),
                                 (25.5, 5.2), (14, 4.9), (0, 4.8)]), per=6)
-    pad.add("touchpad", "shell", pad.on_surface(lambda x, y: tp(x, y), 1.2, 0.8), (-34, 2, -2), (34, 44, 20), step=0.16, tris=3000)
+    tpf = pad.on_surface(lambda x, y: tp(x, y), 1.2, 0.8)
+    flat = lambda p: S.smax(tpf(p), p[:, 2] - (16.9 - 0.0005 * p[:, 0] ** 2), 0.5)  # a flat pad, rolled only over the top
+    pad.add("touchpad", "shell", flat, (-34, 2, -2), (34, 44, 20), step=0.16, tris=3000)
     for s_ in (-1, 1):  # the light strips along its sides
         strip = S.Outline([(30.4, 39.6), (32.4, 39.4), (30.6, 20), (28.9, 7.2), (27.0, 6.2), (28.6, 20)], per=6)
         pad.add("light" + ("L" if s_ < 0 else "R"), "light", pad.on_surface(lambda x, y, s_=s_: strip(x * s_, y), 0.7, 0.25),
@@ -276,10 +322,12 @@ def dualsense():
     for role, (cx, cy, g) in sony_symbols(49.8, 11.0, 11.7).items():
         pad.button("btn%d" % role, "face", lambda x, y, cx=cx, cy=cy: S.circle2(x, y, cx, cy, 4.95), cx, cy, 5.5, 2.2, role,
                    glyph=lambda x, y, g=g, cx=cx, cy=cy: g(x, y, (cx, cy)))
-    arrows(pad, -49.8, 11.0, "face", lift=1.8, size=0.98)
-    pad.stick("stickL", -25.6, -11.0, LS, [0, 1], cap_r=9.3, height=10.0, dome=10.6)
-    pad.stick("stickR", 25.6, -11.0, RS, [2, 3], cap_r=9.3, height=10.0, dome=10.6)
-    shoulders(pad, 49.0, (31.0, -9.5), 40.0, -3.0, width=11.5)
+    arrows(pad, -49.8, 11.0, "face", lift=1.8, size=0.95, hw=4.6)
+    pad.stick("stickL", -25.6, -11.0, LS, [0, 1], cap_r=9.3, height=10.0, dome=11.6)
+    pad.stick("stickR", 25.6, -11.0, RS, [2, 3], cap_r=9.3, height=10.0, dome=11.6)
+    shell_shoulders(pad, 41.0,
+                    dict(x=(38.0, 61.0), z=(-5.0, 9.0), y=29.0, off=(0.2, 3.2)),
+                    dict(x=(38.5, 60.5), z=(-30.0, -7.0), y=24.0, off=(1.0, 7.5), pivot=(40.0, -6.0)))
     return pad
 
 
@@ -316,8 +364,8 @@ def dualshock4():
         x, y, z = p[:, 0], p[:, 1], p[:, 2]
         ax = np.abs(x)
         mid = S.round_box(p, (0, 6, -10), (63, 27, 17.5), 12)
-        k = 0.8
-        grip = S.round_cone(np.c_[ax, y, z * k], (55, -4, -15 * k), (57.5, -47, -21 * k), 19.0, 12.0)
+        k = 1.1  # the grips are about as deep as wide, and lean back
+        grip = S.round_cone(np.c_[ax, y, z * k], (53, -8, -12 * k), (57, -48, -22.5 * k), 19.0, 13.0)
         d = S.smin(mid, grip, 13)
         pods = S.circle2(ax, y, 49.9, 6.6, 17.6)  # the round pods under the buttons and the d-pad
         d = S.smax(d, np.minimum(out(x, y), pods), 3.0)
@@ -334,27 +382,32 @@ def dualshock4():
     print("ps4", flush=True)
     pad.add("shell", "shell", body, (-78, -62, -42), (78, 40, 12), step=0.45, tris=15000)
     tp = lambda x, y: S.box2(x, y, TP[0], TP[1], TP[2], TP[3], 3.0)
-    pad.add("touchpad", "core", pad.on_surface(tp, 0.6, 0.4), (-28, 2, -6), (28, 32, 10), step=0.16, tris=2600)
+    tpf = pad.on_surface(tp, 0.8, 0.4)
+    flat = lambda p: S.smax(tpf(p), p[:, 2] - (4.7 - 0.0005 * p[:, 0] ** 2 - 0.12 * np.maximum(p[:, 1] - 17, 0)), 0.4)
+    pad.add("touchpad", "core", flat, (-28, 2, -6), (28, 32, 10), step=0.16, tris=2600)
 
     def bar(p):  # the light bar along the top edge, behind the touchpad
         x, y, z = p[:, 0], p[:, 1], p[:, 2]
         band = np.abs(body(p) - 0.25) - 0.45
-        return S.smax(band, np.maximum(np.abs(x) - 23.5, np.maximum(np.abs(z + 13) - 6.5, 22 - y)), 0.5)
+        return S.smax(band, np.maximum(np.abs(x) - (21.5 + 0.25 * (z + 13)), np.maximum(np.abs(z + 13) - 3.2, 22 - y)), 0.5)
     pad.add("lightbar", "light", bar, (-27, 18, -24), (27, 34, -4), step=0.2, tris=1500)
-    dots = lambda x, y: np.min(np.stack([S.circle2(x, y, i * 2.6 + (1.3 if j % 2 else 0), -2.2 - j * 2.2, 0.62)
-                                          for j in range(2) for i in range(-3, 4) if not (j % 2 and i == 3)]), axis=0)
+    dots = lambda x, y: np.min(np.stack([S.circle2(x, y, i * 2.3 + (1.15 if j % 2 else 0), -1.0 - j * 2.0, 0.78)
+                                          for j in range(3) for i in range(-3 + j % 2, 3 + (0 if j % 2 else 1)) if abs(i) + j < 5]), axis=0)
     pad.add("speaker", "dark", pad.on_surface(dots, 0.4, 0.1), (-12, -7, -6), (12, 1, 12), step=0.1, tris=1300)
     pad.button("home", "face", lambda x, y: S.circle2(x, y, 0, -14.0, 4.3), 0, -14.0, 5, 1.0, HOME)
     for s_, role, nm in ((-1, VIEW, "share"), (1, MENU, "options")):
         pad.button(nm, "face", lambda x, y, s_=s_: S.box2(x, y, s_ * 32.0, 21.1, 1.6, 3.6, 1.5, s_ * -0.3),
                    s_ * 32.0, 21.1, 5, 1.0, role, press=0.6)
     for role, (cx, cy, g) in sony_symbols(49.9, 6.6, 11.5).items():
-        pad.button("btn%d" % role, "face", lambda x, y, cx=cx, cy=cy: S.circle2(x, y, cx, cy, 4.8), cx, cy, 5.4, 2.4, role,
+        pad.button("btn%d" % role, "face", lambda x, y, cx=cx, cy=cy: S.circle2(x, y, cx, cy, 5.2), cx, cy, 5.8, 2.4, role,
                    glyph=lambda x, y, g=g, cx=cx, cy=cy: g(x, y, (cx, cy)))
-    arrows(pad, -49.9, 6.6, "face", lift=1.7, size=0.95)
+    arrows(pad, -49.9, 6.6, "face", lift=1.7, size=1.0, hw=4.5)
     pad.stick("stickL", -25.0, -13.4, LS, [0, 1], cap_r=8.6, height=8.2)
     pad.stick("stickR", 25.0, -13.4, RS, [2, 3], cap_r=8.6, height=8.2)
-    shoulders(pad, 47.0, (28.0, -12.0), 33.5, -6.5, width=10.5)
+    shell_shoulders(pad, 34.9,
+                    dict(x=(37.5, 57.5), z=(-11.0, -1.0), y=27.0, off=(0.2, 3.0)),
+                    dict(x=(37.0, 56.0), z=(-28.0, -12.5), y=22.0, off=(1.0, 6.5), pivot=(34.0, -12.0)),
+                    mat_b="shell", mat_t="shell", round_=2.5)
     return pad
 
 
@@ -379,12 +432,12 @@ def offset2(name, switch=False):
     def body(p):
         x, y, z = p[:, 0], p[:, 1], p[:, 2]
         ax = np.abs(x)
-        zb = -11 - 0.4 * soft_lin(y + 14, 6) - 0.004 * x * x  # the back deepens towards the triggers
+        zb = -11 - 0.4 * soft_lin(y + 14, 6) - 0.002 * x * x  # the back deepens towards the triggers
         mid = S.smax(S.round_box(p, (0, 4, -12), (64, 40, 25), 14), zb - z, 8)
         k = 0.78 if switch else 0.75
         # grips of an even depth that lean back towards the bottom, and the
         # trigger housings behind the top corners: a banana seen from the side
-        grip = S.round_cone(np.c_[ax, y, z * k], (52, -4, -8 * k), (62 if not switch else 63, -54, -20 * k), 15.5, 15.0)
+        grip = S.round_cone(np.c_[ax, y, z * k], (52, -4, -8 * k), (63 if not switch else 63, -58, -19 * k), 15.5, 10.5 if not switch else 12.5)
         d = S.smin(mid, grip, 14)
         housing = S.ellipsoid(np.c_[ax, y, z], (46, 25, -24), (14, 14, 16))
         d = S.smin(d, housing, 9)
@@ -409,8 +462,7 @@ def offset2(name, switch=False):
         dp = (-20.5, -14.5)
     else:
         hy = 26.6
-        pad.button("home", "core", lambda x, y: S.circle2(x, y, 0, hy, 7.2), 0, hy, 8, 1.2, HOME,
-                   glyph=lambda x, y: np.minimum(S.ring2(x, y, 0, hy, 4.3, 0.42), S.circle2(x, y, 0, hy, 1.2)), glyph_mat="glyph")
+        pad.button("home", "core", lambda x, y: S.circle2(x, y, 0, hy, 6.6), 0, hy, 8, 1.2, HOME)
         pad.button("view", "core", lambda x, y: S.circle2(x, y, -11.1, 10.6, 3.1), -11.1, 10.6, 4, 1.2, VIEW,
                    glyph=lambda x, y: np.minimum(np.abs(S.box2(x, y, -11.5, 11.0, 1.0, 0.8, 0.1)) - 0.22, np.abs(S.box2(x, y, -10.7, 10.2, 1.0, 0.8, 0.1)) - 0.22))
         pad.button("menu", "core", lambda x, y: S.circle2(x, y, 11.1, 10.6, 3.1), 11.1, 10.6, 4, 1.2, MENU,
@@ -429,8 +481,14 @@ def offset2(name, switch=False):
         cross_dpad(pad, *dp, size=1.2, base_r=13.6)
     pad.stick("stickL", *sticks[0], LS, [0, 1], cap_r=9.4, height=10.5, dome=10.6)
     pad.stick("stickR", *sticks[1], RS, [2, 3], cap_r=9.4, height=10.5, dome=10.6)
-    shoulders(pad, 40.5, (31.0, -18.0), top - 4.0, -7.0, mat_b="core", mat_t="core",
-              reach=(-0.4, 1.15), width=13.0)
+    shell_shoulders(pad, top,
+                    dict(x=(20.0, 57.5), z=(-15.5, 2.5), y=27.0, off=(0.2, 3.4)),
+                    dict(x=(35.5, 57.5), z=(-42.0, -16.5), y=22.0, off=(1.2, 7.0), pivot=(40.0, -16.0)),
+                    mat_b="core", mat_t="core",
+                    bridge=None if switch else dict(x=(-19.6, 19.6), z=(-15.5, 1.5), y=30.0, off=(0.2, 2.6)))
+    for i, (sx_, sy_) in enumerate([] if switch else sticks):  # light rims round the stick holes
+        rim = lambda x, y, sx_=sx_, sy_=sy_: S.ring2(x, y, sx_, sy_, 12.4, 0.9)
+        pad.add("rim%d" % i, "shell", pad.on_surface(rim, 0.9, 0.5), (sx_ - 14, sy_ - 14, -10), (sx_ + 14, sy_ + 14, 20), step=0.15, tris=1600)
     return pad
 
 
