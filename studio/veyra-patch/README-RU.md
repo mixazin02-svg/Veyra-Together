@@ -1,6 +1,8 @@
 # Поток Together в движке Veyra (Zero Copy, 11.0)
 
 Патч `together-stream.patch` к Veyra 2.2.6 ([Likely7/Veyra-NRVideo](https://github.com/Likely7/Veyra-NRVideo), тег `v2.2.6`, GPL-3.0; с 11.8, до этого — 2.2.5; патч ложится на обе версии).
+
+С 11.8 добавлен `vfg-amd-stub.patch`: в Veyra 2.2.6 заглушка `VfgAmdDmlBackend::copyOutput()` для сборки без ONNX Runtime DirectML (так собирают и этот движок, и `windows-build.yml` самой Veyra) объявлена со старым списком параметров и не компилируется. Патч только исправляет её сигнатуру. Пробный движок, как и раньше, собирается без ONNX Runtime DirectML: «оптимизированное» дорисовывание кадров VFG через DirectML и RIFE в нём недоступны, в официальном exe они есть.
 Сборка: `.github/workflows/veyra-engine.yml` (шаги сборки Veyra взяты из её `windows-build.yml` без изменений).
 
 ## Зачем

@@ -168,7 +168,7 @@ jobs:
           7z x -bso0 engine-overlay.zip -ooverlay/Veyra-Together -y
           $src = 'overlay/Veyra-Together/Together-licenses/veyra-engine'
           New-Item -ItemType Directory -Force $src | Out-Null
-          Copy-Item studio/veyra-patch/together-stream.patch, studio/veyra-patch/README-RU.md, engine/BUILD-INFO.json, engine/COMPARE.txt, engine/VEYRA-LICENSE.txt $src
+          Copy-Item studio/veyra-patch/together-stream.patch, studio/veyra-patch/vfg-amd-stub.patch, studio/veyra-patch/README-RU.md, engine/BUILD-INFO.json, engine/COMPARE.txt, engine/VEYRA-LICENSE.txt $src
           if (Test-Path engine-licenses) { Copy-Item engine-licenses/* $src }
           Copy-Item studio/veyra-patch/ENGINE-RU.txt overlay/Veyra-Together
       - name: Upload the engine overlay (work branch only)

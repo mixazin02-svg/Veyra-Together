@@ -56,6 +56,10 @@ jobs:
         run: |
           git apply --check -v ../together/studio/veyra-patch/together-stream.patch
           git apply ../together/studio/veyra-patch/together-stream.patch
+          # 11.8: Veyra 2.2.6's stub for builds without ONNX Runtime DirectML
+          # (as this one and Veyra's own windows-build.yml) has the old copyOutput()
+          git apply --check -v ../together/studio/veyra-patch/vfg-amd-stub.patch
+          git apply ../together/studio/veyra-patch/vfg-amd-stub.patch
           git status --short
 
       - name: Stage pinned SDK headers and import libraries
@@ -200,7 +204,7 @@ jobs:
           $qt | Sort-Object -Unique | Set-Content -Encoding utf8 "$stage\QT-DEPENDENCIES.txt"
           # OpenSSL (Apache-2.0) is inside the exe: its notice goes with it.
           Copy-Item C:\v\installed\x64-windows-static\share\openssl\copyright "$stage\OPENSSL-LICENSE.txt"
-          Copy-Item ..\together\studio\veyra-patch\together-stream.patch $stage
+          Copy-Item ..\together\studio\veyra-patch\together-stream.patch, ..\together\studio\veyra-patch\vfg-amd-stub.patch $stage
           Copy-Item LICENSE "$stage\VEYRA-LICENSE.txt"
           [ordered]@{
             veyraTag = $env:VEYRA_TAG; veyraCommit = (git rev-parse HEAD); together = $env:GITHUB_SHA; runId = $env:GITHUB_RUN_ID
