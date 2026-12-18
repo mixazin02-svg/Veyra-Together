@@ -93,6 +93,7 @@ func fetchSmall(url string) ([]byte, error) {
 }
 
 var tagPattern = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[a-z]+\.\d+)?$`)
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var packHashPattern = regexp.MustCompile(`SHA-256 пакета обновления · ([0-9a-f]{64})`)
 
 type updateState struct {
@@ -194,6 +195,9 @@ func findPack(tag string) (packAsset, error) {
 			Name string `json:"name"`
 			Size int64  `json:"size"`
 			URL  string `json:"browser_download_url"`
+			// 11.7.1: GitHub's own SHA-256 of the file ("sha256:…"), for
+			// releases whose notes lack the line (11.5.2–11.7.0)
+			Digest string `json:"digest"`
 		} `json:"assets"`
 	}
 	if json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&rel) != nil || rel.Tag != tag || rel.Draft {
@@ -215,13 +219,19 @@ func findPack(tag string) (packAsset, error) {
 				return packAsset{}, errors.New("Неверный размер пакета.")
 			}
 			pack = packAsset{a.Name, a.URL, a.Size, notes}
+			if d, ok := strings.CutPrefix(a.Digest, "sha256:"); ok && sha256Hex.MatchString(d) {
+				if notes != "" && notes != d {
+					return packAsset{}, errors.New("Контрольная сумма в описании релиза не совпадает с GitHub. Пакет не установлен.")
+				}
+				pack.Hash = d
+			}
 		}
 	}
 	if pack.URL == "" {
 		return packAsset{}, errors.New("В релизе нет пакета обновления.")
 	}
 	if updateSignKey == "" {
-		if notes == "" {
+		if pack.Hash == "" {
 			return packAsset{}, errors.New("В описании релиза нет контрольной суммы пакета. Скачайте его вручную.")
 		}
 		return pack, nil

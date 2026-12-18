@@ -136,6 +136,34 @@ func TestOneClickUpdate(t *testing.T) {
 	if !strings.Contains(updateStatus().Error, "Контрольная сумма") || read("app/VeyraLink.dll") != "new link" {
 		t.Fatalf("%+v", updateStatus())
 	}
+	pack[len(pack)/2] ^= 0xff
+
+	// 11.7.1: no line in the notes, GitHub's digest of the asset is used;
+	// no line and no digest is refused; a digest that disagrees is refused
+	for _, c := range []struct{ body, digest, want string }{
+		{"notes", "sha256:" + hash, ""},
+		{"notes", "", "нет контрольной суммы"},
+		{"notes\nSHA-256 пакета обновления · " + hash, "sha256:" + strings.Repeat("0", 64), "не совпадает"},
+	} {
+		body, digest := c.body, c.digest
+		mux2 := http.NewServeMux()
+		srv2 := httptest.NewServer(mux2)
+		mux2.HandleFunc("/api/"+tag, func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]any{"tag_name": tag, "body": body, "assets": []map[string]any{
+				{"name": "Veyra-Together-99-Alpha-update.zip", "size": len(pack), "digest": digest,
+					"browser_download_url": srv2.URL + "/dl/" + tag + "/Veyra-Together-99-Alpha-update.zip"},
+			}})
+		})
+		releaseTagAPI, downloadPrefix = srv2.URL+"/api/", srv2.URL+"/dl/"
+		a, err := findPack(tag)
+		srv2.Close()
+		if c.want == "" && (err != nil || a.Hash != hash) {
+			t.Fatal(c.digest, a, err)
+		}
+		if c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			t.Fatal(c.want, err)
+		}
+	}
 }
 
 // TestSignedManifest (11.0): with a public key set, only a release whose
