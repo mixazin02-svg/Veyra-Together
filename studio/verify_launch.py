@@ -24,5 +24,9 @@ for i in [1,2]:
         if '[ERROR]' in line or 'StudioEntry' in line or 'StudioLocal' in line or 'stage=' in line:print(line[:320])
     check()
     print('All Together files unchanged on launch',i,flush=True)
-    if p.returncode or sentinel.exists() or 'stage=qml-load-start' not in text or any(v in text for v in ['StudioEntry.qml:', 'StudioLocal.qml:', 'no root object','TogetherHome is not a type']):fail.append(i)
+    # 11.8: Veyra 2.2.6 no longer deletes unlisted files in app/ (PortableCleanup.h:
+    # "Do not walk app/"), so the sentinel stays; 2.2.5 removed it.
+    stale=sentinel.exists() and json.loads(expected['app/package-manifest.json'])['version']=='2.2.5'
+    sentinel.unlink(missing_ok=True)
+    if p.returncode or stale or 'stage=qml-load-start' not in text or any(v in text for v in ['StudioEntry.qml:', 'StudioLocal.qml:', 'no root object','TogetherHome is not a type']):fail.append(i)
 assert not fail,fail
