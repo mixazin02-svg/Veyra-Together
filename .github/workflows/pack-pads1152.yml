@@ -1,0 +1,27 @@
+name: Pack 11.5.2 portable with custom gamepads
+on:
+  push:
+    branches: ['packaging/pads-1152']
+    paths: ['.github/workflows/pack-pads1152.yml', 'packaging/pads1152/**']
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          persist-credentials: false
+      - name: Fetch and verify published base, add models and check archive
+        working-directory: packaging/pads1152
+        run: |
+          set -eu
+          curl -fsSL --retry 3 'https://github.com/mixazin02-svg/Veyra-Together/releases/download/v11.5.2-alpha.1/Veyra-Together-11.5.2-Alpha-NVIDIA-win64-portable.zip' -o Veyra-Together-11.5.2-Alpha-NVIDIA-win64-portable-with-pads.zip
+          echo 'eee2030047b4f190178b8f287bc0795e02f104a5d7cb885af9515c95d1b3dcce  my-pads.zip' | sha256sum -c
+          python3 pack.py
+      - name: Add full ZIP without replacing existing assets
+        working-directory: packaging/pads1152
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v11.5.2-alpha.1 Veyra-Together-11.5.2-Alpha-NVIDIA-win64-portable-with-pads.zip
