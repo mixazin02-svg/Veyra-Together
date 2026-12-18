@@ -1,4 +1,4 @@
-name: Portable Together 11.6.3 Alpha
+name: Portable Together 11.7.0 Alpha
 # 11.0: side menu, profiles, pad charts, engine stream; the patched Veyra engine ships as an optional overlay
 on:
   push:
@@ -88,7 +88,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-11.6.3-Alpha-NVIDIA-win64-portable
+          name: Veyra-Together-11.7.0-Alpha-NVIDIA-win64-portable
           path: portable.zip
           retention-days: 14
           compression-level: 0
@@ -96,7 +96,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-11.6.3-Alpha-update
+          name: Veyra-Together-11.7.0-Alpha-update
           path: update-pack.zip
           retention-days: 14
           compression-level: 0
@@ -161,7 +161,7 @@ jobs:
         if: steps.engine.outputs.found == '1'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-11.6.3-engine-overlay
+          name: Veyra-Together-11.7.0-engine-overlay
           path: overlay
           retention-days: 14
       - name: Publish standalone ZIP
@@ -172,9 +172,9 @@ jobs:
           VT_SIGN_KEY: ${{ secrets.VT_SIGN_KEY }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          $file='Veyra-Together-11.6.3-Alpha-NVIDIA-win64-portable.zip'
-          $tag='v11.6.3-alpha.1'
-          $pack='Veyra-Together-11.6.3-Alpha-update.zip'
+          $file='Veyra-Together-11.7.0-Alpha-NVIDIA-win64-portable.zip'
+          $tag='v11.7.0-alpha.1'
+          $pack='Veyra-Together-11.7.0-Alpha-update.zip'
           Move-Item portable.zip $file
           Move-Item update-pack.zip $pack
           $hash=(Get-FileHash $file).Hash.ToLower()
@@ -182,7 +182,7 @@ jobs:
           Add-Content portable1151-notes.md "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
           $assets=@($file,$pack)
           # 11.0 Zero Copy trial: the patched engine, checked above, as an optional overlay
-          $overlay='Veyra-Together-11.6.3-Alpha-engine-overlay.zip'
+          $overlay='Veyra-Together-11.7.0-Alpha-engine-overlay.zip'
           if ('${{ steps.engine.outputs.found }}' -ne '1') { throw 'The engine overlay was not built' }
           Push-Location overlay
           7z a -tzip -mx=9 -bso0 (Join-Path $env:GITHUB_WORKSPACE $overlay) Veyra-Together
@@ -197,4 +197,4 @@ jobs:
             Pop-Location
             $assets+='update-manifest.json','update-manifest.json.sig'
           }
-          gh release create $tag @assets --target $env:GITHUB_SHA --prerelease --title "Veyra Together 11.6.3 Alpha · x64 · курки, стики и детали геймпадов" --notes-file portable1163-notes.md
+          gh release create $tag @assets --target $env:GITHUB_SHA --prerelease --title "Veyra Together 11.7.0 Alpha · x64 · Xbox One и 360, подсветка, уведомления" --notes-file portable1170-notes.md

@@ -12,7 +12,7 @@ import (
 // into my-pads/Pad_<model>.qml + <model>.js next to Veyra.exe; the gamepad
 // check then shows it in place of the built-in one. The folder is outside
 // app/, so updates keep it.
-var myPadModels = []string{"series", "ps5", "ps4", "switch"}
+var myPadModels = []string{"series", "one", "x360", "ps5", "ps4", "switch"}
 
 type myPads struct {
 	Dir    string          `json:"dir"`

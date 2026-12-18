@@ -345,11 +345,25 @@ func (h *callHub) handle(pj *peerJS, m peerMsg) {
 		h.mu.Lock()
 		if id, ok := h.knocks[p.ConnectionID]; ok {
 			kind, _, _ := strings.Cut(p.ConnectionID, "-")
+			fresh := false
 			if _, was := h.calls[id]; !was && !h.seen[kind+id] {
 				h.alertSeq++
+				fresh = true
 			}
 			h.seen[kind+id] = true
 			h.calls[id] = friendCall{Kind: kind, Seen: time.Now()}
+			h.mu.Unlock()
+			if fresh { // 11.7: a Windows notification as well (notify.go)
+				name := ""
+				list, _, _ := h.friendsFn()
+				for _, f := range list {
+					if f.ID == id {
+						name = f.Name
+					}
+				}
+				h.notifyFriend(callNote(kind, name, notifyEnglish.Load()))
+			}
+			return
 		}
 		h.mu.Unlock()
 	case m.Type == "OFFER" && p.Label == knockLabel:
@@ -372,6 +386,9 @@ func (h *callHub) handle(pj *peerJS, m peerMsg) {
 		if len(h.requests) < 5 {
 			h.requests = append(h.requests, friendRequest{Conn: p.ConnectionID, Src: m.Src, Name: name, Pub: p.Pub, At: time.Now()})
 			h.alertSeq++
+			h.mu.Unlock()
+			h.notifyFriend(requestNote(name, notifyEnglish.Load()))
+			return
 		}
 		h.mu.Unlock()
 	case m.Type == "ANSWER" && p.Label == requestLabel:

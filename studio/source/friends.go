@@ -313,6 +313,7 @@ type friendCommand struct {
 	Name string `json:"name"`
 	On   *bool  `json:"on"`
 	Code string `json:"code"` // 11.3: a friend's code for friend-add
+	Lang string `json:"lang"` // 11.7: "en" or "ru", for the Windows notifications
 }
 
 // command serves the "friends…" ops for Qt.
@@ -321,6 +322,9 @@ func (h *friendHub) command(raw []byte) []byte {
 	json.Unmarshal(raw, &c)
 	switch c.Op {
 	case "friends":
+		if c.Lang != "" {
+			notifyEnglish.Store(c.Lang == "en")
+		}
 		friendCalls.start() // 11.3: the screens are open, knock on the friends' rooms
 	case "friend-add":
 		friendCalls.request(c.Code)

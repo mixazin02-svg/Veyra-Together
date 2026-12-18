@@ -489,6 +489,13 @@ XB_HALF = [(0, 43.6), (21.5, 43.6), (32.2, 42.9), (43, 40.1), (54.8, 35.1), (58,
            (61.4, 17), (63.6, 7), (67.8, -5), (72.6, -18.2), (76.1, -32), (77.2, -38.5), (77.4, -45.2), (76.4, -51.5),
            (73.6, -58), (70.9, -62), (67.5, -65.6), (64, -67.9), (60.2, -67), (56.6, -63.8), (50, -56.5), (42, -47.5),
            (35, -39.6), (30.5, -37.4), (22, -36.6), (13.8, -35.9), (0, -35.6)]
+# Xbox 360: lower and rounder in the middle (a plug on top), wide shoulders,
+# short round grips; taken off our own 2D picture (studio/qml/Veyra/pads/x360)
+X360_HALF = [(0, 33.6), (12, 33.6), (19, 33.9), (26, 34.6), (34, 36.1), (44, 37.2), (51, 36.8), (55.9, 35.5), (59.8, 33.4),
+             (62.5, 31.4), (65.5, 27.4), (68.1, 21.4), (70.2, 15.3), (72.5, 9.3), (74.4, 3.2), (76.0, -2.8), (77.3, -8.8),
+             (78.0, -14.9), (78.0, -22.9), (77.5, -29.0), (76.0, -37.3), (74.3, -45.9), (71.0, -54.6), (67.6, -60.4),
+             (63.2, -64.6), (59.2, -65.6), (55.4, -64.4), (51.7, -61.8), (44.1, -54.6), (37.3, -47.4), (29.3, -40.2),
+             (23.1, -36.6), (12, -34.2), (0, -33.6)]
 # a Pro-style pad: a flatter top, fuller and rounder grips, 152 mm wide
 SW_HALF = [(0, 41.5), (20, 41.6), (34, 41.0), (46, 39.2), (55, 36.0), (61, 31.0), (64.5, 24), (67, 14), (70, 2),
            (73.2, -12), (75.6, -26), (76.2, -38), (75.4, -48), (72.6, -56.5), (68.4, -62.2), (63, -64.8), (57.6, -63.8),
@@ -538,10 +545,14 @@ def xb_grip(ax, y, z):
     return k0 * (k0 - 1.0) / np.maximum(k1, 1e-6)  # an ellipse distance that keeps its slope near 1
 
 
-def offset2(name, switch=False):
-    out = S.Outline(S.mirrored(SW_HALF if switch else XB_HALF), per=8)
-    top = 41.5 if switch else 43.6
-    sticks = [(-37.5, 9.0), (20.5, -14.5)] if switch else [(-40.0, 8.9), (19.8, -12.3)]
+def offset2(name, kind="series"):
+    """Offset-stick pads: Xbox Series and One (one body), Xbox 360, Switch Pro."""
+    switch, x360 = kind == "switch", kind == "x360"
+    xb = kind in ("series", "one")
+    out = S.Outline(S.mirrored(SW_HALF if switch else X360_HALF if x360 else XB_HALF), per=8)
+    top = 41.5 if switch else 37.0 if x360 else 43.6
+    sticks = ([(-37.5, 9.0), (20.5, -14.5)] if switch else [(-46.0, -3.5), (22.5, -27.0)] if x360
+              else [(-40.0, 8.9), (19.8, -12.3)])
 
     def body(p):
         x, y, z = p[:, 0], p[:, 1], p[:, 2]
@@ -551,21 +562,28 @@ def offset2(name, switch=False):
         if switch:
             k = 0.78
             grip = S.round_cone(np.c_[ax, y, z * k], (52, -4, -8 * k), (63, -58, -19 * k), 15.5, 12.5)
+        elif x360:  # short, round and full
+            k = 0.8
+            grip = S.round_cone(np.c_[ax, y, z * k], (53, -6, -8 * k), (63, -52, -17 * k), 17.0, 13.5)
         else:
             grip = xb_grip(ax, y, z)
         d = S.smin(mid, grip, 14)
-        if switch:
+        if not xb:
             housing = S.ellipsoid(np.c_[ax, y, z], (46, 25, -24), (14, 14, 16))
             d = S.smin(d, housing, 9)
         d = S.smax(d, out(x, y), 3.5)
-        if not switch:
+        if x360:  # the battery pack clipped onto the back, a separate block with a seam round it
+            pack = S.round_box(p, (0, -7, -17.5), (22, 14, 5.5), 3.5)
+            d = S.smax(d, -np.maximum(np.abs(pack) - 0.4, -(d + 1.2)), 0.25)
+            d = np.minimum(d, pack)
+        if xb:
             cheek = S.ellipsoid(np.c_[ax, y, z], (58.5, 30, -28), (7, 15, 14.5))  # the outer wall beside LT/RT
             d = S.smin(d, S.smax(cheek, out(x, y), 2.0), 12)
             slot = S.round_box(np.c_[ax, y, z], (46.5, 46, -27.5), (11.4, 19.5, 14), 1.5)  # where LT/RT swing
             d = S.smax(d, -slot, 1.5)
             door = S.box2(x, y, 0, -8, 29, 38, 7)  # the battery door: a fine seam on the back
             d = S.smax(d, -np.maximum(np.abs(door) - 0.45, np.maximum(z + 12, -(d + 1.0))), 0.25)
-        zf = 12 - 0.0008 * x * x - (0.2 if switch else 0.11) * soft_lin(-y - 8, 6) - 0.6 * soft_lin(y - (top - 19.5), 4)
+        zf = 12 - 0.0008 * x * x - (0.11 if xb else 0.2) * soft_lin(-y - 8, 6) - 0.6 * soft_lin(y - (top - 19.5), 4)
         return S.smax(d, z - zf, 9)
 
     pad = Pad(name, body)
@@ -583,6 +601,24 @@ def offset2(name, switch=False):
         bx, by, sp = 38.5, 9.0, 9.4
         names = {A: "B", B: "A", X: "Y", Y: "X"}
         dp = (-20.5, -14.5)
+    elif x360:
+        # the big round guide button with its ring of light, Back and Start beside it
+        gy = 2.0
+        pad.button("home", "guide", lambda x, y: S.circle2(x, y, 0, gy, 7.2), 0, gy, 8.5, 1.6, HOME)
+        pad.add("ring", "light", pad.on_surface(lambda x, y: S.ring2(x, y, 0, gy, 9.1, 0.75), 0.5, 0.3),
+                (-11, gy - 11, -4), (11, gy + 11, 20), step=0.12, tris=1400)
+
+        def arrow(cx, cy, d):  # a small triangle pointing left (d=-1) or right (d=1)
+            return lambda x, y: np.maximum(-d * (x - cx) - 1.2, np.abs(y - cy) - 0.5 * (1.4 - d * (x - cx)))
+        for nm, role, cx in (("view", VIEW, -18.5), ("menu", MENU, 18.5)):
+            pad.button(nm, "core", lambda x, y, cx=cx: S.box2(x, y, cx, 2.3, 3.6, 2.6, 2.2), cx, 2.3, 4.5, 1.1, role,
+                       glyph=arrow(cx, 2.3, -1 if role == VIEW else 1))
+        # the plug on top, between the bumpers
+        pad.add("plug", "core", lambda p: S.round_box(p, (0, 34.5, -12), (12.5, 3.2, 6.0), 1.6),
+                (-15, 29, -20), (15, 40, -4), step=0.25, tris=700)
+        bx, by, sp = 48.2, 1.8, 10.8
+        names = {A: "A", B: "B", X: "X", Y: "Y"}
+        dp = (-23.7, -23.3)
     else:
         hy = 26.6
         pad.button("home", "core", lambda x, y: S.circle2(x, y, 0, hy, 6.6), 0, hy, 8, 1.2, HOME)
@@ -590,35 +626,52 @@ def offset2(name, switch=False):
                    glyph=lambda x, y: np.minimum(np.abs(S.box2(x, y, -11.5, 11.0, 1.0, 0.8, 0.1)) - 0.22, np.abs(S.box2(x, y, -10.7, 10.2, 1.0, 0.8, 0.1)) - 0.22))
         pad.button("menu", "core", lambda x, y: S.circle2(x, y, 11.1, 10.6, 3.1), 11.1, 10.6, 4, 1.2, MENU,
                    glyph=lambda x, y: np.minimum(np.minimum(S.seg2(x, y, 10.0, 11.5, 12.2, 11.5, 0.22), S.seg2(x, y, 10.0, 10.6, 12.2, 10.6, 0.22)), S.seg2(x, y, 10.0, 9.7, 12.2, 9.7, 0.22)))
-        pad.button("share", "core", lambda x, y: S.box2(x, y, 0, 1.9, 2.6, 1.6, 1.2), 0, 1.9, 4, 1.0, HOME)
+        if kind == "series":  # the One has no Share button
+            pad.button("share", "core", lambda x, y: S.box2(x, y, 0, 1.9, 2.6, 1.6, 1.2), 0, 1.9, 4, 1.0, HOME)
         bx, by, sp = 39.3, 10.2, 10.0
         names = {A: "A", B: "B", X: "X", Y: "Y"}
         dp = (-20.15, -14.75)
     pos = {A: (bx, by - sp), B: (bx + sp, by), X: (bx - sp, by), Y: (bx, by + sp)}
     for role, (cx, cy) in pos.items():
-        pad.button("btn%d" % role, "face", lambda x, y, cx=cx, cy=cy: S.circle2(x, y, cx, cy, 4.5), cx, cy, 5.1, 2.4, role,
-                   glyph=letter(names[role], cx, cy))
+        r_ = 5.0 if x360 else 4.5
+        pad.button("btn%d" % role, "face%d" % role if x360 else "face", lambda x, y, cx=cx, cy=cy, r_=r_: S.circle2(x, y, cx, cy, r_),
+                   cx, cy, r_ + 0.6, 2.4, role, glyph=letter(names[role], cx, cy))
     if switch:
         cross_dpad(pad, *dp, size=1.05, base_r=11.0)
+    elif x360:
+        cross_dpad(pad, *dp, size=1.2, base_r=13.0)
+    elif kind == "one":  # a plain plus in a shallow round well
+        cross_dpad(pad, *dp, size=1.15, base_r=11.5)
     else:
         cross_dpad(pad, *dp, size=1.2, base_r=13.6, full=True)
-    pad.stick("stickL", *sticks[0], LS, [0, 1], cap_r=9.4, height=10.5, dome=10.6)
-    pad.stick("stickR", *sticks[1], RS, [2, 3], cap_r=9.4, height=10.5, dome=10.6)
-    shell_shoulders(pad, top,
-                    dict(x=(20.0, 57.5), z=(-15.5, 2.5), y=27.0, off=(0.2, 3.4)),
-                    dict(x=(35.5, 57.5), z=(-52.0, -16.5), y=22.0, off=(1.2, 7.0), pivot=(40.0, -16.0)) if switch else None,
-                    mat_b="core", mat_t="core",
-                    bridge=None if switch else dict(x=(-19.6, 19.6), z=(-15.5, 1.5), y=30.0, off=(0.2, 2.6)))
-    if not switch:
+    if x360:  # concave caps with a ribbed rim, no skirt
+        pad.stick("stickL", *sticks[0], LS, [0, 1], cap_r=9.8, height=9.0)
+        pad.stick("stickR", *sticks[1], RS, [2, 3], cap_r=9.8, height=9.0)
+    else:
+        pad.stick("stickL", *sticks[0], LS, [0, 1], cap_r=9.4, height=10.5, dome=10.6)
+        pad.stick("stickR", *sticks[1], RS, [2, 3], cap_r=9.4, height=10.5, dome=10.6)
+    if x360:  # narrow separate bumpers, big triggers over the shoulders
+        shell_shoulders(pad, top,
+                        dict(x=(28.0, 57.0), z=(-14.5, 1.5), y=24.0, off=(0.2, 3.4)),
+                        dict(x=(36.0, 57.0), z=(-48.0, -15.5), y=19.0, off=(1.2, 7.5), pivot=(37.0, -15.0)),
+                        mat_b="core", mat_t="core")
+    else:
+        shell_shoulders(pad, top,
+                        dict(x=(20.0, 57.5), z=(-15.5, 2.5), y=27.0, off=(0.2, 3.4)),
+                        dict(x=(35.5, 57.5), z=(-52.0, -16.5), y=22.0, off=(1.2, 7.0), pivot=(40.0, -16.0)) if switch else None,
+                        mat_b="core", mat_t="core",
+                        bridge=None if switch else dict(x=(-19.6, 19.6), z=(-15.5, 1.5), y=30.0, off=(0.2, 2.6)))
+    if xb:
         profile_trigger(pad, XB_LT, (35.5, 57.5), (39.0, -30.0), angle=-12.0)  # the pivot sits high, over the finger
-    for i, (sx_, sy_) in enumerate([] if switch else sticks):  # light rims round the stick holes
+    for i, (sx_, sy_) in enumerate(sticks if kind == "series" else []):  # light rims round the stick holes
         rim = lambda x, y, sx_=sx_, sy_=sy_: S.ring2(x, y, sx_, sy_, 12.4, 0.9)
         pad.add("rim%d" % i, "shell", pad.on_surface(rim, 0.9, 0.5), (sx_ - 14, sy_ - 14, -10), (sx_ + 14, sy_ + 14, 20), step=0.15, tris=1600)
     return pad
 
 
 MODELS = {"ps5": dualsense, "ps4": dualshock4,
-          "series": lambda: offset2("series"), "switch": lambda: offset2("switch", switch=True)}
+          "series": lambda: offset2("series"), "one": lambda: offset2("one", "one"),
+          "x360": lambda: offset2("x360", "x360"), "switch": lambda: offset2("switch", "switch")}
 
 
 def studio_hdr(path, w=256, h=128):

@@ -40,7 +40,11 @@ Node {
             eulerRotation: d.kind === "stick" ? Qt.vector3d(pp.axis(d.ax[1]) * 17, pp.axis(d.ax[0]) * 17, 0)
                          : d.kind === "trigger" ? Qt.vector3d((d.angle || -20) * on, 0, 0)
                          : d.kind === "rock" ? Qt.vector3d(tiltX, tiltY, 0) : Qt.vector3d(0, 0, 0)
-            Behavior on eulerRotation { enabled: part.d.kind === "rock"; Vector3dAnimation { duration: 90 } }
+            // 11.7: a trigger glides between the ~30 states a second instead of stepping
+            Behavior on eulerRotation {
+                enabled: part.d.kind === "rock" || part.d.kind === "trigger"
+                Vector3dAnimation { duration: part.d.kind === "trigger" ? 45 : 90 }
+            }
             Behavior on position { enabled: !part.lit; Vector3dAnimation { duration: 120; easing.type: Easing.OutQuad } }
             Model {
                 geometry: ProceduralMesh {
@@ -52,9 +56,10 @@ Node {
                     readonly property string key: part.d.mat === "glyph" && pp.paint["glyph" + part.d.role] ? "glyph" + part.d.role : part.d.mat
                     baseColor: part.d.c || pp.paint[key] || "#888" // c: a fixed colour (cad_pads.py)
                     roughness: key === "shell" ? (pp.paint.shellRough !== undefined ? pp.paint.shellRough : 0.42)
-                             : key === "core" ? 0.55 : key === "face" ? 0.22 : key === "stickTop" ? 0.78 : key === "light" ? 0.3 : 0.5
-                    metalness: 0
-                    clearcoatAmount: key === "shell" || key === "face" ? 0.35 : 0
+                             : key === "core" ? 0.55 : key.startsWith("face") ? 0.22 : key === "stickTop" ? 0.78 : key === "light" ? 0.3
+                             : key === "guide" ? 0.28 : 0.5
+                    metalness: key === "guide" ? 0.55 : 0 // 11.7: the silver guide button of the 360
+                    clearcoatAmount: key === "shell" || key.startsWith("face") ? 0.35 : 0
                     clearcoatRoughnessAmount: 0.25
                     specularAmount: key === "stickTop" ? 0.15 : 0.5
                     emissiveFactor: key === "light" ? Qt.vector3d(pp.light.r * 0.9, pp.light.g * 0.9, pp.light.b * 0.9)

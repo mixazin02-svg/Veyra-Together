@@ -17,7 +17,7 @@ Item {
     property bool expanded: false
     property bool bare: false // 11.5: the hero of the home screen: no controls over it
     signal expand(bool on)
-    readonly property string geom: ({ series: "series", one: "series", x360: "series", ps5: "ps5", ps4: "ps4", switch: "switch" })[model] || "series"
+    readonly property string geom: ({ series: "series", one: "one", x360: "x360", ps5: "ps5", ps4: "ps4", switch: "switch" })[model] || "series"
     // 11.5: a model of your own from my-pads (mypads.go) wins over the built-in one
     property var broken: ({})
     readonly property bool mine: !!hub.myPads.models[geom] && !broken[geom]
@@ -45,6 +45,13 @@ Item {
             { t: hub.tr("Красный"), shell: "#c41f30", core: "#2b1316", face: "#2a1416", glyph: "#e4c2c6", glyph0: "#7ee08f", glyph1: "#ff8a8e", glyph2: "#9cc0ff", glyph3: "#ffd57a" },
             { t: hub.tr("Салатовый"), shell: "#c9dd3f", core: "#24261c", face: "#25261f", glyph: "#d8dca8", glyph0: "#46c25d", glyph1: "#e5484d", glyph2: "#3d7bff", glyph3: "#f2b632" }
         ],
+        // 11.7: the 360 has glossy coloured face buttons, light sticks on the white one and a silver guide
+        x360: [
+            { t: hub.tr("Белый"), shell: "#f1f2f4", core: "#c9ccd2", face: "#d8dbe0", glyph: "#f6f7f9", guide: "#b9bdc4", stick: "#d4d7dc", stickTop: "#c3c7cd",
+              face0: "#3fae49", face1: "#d8333c", face2: "#2f6fd6", face3: "#e9b725" },
+            { t: hub.tr("Чёрный"), shell: "#1e1f23", core: "#2b2d32", face: "#26272b", glyph: "#f0f1f3", guide: "#8d9199",
+              face0: "#2f8c3a", face1: "#b3262e", face2: "#2457ad", face3: "#c9971b" }
+        ],
         switch: [
             { t: hub.tr("Чёрный"), shell: "#2a2c31", core: "#17181b", face: "#1d1e22", glyph: "#c7cad0", shellRough: 0.25 },
             { t: hub.tr("Белый"), shell: "#eceef1", core: "#24262a", face: "#27292d", glyph: "#d0d3d9" },
@@ -53,6 +60,13 @@ Item {
         ]
     })
     readonly property var colors: palettes[geom] || palettes.series
+    // 11.7: models with a light (DualSense strips, DualShock 4 bar, the 360 ring) take a player colour
+    readonly property bool hasLight: geom === "ps5" || geom === "ps4" || geom === "x360"
+    readonly property var lights: [
+        { t: hub.tr("Акцент"), c: "" }, { t: hub.tr("Синий"), c: "#2f7bff" }, { t: hub.tr("Красный"), c: "#ff3b3b" },
+        { t: hub.tr("Зелёный"), c: "#36d66b" }, { t: hub.tr("Розовый"), c: "#ff5fb8" }
+    ]
+    readonly property color lightColor: hub.padLight !== "" ? hub.padLight : hub.mint
     readonly property int colorAt: Math.min(hub.padColors[geom] || 0, colors.length - 1)
     readonly property var paint: {
         const c = colors[colorAt], o = { stick: "#1f2024", stickTop: "#2a2b30", dark: "#0f1012", light: hub.mint }
@@ -172,7 +186,7 @@ Item {
         pad.item.st = Qt.binding(() => p3.st)
         pad.item.paint = Qt.binding(() => p3.paint)
         pad.item.accent = Qt.binding(() => hub.mint)
-        pad.item.light = Qt.binding(() => hub.mint)
+        pad.item.light = Qt.binding(() => p3.lightColor)
         pad.item.live = Qt.binding(() => p3.live)
     }
 
@@ -252,6 +266,34 @@ Item {
             }
         }
         LabelText { anchors.horizontalCenter: parent.horizontalCenter; text: p3.colors[p3.colorAt].t; font.pixelSize: 11; color: hub.dim }
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: p3.hasLight
+            spacing: 7
+            LabelText { anchors.verticalCenter: parent.verticalCenter; text: hub.tr("Подсветка"); font.pixelSize: 11; color: hub.dim }
+            Repeater {
+                model: p3.lights
+                AbstractButton {
+                    id: ld
+                    objectName: "padLight" + index
+                    width: 16; height: 16
+                    hoverEnabled: true
+                    Accessible.name: hub.tr("Подсветка") + ": " + modelData.t
+                    ToolTip.visible: hovered; ToolTip.text: modelData.t; ToolTip.delay: 300
+                    onClicked: hub.padLight = modelData.c
+                    background: Item {
+                        Rectangle { anchors.centerIn: parent; width: 16; height: 16; radius: 8; color: "transparent"; border.width: 1.5; border.color: hub.padLight === modelData.c ? hub.ink : "transparent" }
+                        Rectangle {
+                            anchors.centerIn: parent; width: 10; height: 10; radius: 5
+                            color: modelData.c !== "" ? modelData.c : hub.mint
+                            scale: ld.hovered ? 1.2 : 1
+                            Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 120 } }
+                        }
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                }
+            }
+        }
     }
     // the view menu, as a pill
     AbstractButton {

@@ -125,9 +125,19 @@ func (h *callHub) testCalls() map[string]string {
 	return out
 }
 
+// takeNotes returns and forgets the notifications shown so far (notify_other.go).
+func takeNotes() []desktopNote {
+	notesMu.Lock()
+	defer notesMu.Unlock()
+	n := notesShown
+	notesShown = nil
+	return n
+}
+
 // 11.3: «Позвать» and «Подключиться» reach the friend without a message.
 func TestFriendCallKnock(t *testing.T) {
 	fakePeerJS(t)
+	takeNotes()
 	knockEvery, callFresh = 150*time.Millisecond, 600*time.Millisecond
 	t.Cleanup(func() { knockEvery, callFresh = 5*time.Second, 13*time.Second })
 	key := randomHex(32)
@@ -153,6 +163,9 @@ func TestFriendCallKnock(t *testing.T) {
 		}
 	}()
 	waitFor(t, "a host call", 3*time.Second, func() bool { return hb.testCalls()["misha"] == "host" })
+	if n := takeNotes(); len(n) != 1 || n[0].body != "«Миша» зовёт поиграть." {
+		t.Fatal("11.7: one Windows notification for the call", n)
+	}
 	v := hb.view(b.list, b.code)
 	if c := v["calls"].([]callView); len(c) != 1 || c[0].Name != "Миша" || c[0].Kind != "host" || v["alert"].(int) != 1 {
 		t.Fatal(v)
@@ -172,6 +185,9 @@ func TestFriendCallKnock(t *testing.T) {
 	ha := testHub(&testFriends{me: "Миша", code: "AAAAAAAA"})
 	ha.want(key)
 	waitFor(t, "a want call", 3*time.Second, func() bool { return hb.testCalls()["misha"] == "want" })
+	if n := takeNotes(); len(n) != 1 || n[0].body != "«Миша» ждёт, когда вы покажете игру." {
+		t.Fatal("11.7: the want has its own text", n)
+	}
 	ha.unwant(key)
 	waitFor(t, "the want ends", 3*time.Second, func() bool { return len(hb.testCalls()) == 0 })
 	// During a session nobody is knocked.
