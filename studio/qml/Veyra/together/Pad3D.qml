@@ -33,8 +33,8 @@ Item {
             { t: hub.tr("Розовый"), shell: "#ec8fb5", core: "#1d1a1d", face: "#f3e6ec", glyph: "#a5939b" }
         ],
         ps4: [
-            { t: hub.tr("Чёрный"), shell: "#202126", core: "#141518", face: "#2a2c31", glyph: "#888", glyph0: "#7c9ce6", glyph1: "#e5585f", glyph2: "#d983c9", glyph3: "#43c39b" },
             { t: hub.tr("Белый"), shell: "#eceef1", core: "#1d1e22", face: "#2a2c31", glyph: "#888", glyph0: "#7c9ce6", glyph1: "#e5585f", glyph2: "#d983c9", glyph3: "#43c39b" },
+            { t: hub.tr("Чёрный"), shell: "#202126", core: "#141518", face: "#2a2c31", glyph: "#888", glyph0: "#7c9ce6", glyph1: "#e5585f", glyph2: "#d983c9", glyph3: "#43c39b" },
             { t: hub.tr("Синий"), shell: "#294c8f", core: "#141824", face: "#25324a", glyph: "#888", glyph0: "#9db6ee", glyph1: "#ef7a80", glyph2: "#e3a2d6", glyph3: "#6fd4b2" },
             { t: hub.tr("Красный"), shell: "#9c1b2a", core: "#1a1214", face: "#3a2025", glyph: "#888", glyph0: "#9db6ee", glyph1: "#ff9da2", glyph2: "#e3a2d6", glyph3: "#6fd4b2" }
         ],
@@ -165,6 +165,8 @@ Item {
             }
         }
     }
+    // 11.6: who made the model (CAD models used with their authors' permission)
+    readonly property var credit: pad.item && pad.item.pad && pad.item.pad.credit ? pad.item.pad.credit : null
     function bind() {
         if (!pad.item) return
         pad.item.st = Qt.binding(() => p3.st)
@@ -201,6 +203,16 @@ Item {
         IconBtn { glyph: "spin"; tip: hub.tr("Студия: медленное вращение"); on: p3.view === "studio"; onClicked: p3.show(p3.view === "studio" ? "front" : "studio") }
         IconBtn { glyph: "reset"; tip: hub.tr("Сбросить вид"); onClicked: p3.reset() }
         IconBtn { glyph: p3.expanded ? "shrink" : "expand"; tip: p3.expanded ? hub.tr("Обычный размер") : hub.tr("Крупно"); onClicked: p3.expand(!p3.expanded) }
+    }
+    LabelText {
+        objectName: "padCredit"
+        anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 14
+        visible: !!p3.credit && !p3.bare
+        text: p3.credit ? hub.tr("Модель: ") + p3.credit.by + (String(p3.credit.url || "").indexOf("grabcad") >= 0 ? " · GrabCAD" : "") : ""
+        font.pixelSize: 11; font.underline: credit.hovered && !!(p3.credit && p3.credit.url); color: hub.dim
+        ToolTip.visible: credit.hovered; ToolTip.text: p3.credit ? hub.tr("С разрешения автора, только для некоммерческого использования") + (p3.credit.url ? "\n" + p3.credit.url : "") : ""
+        HoverHandler { id: credit; cursorShape: p3.credit && p3.credit.url ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        TapHandler { onTapped: if (p3.credit && p3.credit.url) Qt.openUrlExternally(p3.credit.url) }
     }
     Column {
         anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 14

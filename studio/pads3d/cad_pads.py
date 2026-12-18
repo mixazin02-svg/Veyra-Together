@@ -167,6 +167,59 @@ def hexcol(c):
     return "#%02x%02x%02x" % tuple(int(max(0, min(1, x)) * 255 + 0.5) for x in c)
 
 
+def disc(name, cx, cy, z0, z1, r, n=48, rings=6):
+    """A plain round button: put in place of a logo (the models carry no
+    brand logos). Top and side have their own vertices, so the edge stays sharp.
+    z1 is a height, or a function (x, y) -> height for a top that follows a
+    curved surface."""
+    top_z = z1 if callable(z1) else (lambda x, y: np.full(np.shape(x), float(z1)))
+    a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    pts = [[cx, cy]] + [[cx + r * k / rings * np.cos(t), cy + r * k / rings * np.sin(t)] for k in range(1, rings + 1) for t in a]
+    pts = np.array(pts)
+    top = np.c_[pts, top_z(pts[:, 0], pts[:, 1])]
+    f = [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)]
+    for k in range(rings - 1):
+        b0, b1 = 1 + k * n, 1 + (k + 1) * n
+        for i in range(n):
+            j = (i + 1) % n
+            f += [(b0 + i, b1 + i, b1 + j), (b0 + i, b1 + j, b0 + j)]
+    rim = top[-n:]
+    side = np.concatenate([rim, np.c_[rim[:, :2], np.full(n, z0)]])
+    b = len(top)
+    for i in range(n):
+        j = (i + 1) % n
+        f += [(b + i, b + n + i, b + j), (b + j, b + n + i, b + n + j)]
+    v = np.concatenate([top, side])
+    return {"name": name, "v": v, "f": np.array(f, np.int64), "lo": v.min(0), "hi": v.max(0), "mid": np.array([cx, cy, (z0 + top[:, 2].max()) / 2])}
+
+
+def logo_disc(name, logo, pad=0.0, over=None, lift=0.35):
+    """A disc that covers the logo's parts (several parts allowed); pad widens
+    it over the logo's recess. With over (a part), the top follows that part's
+    front surface, lift mm above it, instead of standing out flat."""
+    lo = np.min([q["lo"] for q in logo], 0)
+    hi = np.max([q["hi"] for q in logo], 0)
+    c = (lo + hi) / 2
+    r = max(hi[:2] - lo[:2]) / 2 + pad
+    z1 = hi[2]
+    if over is not None:
+        # a plane through the front surface just around the disc (the logo
+        # hole itself has no surface); inner walls dropped by refitting
+        v = over["v"]
+        d = np.hypot(v[:, 0] - c[0], v[:, 1] - c[1])
+        ring = v[(d > r + 0.3) & (d < r + 2.5)]
+        def terms(x, y):  # a quadric: the surface around a button is curved
+            x, y = np.asarray(x) - c[0], np.asarray(y) - c[1]
+            return np.stack([x * x, y * y, x * y, x, y, np.ones_like(x)], -1)
+        k = None
+        for _ in range(3):
+            A = terms(ring[:, 0], ring[:, 1])
+            k = np.linalg.lstsq(A, ring[:, 2], rcond=None)[0]
+            ring = ring[ring[:, 2] > A @ k - 0.5]
+        z1 = lambda x, y, k=k: terms(x, y) @ k + lift
+    return disc(name, c[0], c[1], lo[2], z1, r)
+
+
 # ---------------------------------------------------------------------------
 # recipes: which part is what. Frame: x right, y up (to the shoulders),
 # z out of the face; millimetres; the pad roughly centred at (0, -11, -10).
@@ -199,10 +252,12 @@ def series(parts):
         spec = None
         if "Top Face Case" in n or "Bottom Face Case" in n or "Battery Case" in n:
             spec = dict(mat="shell", tris=24000)
-        elif "X-Box Logo 1" in n:
-            spec = dict(mat="face", kind="static")
+        elif "X-Box Logo 1" in n:  # the Xbox button: a plain disc instead of the logo
+            d = logo_disc("home", [p])
+            out.append((d, dict(mat="face", kind="button", role=16, dir=[0, 0, 1], press=0.6, o=d["mid"], tris=None)))
+            continue
         elif "X-Box Logo 2" in n:
-            spec = dict(mat="glyph")
+            continue  # the logo itself
         elif n.startswith(("Button 1", "Button 2", "Button 3")):
             role = {"Button 1": -1, "Button 2": ROLES["menu"], "Button 3": ROLES["view"]}[n[:8]]
             spec = dict(mat="core", kind="button", role=role, dir=[0, 0, 1], press=0.8)
@@ -332,6 +387,8 @@ def ps4(parts):
             out.append((p, dict(mat="shell", tris=30000)))
     for p in rest:
         size = p["hi"] - p["lo"]
+        if max(size) < 4 and p["mid"][1] > 25 and abs(p["mid"][0]) < 8:
+            continue  # the letters of the brand name above the light bar
         if "usb" in p["name"].lower() or max(size) < 4:
             out.append((p, dict(mat="dark", tris=600)))
         elif size[0] > 30 and size[1] > 20:  # the touchpad
@@ -344,8 +401,9 @@ def ps4(parts):
                                 o=[p["mid"][0], p["mid"][1], p["lo"][2] - 4])))
         elif p["mid"][1] > 5 and p["mid"][0] < -40:  # the up arrow is a solid of its own
             out.append((p, dict(mat="face", kind="button", role=ROLES["up"], dir=[0, 0, 1], press=0.9)))
-        elif abs(p["mid"][0]) < 1 and p["mid"][1] < -8 and size[0] > 7:  # the PS button
-            out.append((p, dict(mat="face", kind="button", role=16, dir=[0, 0, 1], press=0.6)))
+        elif abs(p["mid"][0]) < 1 and p["mid"][1] < -8 and size[0] > 7:  # the PS button: a plain disc, no logo
+            d = logo_disc("home", [p])
+            out.append((d, dict(mat="face", kind="button", role=16, dir=[0, 0, 1], press=0.6, o=d["mid"], tris=None)))
         else:
             out.append((p, dict(mat="dark", tris=1500)))
     return out
@@ -375,6 +433,7 @@ def ps5(parts):
                 hit |= m
         return [dict(p, f=p["f"][m], fid=p["fid"][m]) for m in (hit, ~hit) if m.any()]
 
+    logo = []
     sony = [("a", 49.8, -0.7), ("b", 61.5, 11.0), ("x", 38.1, 11.0), ("y", 49.8, 22.7)]
     dpad = [("up", -49.8, 19.1), ("down", -49.8, 2.9), ("left", -57.9, 11.0), ("right", -41.7, 11.0)]
 
@@ -431,13 +490,18 @@ def ps5(parts):
         elif abs(abs(mid[0]) - 37.4) < 1 and abs(mid[1] - 28.4) < 1:  # Create, Options
             spec = dict(mat="face", kind="button", role=ROLES["menu" if mid[0] > 0 else "view"], dir=[0, 0.08, 1], press=0.6,
                         o=[np.sign(mid[0]) * 37.4, 28.4, 13])
-        elif abs(mid[0]) < 6 and -14 < mid[1] < -5 and lo[2] > 6:  # the PS button (three pieces of the logo)
-            spec = dict(mat="face", kind="button", role=16, dir=[0, 0, 1], press=0.6, o=[0, -10, 8])
+        elif abs(mid[0]) < 6 and -14 < mid[1] < -5 and lo[2] > 6:  # the PS button is the logo itself
+            logo.append(p)
+            continue
         elif abs(mid[0]) < 5 and -21 < mid[1] < -18 and size[0] > 7:  # mute
             spec = dict(mat="face", kind="button", role=16, dir=[0, -0.42, 0.91], press=0.5)
         else:
             spec = dict(mat="dark", tris=1500)  # ports, rims under the buttons, the light under the PS button
         out.append((p, spec))
+    if logo:  # a plain round PS button in place of the logo
+        core = max(parts, key=lambda q: (q["hi"] - q["lo"])[0])
+        d = logo_disc("home", logo, pad=1.2, over=core)
+        out.append((d, dict(mat="core", kind="button", role=16, dir=[0, 0, 1], press=0.6, o=d["mid"], tris=None)))
     # the speaker holes go right through: a dark plate behind them, so the
     # inside of the white halves does not show through
     plate = np.array([[-8, -4.5, 9.3], [8, -4.5, 9.3], [8, 3.5, 9.3], [-8, 3.5, 9.3]], float)
@@ -479,17 +543,37 @@ def build(kind, path):
 
 
 def main():
-    kind, path, outdir = sys.argv[1:4]
+    """cad_pads.py RECIPE FILE OUTDIR [--by AUTHOR --url PAGE] [--bundled]
+
+    --by/--url: who made the CAD model, shown under the 3D view.
+    --bundled: write only <model>.js, for together/pad3d (its Pad_<model>.qml
+    is already there); without it the output is a my-pads folder."""
+    args = sys.argv[1:]
+    opt = {}
+    for k in ("--by", "--url"):
+        if k in args:
+            i = args.index(k)
+            opt[k] = args[i + 1]
+            del args[i:i + 2]
+    bundled = "--bundled" in args
+    if bundled:
+        args.remove("--bundled")
+    kind, path, outdir = args[:3]
     geom = "series" if kind.startswith("debug") else kind
     pad = build(kind, path)
+    if "--by" in opt:
+        pad["credit"] = {"by": opt["--by"], "url": opt.get("--url", ""), "terms": "non-commercial, with the author's permission"}
     os.makedirs(outdir, exist_ok=True)
     js = os.path.join(outdir, geom + ".js")
+    who = " by " + opt["--by"] if "--by" in opt else ""
     with open(js, "w") as f:
-        f.write("// made by studio/pads3d/cad_pads.py from %s; for personal use\n.pragma library\nvar pad = %s\n"
-                % (pad["source"], json.dumps(pad, separators=(",", ":"))))
-    with open(os.path.join(outdir, "Pad_%s.qml" % geom), "w") as f:
-        f.write("// made by studio/pads3d/cad_pads.py: a model of your own from my-pads\n"
-                "import QtQuick3D\nimport \"../app/qml/Veyra/together/pad3d\"\nimport \"%s.js\" as D\nPadParts { pad: D.pad }\n" % geom)
+        f.write("// made by studio/pads3d/cad_pads.py from %s%s; %s\n.pragma library\nvar pad = %s\n"
+                % (pad["source"], who, "non-commercial use only, with the author's permission (see MODELS-RU.md)" if bundled else "for personal use",
+                   json.dumps(pad, separators=(",", ":"))))
+    if not bundled:
+        with open(os.path.join(outdir, "Pad_%s.qml" % geom), "w") as f:
+            f.write("// made by studio/pads3d/cad_pads.py: a model of your own from my-pads\n"
+                    "import QtQuick3D\nimport \"../app/qml/Veyra/together/pad3d\"\nimport \"%s.js\" as D\nPadParts { pad: D.pad }\n" % geom)
     print("wrote", js, os.path.getsize(js) // 1024, "KB")
 
 
