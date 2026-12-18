@@ -2,7 +2,25 @@
 
 package main
 
-import "testing"
+import (
+	"sync"
+	"testing"
+)
+
+var (
+	notesMu    sync.Mutex
+	notesShown []desktopNote
+	inFront    bool
+)
+
+func init() {
+	noteHook = func(n desktopNote) {
+		notesMu.Lock()
+		notesShown = append(notesShown, n)
+		notesMu.Unlock()
+	}
+	frontHook = func() bool { return inFront }
+}
 
 // 11.7: the texts of the Windows notifications, and when none is shown.
 func TestNotifyTexts(t *testing.T) {

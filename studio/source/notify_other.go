@@ -4,19 +4,6 @@
 
 package main
 
-import "sync"
-
-// Off Windows there is no notification; the tests read what would be shown.
-var (
-	notesMu    sync.Mutex
-	notesShown []desktopNote
-	inFront    bool
-)
-
-func appInFront() bool { return inFront }
-
-func showNote(n desktopNote) {
-	notesMu.Lock()
-	notesShown = append(notesShown, n)
-	notesMu.Unlock()
-}
+// Off Windows there is no notification (the tests record them, notify_test.go).
+func appInFront() bool     { return false }
+func showNote(desktopNote) {}

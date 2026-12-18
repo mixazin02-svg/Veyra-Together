@@ -37,9 +37,23 @@ func requestNote(name string, en bool) desktopNote {
 	return desktopNote{"Veyra Together", "«" + name + "» хочет добавить вас в друзья."}
 }
 
+// The tests see the notifications here instead of on screen (notify_test.go).
+var (
+	noteHook  func(desktopNote)
+	frontHook func() bool
+)
+
 // notifyFriend shows n unless a session runs or Veyra is in front.
 func (h *callHub) notifyFriend(n desktopNote) {
-	if h.busyFn() || appInFront() {
+	front := appInFront
+	if frontHook != nil {
+		front = frontHook
+	}
+	if h.busyFn() || front() {
+		return
+	}
+	if noteHook != nil {
+		noteHook(n)
 		return
 	}
 	showNote(n)
