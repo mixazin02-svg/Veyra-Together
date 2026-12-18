@@ -5,7 +5,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 def merge(raw, files):
     m=json.loads(raw)
-    if m['version']!='2.2.5' or m['gpuPackage']!='NVIDIA': raise ValueError('Unsupported base')
+    if m['version'] not in ('2.2.5','2.2.6') or m['gpuPackage']!='NVIDIA': raise ValueError('Unsupported base')
     entries={r['path'].lower():r for r in m['files']}
     for path,b in files.items():
         assert path.startswith('app/') and '..' not in path.split('/')

@@ -70,7 +70,7 @@ Buttons…). `ps4` — модель DualShock 4, где кнопки сроще�
 
 ## Qt Quick 3D в сборке
 
-В Veyra 2.2.5 есть Qt 6.8.3, но без Qt Quick 3D. CI ставит модули `qtquick3d`
+В Veyra 2.2.5 и 2.2.6 есть Qt 6.8.3, но без Qt Quick 3D. CI ставит модули `qtquick3d`
 и `qtshadertools` той же версии и кладёт в `app/` модули QML `QtQuick3D` и
 `QtQuick3D.Helpers` с нужными DLL (`studio/stage_quick3d.py` находит их по
 импортам через dumpbin). `verify_runtime.py` проверяет, что модель PS5

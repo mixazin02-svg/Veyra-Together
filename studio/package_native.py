@@ -7,7 +7,8 @@ root=Path("Veyra-Together")
 stage=Path("stage6")
 with ZipFile('studio/repair/patch.zip') as old:
     updates={n:old.read(n) for n in old.namelist() if n!='app/package-manifest.json'}
-    original=old.read('app/package-manifest.json')
+# 11.8: the inventory is the base package's own (Veyra 2.2.6), Together's files merged in
+original=(root/'app/package-manifest.json').read_bytes()
 for name in ['VeyraLink.dll','Native6/ffmpeg.exe','Native6/ffplay.exe','Native6/LICENSE-FFmpeg.txt','Native6/Go-licenses.txt']:
     data=(stage/name).read_bytes()
     if name.endswith(('.dll','.exe')):
@@ -67,3 +68,19 @@ with ZipFile('update-pack.zip','w',ZIP_DEFLATED,compresslevel=9) as pack:
         if path.is_file():
             pack.write(path,'Veyra-Together/'+path.relative_to(root).as_posix())
     pack.write('studio/UPDATE-RU.txt','Veyra-Together/UPDATE-RU.txt')
+    # 11.8: an install on Veyra 2.2.5 also needs Veyra's own 2.2.6 files:
+    # every file of the package that differs from the 2.2.5 package (Veyra.exe,
+    # the player, its QML, shaders, Qt plug-ins, current-version.txt).
+    import hashlib, json
+    old=json.loads(Path('studio/veyra-base/2.2.5-files.json').read_text(encoding='utf8'))['files']
+    packed=set(pack.namelist())
+    veyra=0
+    for path in sorted(root.rglob('*')):
+        rel=path.relative_to(root).as_posix()
+        if not path.is_file() or 'Veyra-Together/'+rel in packed or rel.startswith(('Together-licenses/','runtime_local/','logs/')):
+            continue
+        if old.get(rel)!=hashlib.sha256(path.read_bytes()).hexdigest():
+            pack.write(path,'Veyra-Together/'+rel)
+            veyra+=1
+    assert 'Veyra-Together/app/veyra_qml_ui.exe' in pack.namelist() and 'Veyra-Together/current-version.txt' in pack.namelist(), 'no Veyra 2.2.6 files in the pack'
+    print('update pack: Veyra files changed since 2.2.5:',veyra)

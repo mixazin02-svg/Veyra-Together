@@ -1,6 +1,6 @@
 # Поток Together в движке Veyra (Zero Copy, 11.0)
 
-Патч `together-stream.patch` к Veyra 2.2.5 ([Likely7/Veyra-NRVideo](https://github.com/Likely7/Veyra-NRVideo), тег `v2.2.5`, GPL-3.0).
+Патч `together-stream.patch` к Veyra 2.2.6 ([Likely7/Veyra-NRVideo](https://github.com/Likely7/Veyra-NRVideo), тег `v2.2.6`, GPL-3.0; с 11.8, до этого — 2.2.5; патч ложится на обе версии).
 Сборка: `.github/workflows/veyra-engine.yml` (шаги сборки Veyra взяты из её `windows-build.yml` без изменений).
 
 ## Зачем
@@ -69,7 +69,7 @@ VeyraLink работает в процессе Veyra, поэтому pid у об
 
 ## Как попадает в сборку
 
-1. `veyra-engine.yml` собирает `veyra_qml_ui.exe` с патчем и сравнивает библиотеки с официальным пакетом 2.2.5.
+1. `veyra-engine.yml` собирает `veyra_qml_ui.exe` с патчем и сравнивает библиотеки с официальным пакетом 2.2.6.
    Официальный пакет собран автором у себя. FFmpeg там того же выпуска, но с другим набором модулей, а Dolby Vision называется `dolby_vision.dll`.
    Поэтому exe ставится вместе со своими библиотеками FFmpeg, `dovi.dll`, `fribidi-0.dll` и `z.dll`.
 2. `portable9.yml` берёт последний артефакт `veyra-together-engine`:

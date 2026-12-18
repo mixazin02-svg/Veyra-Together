@@ -1,11 +1,11 @@
 name: Veyra engine with the Together stream
 
-# 11.0 Zero Copy: builds Veyra 2.2.5 (Likely7/Veyra-NRVideo, GPL-3.0) with
+# 11.0 Zero Copy: builds Veyra 2.2.6 (Likely7/Veyra-NRVideo, GPL-3.0) with
 # studio/veyra-patch/together-stream.patch, so the engine encodes the shown
 # picture for Together on the GPU (TogetherStream). The build steps are
-# Veyra's own windows-build.yml at v2.2.5; only the checkout, the patch and
+# Veyra's own windows-build.yml at v2.2.6 (same as at v2.2.5); only the checkout, the patch and
 # the packaging differ. Output: veyra_qml_ui.exe and the libraries it was
-# built against, compared with the official 2.2.5 package.
+# built against, compared with the official 2.2.6 package.
 
 on:
   workflow_dispatch:
@@ -22,8 +22,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VEYRA_TAG: v2.2.5
-  VCPKG_COMMIT: 30ef65cad98f08e7197c9a1656fbd871bcb72f2d   # = vcpkg.json builtin-baseline at v2.2.5
+  VEYRA_TAG: v2.2.6
+  VCPKG_COMMIT: 30ef65cad98f08e7197c9a1656fbd871bcb72f2d   # = vcpkg.json builtin-baseline at v2.2.5 and v2.2.6
   QT_VERSION: '6.8.3'
   CARGO_C_VERSION: '0.10.26'
 
@@ -208,10 +208,10 @@ jobs:
             vcpkgCommit = $env:VCPKG_COMMIT; vcpkgPackages = (Get-Content C:\vcpkg-list.txt)
           } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 "$stage\BUILD-INFO.json"
 
-      - name: Compare with the official Veyra 2.2.5 package
+      - name: Compare with the official Veyra 2.2.6 package
         run: |
-          curl.exe -fsSL --retry 3 https://github.com/Likely7/Veyra-NRVideo/releases/download/v2.2.5/Veyra-2.2.5-NVIDIA-win64-portable.zip -o C:\base.zip
-          if ((Get-FileHash C:\base.zip).Hash -ne '33570e6958582fc73304f470ec5e0d1b88c1d7225cb042a5ee521b286eca5e4e') { throw 'Veyra checksum' }
+          curl.exe -fsSL --retry 3 https://github.com/Likely7/Veyra-NRVideo/releases/download/v2.2.6/Veyra-2.2.6-NVIDIA-win64-portable.zip -o C:\base.zip
+          if ((Get-FileHash C:\base.zip).Hash -ne 'c156812e48bbdd155b4da801c8dd465f14c44db457271d008be034ae6bfef971') { throw 'Veyra checksum' }
           7z x -y -bso0 C:\base.zip -oC:\base
           $root = (Get-ChildItem C:\base -Filter veyra_qml_ui.exe -Recurse | Select-Object -First 1).Directory.FullName
           $stage = 'C:\out\veyra-together-engine'
@@ -227,7 +227,7 @@ jobs:
           $qtBuilt = (Get-Item "$env:QT_ROOT_DIR\bin\Qt6Core.dll").VersionInfo.ProductVersion
           $rows += "Qt in the package $qtOfficial, built against $qtBuilt"
           if ([version]($qtOfficial -replace '[^0-9.].*$') -lt [version]($qtBuilt -replace '[^0-9.].*$')) { throw "Qt $qtOfficial in the package is older than $qtBuilt" }
-          $rows | Set-Content -Encoding utf8 "$stage\COMPARE-2.2.5.txt"
+          $rows | Set-Content -Encoding utf8 "$stage\COMPARE.txt"
           $rows | Write-Host
           Write-Host '--- Official package: DLLs at the top level'
           Get-ChildItem $root -Filter *.dll | Sort-Object Name | ForEach-Object { '{0,-34} {1,10}' -f $_.Name, $_.Length } | Write-Host
