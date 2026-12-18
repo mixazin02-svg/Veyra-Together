@@ -18,6 +18,9 @@ Item {
     property bool bare: false // 11.5: the hero of the home screen: no controls over it
     signal expand(bool on)
     readonly property string geom: ({ series: "series", one: "series", x360: "series", ps5: "ps5", ps4: "ps4", switch: "switch" })[model] || "series"
+    // 11.5: a model of your own from my-pads (mypads.go) wins over the built-in one
+    property var broken: ({})
+    readonly property bool mine: !!hub.myPads.models[geom] && !broken[geom]
 
     // colours of each kind; the light strip and the glow follow the accent
     readonly property var palettes: ({
@@ -154,9 +157,10 @@ Item {
                 position: p3.at.times(-1)
                 Loader3D {
                     id: pad
-                    source: "pad3d/Pad_" + p3.geom + ".qml"
+                    source: p3.mine ? hub.myPads.dir + "Pad_" + p3.geom + ".qml" : "pad3d/Pad_" + p3.geom + ".qml"
                     asynchronous: false
                     onLoaded: p3.bind()
+                    onStatusChanged: if (status === Loader3D.Error && p3.mine) { const b = Object.assign({}, p3.broken); b[p3.geom] = true; p3.broken = b }
                 }
             }
         }

@@ -8,6 +8,7 @@ import ".."
 Column {
     id: pc
     property bool remote: false // the owner: what reached this PC from the friend
+    Component.onCompleted: hub.loadMyPads() // 11.5: models just put into my-pads
     readonly property var entry: remote ? (hub.padRemote.ageMs >= 0 ? hub.padRemote : null) : hub.localPad
     readonly property string model: hub.padModel !== "auto" ? hub.padModel : remote ? "series" : hub.autoModel(entry)
     readonly property bool fresh: !remote || (hub.padRemote.ageMs >= 0 && hub.padRemote.ageMs < 1500)

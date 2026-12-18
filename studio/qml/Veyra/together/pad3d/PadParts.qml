@@ -29,13 +29,18 @@ Node {
             id: part
             required property var modelData
             readonly property var d: modelData
-            readonly property real on: pp.level(d.role)
-            readonly property bool lit: on > 0.04 && (d.kind === "button" || d.kind === "trigger" || d.kind === "stick")
+            // "rock": a one-piece d-pad (models from cad_pads.py) tilts toward the pressed side
+            readonly property real tiltX: d.kind === "rock" ? (pp.level(13) - pp.level(12)) * 5 : 0
+            readonly property real tiltY: d.kind === "rock" ? (pp.level(15) - pp.level(14)) * 5 : 0
+            readonly property real on: d.kind === "rock" ? Math.min(1, Math.abs(tiltX) + Math.abs(tiltY)) : pp.level(d.role)
+            readonly property bool lit: on > 0.04 && (d.kind === "button" || d.kind === "trigger" || d.kind === "stick" || d.kind === "rock")
             readonly property vector3d base: Qt.vector3d(d.o[0], d.o[1], d.o[2])
             readonly property real sink: d.kind === "button" ? (d.press || 1) * on : 0
             position: d.kind === "button" ? base.minus(Qt.vector3d(d.dir[0], d.dir[1], d.dir[2]).times(sink)) : base
             eulerRotation: d.kind === "stick" ? Qt.vector3d(pp.axis(d.ax[1]) * 17, pp.axis(d.ax[0]) * 17, 0)
-                         : d.kind === "trigger" ? Qt.vector3d((d.angle || -20) * on, 0, 0) : Qt.vector3d(0, 0, 0)
+                         : d.kind === "trigger" ? Qt.vector3d((d.angle || -20) * on, 0, 0)
+                         : d.kind === "rock" ? Qt.vector3d(tiltX, tiltY, 0) : Qt.vector3d(0, 0, 0)
+            Behavior on eulerRotation { enabled: part.d.kind === "rock"; Vector3dAnimation { duration: 90 } }
             Behavior on position { enabled: !part.lit; Vector3dAnimation { duration: 120; easing.type: Easing.OutQuad } }
             Model {
                 geometry: ProceduralMesh {
@@ -45,7 +50,7 @@ Node {
                 }
                 materials: PrincipledMaterial {
                     readonly property string key: part.d.mat === "glyph" && pp.paint["glyph" + part.d.role] ? "glyph" + part.d.role : part.d.mat
-                    baseColor: pp.paint[key] || "#888"
+                    baseColor: part.d.c || pp.paint[key] || "#888" // c: a fixed colour (cad_pads.py)
                     roughness: key === "shell" ? (pp.paint.shellRough !== undefined ? pp.paint.shellRough : 0.42)
                              : key === "core" ? 0.55 : key === "face" ? 0.22 : key === "stickTop" ? 0.78 : key === "light" ? 0.3 : 0.5
                     metalness: 0

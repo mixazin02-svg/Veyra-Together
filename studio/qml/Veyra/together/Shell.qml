@@ -33,7 +33,7 @@ Rectangle {
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "11.5 α"
+    readonly property string versionText: "11.5.1 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
@@ -48,6 +48,10 @@ Rectangle {
         try { lessMotion = JSON.parse(vyView.guest(JSON.stringify({ op: "motion", code: code || "" }))).less === true } catch (e) {}
     }
     onVyViewChanged: loadMotion("")
+    onNativeGuestChanged: if (nativeGuest) loadMyPads()
+    // 11.5: 3D gamepads of your own from my-pads next to Veyra.exe (mypads.go, studio/pads3d/cad_pads.py)
+    property var myPads: ({ dir: "", models: {} })
+    function loadMyPads() { const m = padRead("my-pads"); if (m && m.models) myPads = m }
     // a page or a role appears: fade in and rise a little
     function enter() { if (motion) pageIn.restart() }
     // the session went live, or control changed hands: a short glow on the hero

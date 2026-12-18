@@ -27,6 +27,32 @@ cd studio/pads3d
 ../../venv/bin/python make_shadow.py
 ```
 
+## Свои модели из CAD (11.5.1)
+
+`cad_pads.py` превращает CAD-модель геймпада (STEP или IGES) в такую же
+модель по частям, и её кнопки, стики, курки и крестовина двигаются от ввода.
+Результат кладётся в папку `my-pads` рядом с Veyra.exe, а не в репозиторий:
+CAD-модели с сайтов вроде GrabCAD обычно разрешены только для личного
+использования.
+
+```
+venv/bin/pip install numpy pyfqmr cadquery-ocp
+cd studio/pads3d
+../../venv/bin/python cad_pads.py series "Controller Model v32.step" ПУТЬ/Veyra-Together/my-pads
+../../venv/bin/python cad_pads.py ps4 playstation_com.STEP ПУТЬ/Veyra-Together/my-pads
+../../venv/bin/python cad_pads.py debug ФАЙЛ ПАПКА  # каждая деталь своим цветом, с номерами
+```
+
+Рецепты знают детали конкретных моделей. `series` — модель Xbox Series
+с деталями по именам (A, B, X, Y, Joystick, Direction Button, R and L
+Buttons…). `ps4` — модель DualShock 4, где кнопки срощены с корпусом: они
+вырезаются по граням в известных местах. Для другой модели нужен свой
+рецепт: смотрите `debug` и пишите правила по именам или координатам.
+
+Программа спрашивает VeyraLink (`{"op":"my-pads"}`, `mypads.go`), какие
+модели лежат в my-pads, и грузит `Pad_<модель>.qml`. Если файл битый,
+остаётся встроенная модель.
+
 ## Qt Quick 3D в сборке
 
 В Veyra 2.2.5 есть Qt 6.8.3, но без Qt Quick 3D. CI ставит модули `qtquick3d`
