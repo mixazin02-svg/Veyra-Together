@@ -161,12 +161,14 @@ def mirrored(half):
 
 class Outline:
     """Signed distance to a closed outline in the xy plane, kept on a fine
-    grid (exact distances to the polyline) and read back bilinearly."""
+    grid (exact distances to the polyline) and read back with cubic splines.
+    The polyline is dense (at least 16 points per span) so its corners do not
+    show as bands in the shading."""
 
     def __init__(self, pts, per=10, lo=(-95, -80), hi=(95, 60), step=0.2):
         from scipy.ndimage import map_coordinates
         self._mc = map_coordinates
-        poly = catmull(pts, per)
+        poly = catmull(pts, max(per, 16))
         a, b = poly, np.roll(poly, -1, axis=0)
         self.lo, self.step = np.asarray(lo, float), step
         xs = np.arange(lo[0], hi[0] + step, step)
@@ -175,16 +177,17 @@ class Outline:
         P = np.stack([X.ravel(), Y.ravel()], 1)
         d = np.full(len(P), np.inf)
         inside = np.zeros(len(P), bool)
-        for i in range(0, len(P), 20000):
-            q = P[i:i + 20000, None, :]
+        for i in range(0, len(P), 5000):
+            q = P[i:i + 5000, None, :]
             ab = b - a
             t = np.clip(np.sum((q - a) * ab, -1) / np.maximum(np.sum(ab * ab, -1), 1e-12), 0, 1)
             proj = a + t[..., None] * ab
-            d[i:i + 20000] = np.sqrt(np.min(np.sum((q - proj) ** 2, -1), 1))
+            d[i:i + 5000] = np.sqrt(np.min(np.sum((q - proj) ** 2, -1), 1))
             yq = q[..., 1]
             cross = ((a[:, 1] > yq) != (b[:, 1] > yq)) & (q[..., 0] < (b[:, 0] - a[:, 0]) * (yq - a[:, 1]) / (b[:, 1] - a[:, 1] + 1e-12) + a[:, 0])
-            inside[i:i + 20000] = np.sum(cross, 1) % 2 == 1
-        self.grid = np.where(inside, -d, d).reshape(X.shape).astype(np.float32)
+            inside[i:i + 5000] = np.sum(cross, 1) % 2 == 1
+        from scipy.ndimage import spline_filter
+        self.grid = spline_filter(np.where(inside, -d, d).reshape(X.shape), order=3).astype(np.float32)
         self.shape = X.shape
 
     def __call__(self, x, y):
@@ -192,7 +195,7 @@ class Outline:
         y = np.asarray(y, float)
         i = (x - self.lo[0]) / self.step
         j = (y - self.lo[1]) / self.step
-        v = self._mc(self.grid, [np.ravel(i), np.ravel(j)], order=1, mode="nearest").reshape(np.shape(x))
+        v = self._mc(self.grid, [np.ravel(i), np.ravel(j)], order=3, mode="nearest", prefilter=False).reshape(np.shape(x))
         # beyond the grid: add how far outside it the point is
         ox = np.maximum(np.maximum(-i, i - (self.shape[0] - 1)), 0) * self.step
         oy = np.maximum(np.maximum(-j, j - (self.shape[1] - 1)), 0) * self.step

@@ -424,6 +424,49 @@ SW_HALF = [(0, 41.5), (20, 41.6), (34, 41.0), (46, 39.2), (55, 36.0), (61, 31.0)
            (53.4, -60.2), (48.2, -52.5), (41.8, -43.2), (35.4, -36.6), (27, -33.6), (14, -32.2), (0, -31.8)]
 
 
+# The Xbox grip, swept down a curve: at each height y its cross-section is an
+# ellipse round (x, z) of half width w and half depth h. The grips keep about
+# 40 mm of depth all the way down while the centre slides back, then round off
+# quickly: from the side the pad is a banana, deep at the triggers and at the
+# grip ends and shallowest at the middle of the back. Sizes measured off a real
+# pad (calipers), the shape is ours.
+XB_GRIP = np.array([  # y, centre x, centre z, half width, half depth
+    (24, 50.0, -9.0, 6.0, 0.5),
+    (18, 51.0, -9.0, 9.0, 11.0),
+    (10, 52.0, -9.0, 12.0, 18.0),
+    (-4, 54.0, -8.5, 13.5, 18.5),
+    (-16, 56.0, -9.5, 16.0, 19.5),
+    (-28, 57.0, -12.5, 18.0, 20.0),
+    (-40, 59.0, -14.0, 18.0, 21.0),
+    (-46, 60.0, -15.5, 17.4, 20.5),
+    (-52, 62.3, -18.0, 14.3, 20.0),
+    (-55, 62.9, -18.7, 12.2, 19.7),  # from here the end rounds off: a quarter ellipse seen from the side
+    (-58, 63.4, -19.4, 10.2, 18.6),
+    (-61, 63.6, -20.0, 8.4, 16.9),
+    (-64, 63.6, -20.6, 6.4, 14.0),
+    (-66, 63.5, -20.9, 4.8, 11.0),
+    (-67.5, 63.5, -21.0, 3.4, 6.6),
+    (-68.5, 63.5, -21.0, 2.5, 0.3)])[::-1]
+
+
+_XB_SPLINE = []
+
+
+def xb_grip(ax, y, z):
+    if not _XB_SPLINE:  # smooth curves through the rows: a kink between rows would show as a band
+        from scipy.interpolate import PchipInterpolator
+        t = XB_GRIP
+        _XB_SPLINE.extend(PchipInterpolator(t[:, 0], t[:, i], extrapolate=False) for i in range(1, 5))
+    yc = np.clip(y, XB_GRIP[0, 0], XB_GRIP[-1, 0])
+    cx, cz, w, h = (f(yc) for f in _XB_SPLINE)
+    w = w + 1.0  # a touch wider: the outline trims the sides
+    h = np.maximum(h, 0.3)
+    dx, dz = ax - cx, z - cz
+    k0 = np.sqrt((dx / w) ** 2 + (dz / h) ** 2)
+    k1 = np.sqrt((dx / (w * w)) ** 2 + (dz / (h * h)) ** 2)
+    return k0 * (k0 - 1.0) / np.maximum(k1, 1e-6)  # an ellipse distance that keeps its slope near 1
+
+
 def offset2(name, switch=False):
     out = S.Outline(S.mirrored(SW_HALF if switch else XB_HALF), per=8)
     top = 41.5 if switch else 43.6
@@ -434,15 +477,16 @@ def offset2(name, switch=False):
         ax = np.abs(x)
         zb = -11 - 0.4 * soft_lin(y + 14, 6) - 0.002 * x * x  # the back deepens towards the triggers
         mid = S.smax(S.round_box(p, (0, 4, -12), (64, 40, 25), 14), zb - z, 8)
-        k = 0.78 if switch else 0.75
-        # grips of an even depth that lean back towards the bottom, and the
-        # trigger housings behind the top corners: a banana seen from the side
-        grip = S.round_cone(np.c_[ax, y, z * k], (52, -4, -8 * k), (63 if not switch else 63, -58, -19 * k), 15.5, 10.5 if not switch else 12.5)
+        if switch:
+            k = 0.78
+            grip = S.round_cone(np.c_[ax, y, z * k], (52, -4, -8 * k), (63, -58, -19 * k), 15.5, 12.5)
+        else:
+            grip = xb_grip(ax, y, z)
         d = S.smin(mid, grip, 14)
         housing = S.ellipsoid(np.c_[ax, y, z], (46, 25, -24), (14, 14, 16))
         d = S.smin(d, housing, 9)
         d = S.smax(d, out(x, y), 3.5)
-        zf = 12 - 0.0008 * x * x - 0.2 * soft_lin(-y - 8, 6) - 0.6 * soft_lin(y - (top - 19.5), 4)
+        zf = 12 - 0.0008 * x * x - (0.2 if switch else 0.11) * soft_lin(-y - 8, 6) - 0.6 * soft_lin(y - (top - 19.5), 4)
         return S.smax(d, z - zf, 9)
 
     pad = Pad(name, body)
@@ -483,7 +527,7 @@ def offset2(name, switch=False):
     pad.stick("stickR", *sticks[1], RS, [2, 3], cap_r=9.4, height=10.5, dome=10.6)
     shell_shoulders(pad, top,
                     dict(x=(20.0, 57.5), z=(-15.5, 2.5), y=27.0, off=(0.2, 3.4)),
-                    dict(x=(35.5, 57.5), z=(-42.0, -16.5), y=22.0, off=(1.2, 7.0), pivot=(40.0, -16.0)),
+                    dict(x=(35.5, 57.5), z=(-52.0, -16.5), y=22.0, off=(1.2, 7.0), pivot=(40.0, -16.0)),
                     mat_b="core", mat_t="core",
                     bridge=None if switch else dict(x=(-19.6, 19.6), z=(-15.5, 1.5), y=30.0, off=(0.2, 2.6)))
     for i, (sx_, sy_) in enumerate([] if switch else sticks):  # light rims round the stick holes
