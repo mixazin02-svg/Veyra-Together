@@ -40,7 +40,7 @@ Column {
     spacing: 10
     Row {
         spacing: 8
-        Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: pc.entry && pc.fresh ? hub.mint : "#a8b8b4" }
+        Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: pc.entry && pc.fresh ? hub.mint : hub.hair }
         LabelText {
             font.pixelSize: 14; font.weight: Font.DemiBold
             color: pc.entry && pc.fresh ? hub.mintInk : hub.dim
@@ -111,24 +111,25 @@ Column {
     LabelText { visible: pc.warn !== ""; width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.light ? "#9a5b00" : "#f3ca93"; text: pc.warn }
     Flow {
         width: parent.width; spacing: 6
-        Btn { flat: hub.padModel !== "auto"; implicitHeight: 34; text: hub.tr("Авто"); onClicked: hub.padModel = "auto" }
+        Btn { highlight: hub.padModel === "auto"; flat: hub.padModel !== "auto"; implicitHeight: 36; text: hub.tr("Авто"); onClicked: hub.padModel = "auto" }
         Repeater {
             model: ["series", "one", "x360", "ps5", "ps4", "switch"]
             AbstractButton {
                 id: chip
-                implicitWidth: chipRow.implicitWidth + 18; implicitHeight: 34
+                implicitWidth: chipRow.implicitWidth + 24; implicitHeight: 36
                 hoverEnabled: true
-                readonly property bool on: pc.model === modelData
+                readonly property bool on: hub.padModel === modelData
+                readonly property bool guessed: hub.padModel === "auto" && pc.model === modelData // 11.5.2: auto pick = outline only
                 ToolTip.visible: hovered; ToolTip.text: hub.padArt[modelData].name
                 Accessible.name: hub.padArt[modelData].name
                 onClicked: hub.padModel = modelData
-                background: Rectangle { radius: 10; color: chip.on ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.18) : "transparent"; border.color: chip.on ? hub.mint : chip.hovered ? hub.dim : hub.line }
+                background: Rectangle { radius: height / 2; color: chip.on ? hub.ink : chip.hovered ? hub.raised : "transparent"; border.color: chip.on || chip.guessed ? hub.ink : hub.hair; border.width: chip.visualFocus || chip.guessed ? 1.5 : 1 }
                 contentItem: Item {
                     Row {
                         id: chipRow
                         anchors.centerIn: parent; spacing: 6
-                        TintImage { anchors.verticalCenter: parent.verticalCenter; height: 20; width: hub.padArt[modelData].iconRatio * 20; source: Qt.resolvedUrl("../pads/" + modelData + "/icon.png"); tint: chip.on ? hub.mintInk : hub.ink }
-                        LabelText { anchors.verticalCenter: parent.verticalCenter; text: ({ series: "Series", one: "One", x360: "360", ps5: "PS5", ps4: "PS4", switch: "Switch" })[modelData]; font.pixelSize: 12; color: chip.on ? hub.mintInk : hub.sub }
+                        TintImage { anchors.verticalCenter: parent.verticalCenter; height: 20; width: hub.padArt[modelData].iconRatio * 20; source: Qt.resolvedUrl("../pads/" + modelData + "/icon.png"); tint: chip.on ? hub.paper : hub.ink }
+                        LabelText { anchors.verticalCenter: parent.verticalCenter; text: ({ series: "Series", one: "One", x360: "360", ps5: "PS5", ps4: "PS4", switch: "Switch" })[modelData]; font.pixelSize: 12; font.weight: chip.on || chip.guessed ? Font.DemiBold : Font.Normal; color: chip.on ? hub.paper : chip.guessed ? hub.ink : hub.sub }
                     }
                 }
             }

@@ -16,15 +16,13 @@ ColumnLayout {
     visible: hub.nativeGuest && !hub.sessionUp && (calls.length > 0 || requests.length > 0)
     Repeater {
         model: cb.calls
-        Rectangle {
+        Card {
             id: bar
             objectName: "callBar"
             Layout.fillWidth: true
-            Layout.preferredHeight: 64
-            radius: 14
+            Layout.preferredHeight: 68
+            radius: 20
             readonly property bool host: modelData.kind === "host"
-            color: Qt.tint(hub.light ? "#ffffff" : "#16191c", Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.16))
-            border.color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.5)
             opacity: 0
             transform: Translate { id: drop; y: -10 }
             Component.onCompleted: {
@@ -86,16 +84,17 @@ ColumnLayout {
     }
     Repeater {
         model: cb.requests
-        Rectangle {
+        Card {
             objectName: "requestBar"
             Layout.fillWidth: true
-            Layout.preferredHeight: 58
-            radius: 14
-            color: hub.light ? "#ffffff" : "#16191c"
-            border.color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.45)
+            Layout.preferredHeight: 62
+            radius: 20
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 10; spacing: 12
-                NavIcon { name: "friends"; color: hub.mintInk }
+                Rectangle {
+                    width: 34; height: 34; radius: 17; color: hub.raised
+                    NavIcon { anchors.centerIn: parent; name: "friends"; color: hub.ink }
+                }
                 LabelText {
                     Layout.fillWidth: true; elide: Text.ElideRight; font.weight: Font.DemiBold
                     text: "«" + modelData.name + "» " + hub.tr("хочет добавить вас в друзья")

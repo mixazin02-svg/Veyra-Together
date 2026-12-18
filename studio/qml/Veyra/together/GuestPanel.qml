@@ -47,6 +47,8 @@ GridLayout {
         id: sessionCard
         Layout.fillWidth: true
         Layout.preferredWidth: 1
+        Layout.fillHeight: !hub.slim // 11.5.2: as tall as the gamepad card next to it
+        Layout.alignment: Qt.AlignTop
         Layout.preferredHeight: Math.max(268, (hub.guestLive ? liveCol.implicitHeight : prepCol.implicitHeight) + 40)
         // before the session: code and connect
         Column {
@@ -65,7 +67,7 @@ GridLayout {
                 font.family: "Segoe UI"; font.pixelSize: invite || !text ? 15 : 26; font.weight: Font.DemiBold; font.letterSpacing: invite || !text ? 0 : 6
                 color: hub.ink
                 placeholderTextColor: hub.light ? "#b4bcc4" : "#4b525b"
-                background: Rectangle { radius: 12; color: hub.light ? "#f1f3f6" : "#0f1113"; border.color: codeField.activeFocus ? hub.mint : hub.line; border.width: codeField.activeFocus ? 2 : 1 }
+                background: Rectangle { radius: height / 2 > 30 ? 18 : height / 2; color: hub.raised; border.color: hub.ink; border.width: codeField.activeFocus ? 1.5 : 0 }
                 leftPadding: 16
                 onAccepted: connectBtn.clicked()
             }

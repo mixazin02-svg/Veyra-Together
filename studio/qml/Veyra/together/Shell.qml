@@ -33,7 +33,7 @@ Rectangle {
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "11.5.1 α"
+    readonly property string versionText: "11.5.2 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
@@ -420,16 +420,14 @@ Rectangle {
             }
             // 11.3: a friend calls, or asks to be added by code
             CallBanner { Layout.fillWidth: true }
-            Rectangle {
+            Card {
                 id: updateBar
                 objectName: "updateBar"
                 readonly property string phase: hub.up.state.phase
                 visible: (hub.section === "home" || hub.section === "updates") && !hub.guestLive && (phase === "ready" || hub.upBusy || !!hub.up.latest)
                 Layout.fillWidth: true
-                Layout.preferredHeight: 58
-                radius: 14
-                color: Qt.tint(hub.light ? "#ffffff" : "#16191c", Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.12))
-                border.color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.35)
+                Layout.preferredHeight: 62
+                radius: 20
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 10; spacing: 12
                     Item {
@@ -741,7 +739,7 @@ Rectangle {
                     spacing: 13
                     Row {
                         spacing: 8
-                        Rectangle { width:8; height:8; radius:4; anchors.verticalCenter: parent.verticalCenter; color: veyra.running ? hub.mint : "#a8b8b4" }
+                        Rectangle { width:8; height:8; radius:4; anchors.verticalCenter: parent.verticalCenter; color: veyra.running ? hub.mint : hub.hair }
                         LabelText { color: hub.sub; font.pixelSize:13; text: veyra.running ? hub.tr("Идёт воспроизведение") : veyra.hasSource ? hub.tr("Источник выбран") : hub.tr("Источник не выбран") }
                     }
                     LabelText { text: veyra.hasSource ? hub.tr("Вернуться к видео") : hub.tr("Играть с консоли"); font.pixelSize: hub.slim ? 27 : 36; font.weight: Font.DemiBold; font.letterSpacing: -0.7 }
@@ -760,13 +758,13 @@ Rectangle {
                                 spacing: 6
                                 Rectangle {
                                     width: 20; height: 20; radius: 10
-                                    color: modelData.done ? hub.mint : "transparent"
-                                    border.color: modelData.done ? hub.mint : "#6f8a82"
+                                    color: modelData.done ? hub.ink : "transparent"
+                                    border.color: modelData.done ? hub.ink : hub.dim
                                     anchors.verticalCenter: parent.verticalCenter
-                                    LabelText { anchors.centerIn: parent; text: modelData.done ? "✓" : modelData.n; font.pixelSize: 11; font.weight: Font.DemiBold; color: modelData.done ? "#0e2b1d" : hub.sub }
+                                    LabelText { anchors.centerIn: parent; text: modelData.done ? "✓" : modelData.n; font.pixelSize: 11; font.weight: Font.DemiBold; color: modelData.done ? hub.paper : hub.sub }
                                 }
-                                LabelText { text: modelData.t; font.pixelSize: 13; color: modelData.done ? hub.mintInk : hub.sub; anchors.verticalCenter: parent.verticalCenter }
-                                LabelText { visible: index < 2; text: "—"; color: "#5d6f69"; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter; leftPadding: 2; rightPadding: 2 }
+                                LabelText { text: modelData.t; font.pixelSize: 13; color: modelData.done ? hub.ink : hub.sub; anchors.verticalCenter: parent.verticalCenter }
+                                LabelText { visible: index < 2; text: "—"; color: hub.dim; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter; leftPadding: 2; rightPadding: 2 }
                             }
                         }
                     }
@@ -856,7 +854,8 @@ Rectangle {
             height: shown ? 58 : 8
             Behavior on height { enabled: hub.motion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             clip: true
-            color: hub.light ? "#ffffff" : "#121417"
+            color: hub.paper
+            Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: 1; color: hub.hair }
             HoverHandler {
                 id: barHover
                 onHoveredChanged: if (hovered) { bar.peek = true; peekOff.stop() } else peekOff.restart()
@@ -874,7 +873,7 @@ Rectangle {
                 anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 18; rightMargin: 12 }
                 height: 58
                 spacing: 14
-                Rectangle { width: 8; height: 8; radius: 4; color: hub.gs.armed ? hub.mint : "#a8b8b4" }
+                Rectangle { width: 8; height: 8; radius: 4; color: hub.gs.armed ? hub.mint : hub.hair }
                 LabelText {
                     Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 13; color: hub.sub
                     text: (hub.gs.armed ? hub.tr("Вы управляете") : hub.tr("Управление у владельца.")) + "  ·  " + (hub.gs.frames ? Math.round(hub.gs.fps) + hub.tr(" к/с · ") + (hub.gs.rate || 0).toFixed(1) + hub.tr(" Мбит/с") : hub.tr("ждём кадры")) + (hub.gs.rtt ? "  ·  RTT " + hub.gs.rtt + hub.tr(" мс") : "")

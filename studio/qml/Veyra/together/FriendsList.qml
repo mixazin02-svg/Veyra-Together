@@ -41,8 +41,8 @@ Column {
     }
     // 11.3: add a friend by code, no session needed (friendcall.go)
     Rectangle {
-        width: parent.width; height: codeRow.implicitHeight + 20; radius: 12
-        color: hub.light ? "#f4f6f8" : "#111417"
+        width: parent.width; height: codeRow.implicitHeight + 20; radius: 18
+        color: hub.raised
         Flow {
             id: codeRow
             anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 10 }
@@ -99,9 +99,9 @@ Column {
         model: hub.fr.list || []
         Rectangle {
             id: row
-            width: parent.width; height: 52; radius: 12
-            color: hub.light ? "#f4f6f8" : "#111417"
-            border.color: hub.mint; border.width: 0
+            width: parent.width; height: 56; radius: 18
+            color: hub.raised
+            border.color: hub.ink; border.width: 0
             transform: Translate { id: slide }
             Component.onCompleted: if (hub.motion && fl.isNew(modelData.id)) arrive.start()
             SequentialAnimation {
@@ -109,7 +109,7 @@ Column {
                 ParallelAnimation {
                     NumberAnimation { target: row; property: "opacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
                     NumberAnimation { target: slide; property: "x"; from: -26; to: 0; duration: 380; easing.type: Easing.OutBack }
-                    ScriptAction { script: row.border.width = 2 }
+                    ScriptAction { script: row.border.width = 1.5 }
                 }
                 PauseAnimation { duration: 500 }
                 NumberAnimation { target: row; property: "border.width"; to: 0; duration: 600 }
@@ -117,7 +117,7 @@ Column {
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 8; spacing: 8
                 Rectangle {
-                    width: 30; height: 30; radius: 15; color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.22)
+                    width: 34; height: 34; radius: 17; color: hub.paper
                     LabelText { anchors.centerIn: parent; text: (modelData.name || "?").slice(0, 1).toUpperCase(); color: hub.mintInk; font.weight: Font.DemiBold }
                 }
                 Column {

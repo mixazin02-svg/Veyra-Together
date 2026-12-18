@@ -22,7 +22,7 @@ ScrollView {
         font.family: "Consolas"; font.pixelSize: 11
         color: hub.ink
         placeholderTextColor: hub.light ? "#9aa3ad" : "#5d656e"
-        background: Rectangle { radius: 9; color: hub.light ? "#f1f3f6" : "#0f1113"; border.color: area.activeFocus ? hub.mint : hub.line }
+        background: Rectangle { radius: 14; color: hub.raised; border.width: area.activeFocus ? 1.5 : 0; border.color: hub.ink }
         onTextChanged: cb.copied = false
     }
 }

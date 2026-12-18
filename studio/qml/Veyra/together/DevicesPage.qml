@@ -21,14 +21,14 @@ ColumnLayout {
             model: hub.gs.pads || []
             Rectangle {
                 readonly property bool chosen: hub.gs.slot === modelData.slot || (hub.gs.slot < 0 && index === 0)
-                width: parent.width; height: 48; radius: 12
-                color: hub.light ? "#f4f6f8" : "#111417"
-                border.color: chosen ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.5) : "transparent"
+                width: parent.width; height: 52; radius: 18
+                color: chosen ? hub.paper : hub.raised
+                border.color: chosen ? hub.ink : "transparent"; border.width: 1.5
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 8; spacing: 10
-                    NavIcon { name: "pad"; color: parent.parent.chosen ? hub.mintInk : hub.sub }
+                    NavIcon { name: "pad"; color: parent.parent.chosen ? hub.ink : hub.sub }
                     LabelText { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.name || hub.tr("Геймпад") }
-                    LabelText { visible: parent.parent.chosen; text: hub.tr("выбран"); color: hub.mintInk; font.pixelSize: 12 }
+                    LabelText { visible: parent.parent.chosen; text: hub.tr("выбран"); color: hub.dim; font.pixelSize: 12; font.weight: Font.DemiBold }
                     Btn { visible: !parent.parent.chosen; flat: true; implicitHeight: 32; text: hub.tr("Выбрать"); onClicked: hub.guestCall({ op: "slot", slot: modelData.slot }) }
                 }
             }
