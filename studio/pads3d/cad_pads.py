@@ -12,6 +12,7 @@ model-sharing sites are for personal use only: keep them on your PC.
 
     python cad_pads.py series "Controller Model v32.step" OUT/my-pads
     python cad_pads.py ps4 playstation_com.STEP OUT/my-pads
+    python cad_pads.py ps5 "PS5 DUALSCENE CONTROLLER.STEP" OUT/my-pads
     python cad_pads.py debug FILE OUT  # every part in its own colour, numbered
 
 Needs numpy, pyfqmr and OpenCASCADE for Python (pip install cadquery-ocp).
@@ -173,13 +174,16 @@ def hexcol(c):
 ROLES = dict(a=0, b=1, x=2, y=3, lb=4, rb=5, lt=6, rt=7, view=8, menu=9, ls=10, rs=11, up=12, down=13, left=14, right=15)
 
 
-def place(parts, rot):
+def place(parts, rot, width=None):
+    """Turn into the frame below; width (mm) rescales models drawn too big."""
     R = np.asarray(rot, float)
     allv = np.concatenate([p["v"] for p in parts]) @ R.T
     lo, hi = allv.min(0), allv.max(0)
-    shift = np.array([0, -11, -10]) - (lo + hi) / 2
+    k = width / (hi - lo)[0] if width else 1.0
+    shift = np.array([0, -11, -10]) - k * (lo + hi) / 2
     for p in parts:
-        p["v"] = p["v"] @ R.T + shift
+        p["raw"] = p["v"].min(0), p["v"].max(0)  # bbox in the CAD file's own units
+        p["v"] = k * (p["v"] @ R.T) + shift
         p["lo"], p["hi"] = p["v"].min(0), p["v"].max(0)
         p["mid"] = (p["lo"] + p["hi"]) / 2
     return parts
@@ -346,6 +350,100 @@ def ps4(parts):
             out.append((p, dict(mat="dark", tris=1500)))
     return out
 
+PS5_WIDTH = 160.0  # the DualSense CAD model below is drawn about 6 times too big
+
+
+def face_area(p, mask):
+    v, f = p["v"], p["f"][mask]
+    return 0.5 * np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1).sum()
+
+
+def ps5(parts):
+    """DualSense (SolidWorks STEP, one product of 71 unnamed solids and
+    shells): the parts are told apart by where they are."""
+    parts = place(parts, np.eye(3), PS5_WIDTH)
+    out = []
+
+    def at(p, x, y, tol=1.5):
+        return abs(p["mid"][0] - x) < tol and abs(p["mid"][1] - y) < tol
+
+    def split(p, test):  # (faces passing test, the rest)
+        hit = np.zeros(len(p["f"]), bool)
+        for k in np.unique(p["fid"]):
+            m = p["fid"] == k
+            if test(p, m):
+                hit |= m
+        return [dict(p, f=p["f"][m], fid=p["fid"][m]) for m in (hit, ~hit) if m.any()]
+
+    sony = [("a", 49.8, -0.7), ("b", 61.5, 11.0), ("x", 38.1, 11.0), ("y", 49.8, 22.7)]
+    dpad = [("up", -49.8, 19.1), ("down", -49.8, 2.9), ("left", -57.9, 11.0), ("right", -41.7, 11.0)]
+
+    def symbol(p, m):  # the line of the symbol on a face button: a thin flat ring
+        q = p["v"][p["f"][m].reshape(-1)]
+        a = face_area(p, m)
+        return q[:, 2].min() > p["hi"][2] - 1.4 and 5 < a < 12 and np.hypot(*(q[:, :2] - p["mid"][:2]).T).max() <= 4.05
+
+    def arrow(p, m):  # the arrows on the d-pad: one small triangle each
+        return m.sum() <= 3 and 2 < face_area(p, m) < 3
+
+    for p in parts:
+        lo, hi, mid = p["lo"], p["hi"], p["mid"]
+        size = hi - lo
+        spec = None
+        if size[0] > 150:
+            spec = dict(mat="core", tris=30000)  # the black middle and the back
+        elif size[0] > 70 and size[1] > 90:
+            spec = dict(mat="shell", tris=30000)  # the white halves
+        elif size[2] < 0.05:
+            continue  # flat lids under the buttons: never seen
+        elif size[0] > 60 and size[1] > 30:
+            spec = dict(mat="shell", tris=9000)  # the touchpad
+        elif lo[1] > 3 and hi[1] > 39 and size[0] > 30:
+            # the light strip along the touchpad, and its frames
+            spec = dict(mat="light" if len(p["f"]) > 10000 else "dark", tris=3000)
+        elif lo[1] > 23 and lo[2] < -25:  # L1+L2 / R1+R2 are one solid
+            right = mid[0] > 0
+            bump, trig = split(p, lambda q, m: q["v"][q["f"][m].reshape(-1)][:, 2].min() >= -8.8
+                               and q["v"][q["f"][m].reshape(-1)][:, 1].min() >= 33.5)
+            out.append((bump, dict(mat="core", kind="button", role=ROLES["rb" if right else "lb"], dir=[0, 1, 0], press=0.8,
+                                   o=[mid[0], 40, 0])))
+            out.append((trig, dict(mat="core", kind="trigger", role=ROLES["rt" if right else "lt"],
+                                   o=[mid[0], hi[1] - 2, -10], angle=-16, tris=8000)))
+            continue
+        elif abs(mid[0]) > 15 and abs(mid[0]) < 36 and abs(mid[1] + 11) < 2.5 and size[0] > 18:
+            left = mid[0] < 0
+            group = [q for q in parts if abs(q["mid"][0] - mid[0]) < 1 and abs(q["mid"][1] - mid[1]) < 1 and max(q["hi"] - q["lo"]) > 18]
+            cz = min(q["lo"][2] for q in group) - 5
+            spec = dict(mat="stickTop" if hi[2] > 20 else "stick", kind="stick", role=ROLES["ls" if left else "rs"],
+                        ax=[0, 1] if left else [2, 3], o=[mid[0], mid[1], cz], tris=8000)
+        elif any(at(p, x, y) for _, x, y in sony) and size[2] > 3 and len(p["f"]) > 1000:
+            role = ROLES[next(n for n, x, y in sony if at(p, x, y))]
+            for k, q in enumerate(split(p, symbol)):
+                glyph = k == 0 and len(split(p, symbol)) == 2
+                out.append((q, dict(mat="glyph" if glyph else "face", kind="button", role=role, dir=[0, 0, 1], press=1.0, o=mid)))
+            continue
+        elif any(at(p, x, y) for _, x, y in dpad) and size[2] > 2.5 and len(p["f"]) > 1000:
+            role = ROLES[next(n for n, x, y in dpad if at(p, x, y))]
+            for k, q in enumerate(split(p, arrow)):
+                glyph = k == 0 and len(split(p, arrow)) == 2
+                out.append((q, dict(mat="glyph" if glyph else "face", kind="button", role=role, dir=[0, 0, 1], press=0.9, o=mid)))
+            continue
+        elif abs(abs(mid[0]) - 37.4) < 1 and abs(mid[1] - 28.4) < 1:  # Create, Options
+            spec = dict(mat="face", kind="button", role=ROLES["menu" if mid[0] > 0 else "view"], dir=[0, 0.08, 1], press=0.6,
+                        o=[np.sign(mid[0]) * 37.4, 28.4, 13])
+        elif abs(mid[0]) < 6 and -14 < mid[1] < -5 and lo[2] > 6:  # the PS button (three pieces of the logo)
+            spec = dict(mat="face", kind="button", role=16, dir=[0, 0, 1], press=0.6, o=[0, -10, 8])
+        elif abs(mid[0]) < 5 and -21 < mid[1] < -18 and size[0] > 7:  # mute
+            spec = dict(mat="face", kind="button", role=16, dir=[0, -0.42, 0.91], press=0.5)
+        else:
+            spec = dict(mat="dark", tris=1500)  # ports, rims under the buttons, the light under the PS button
+        out.append((p, spec))
+    # the speaker holes go right through: a dark plate behind them, so the
+    # inside of the white halves does not show through
+    plate = np.array([[-8, -4.5, 9.3], [8, -4.5, 9.3], [8, 3.5, 9.3], [-8, 3.5, 9.3]], float)
+    out.append(({"name": "speaker back", "v": plate, "f": np.array([[0, 1, 2], [0, 2, 3]]), "mid": plate.mean(0)},
+                dict(mat="dark", tris=None)))
+    return out
 
 
 def debug(parts, frame=None):
@@ -358,7 +456,8 @@ def debug(parts, frame=None):
     return out
 
 
-RECIPES = {"series": series, "debug": debug, "ps4": ps4,
+RECIPES = {"series": series, "debug": debug, "ps4": ps4, "ps5": ps5,
+           "debug-ps5": lambda parts: debug(parts, lambda q: place(q, np.eye(3), PS5_WIDTH)),
            "debug-ps4": lambda parts: debug(parts, lambda q: (lambda cut, rest: list(cut.values()) + rest)(*ps4_parts(q)))}
 
 

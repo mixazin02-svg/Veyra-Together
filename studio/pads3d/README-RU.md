@@ -40,13 +40,17 @@ venv/bin/pip install numpy pyfqmr cadquery-ocp
 cd studio/pads3d
 ../../venv/bin/python cad_pads.py series "Controller Model v32.step" ПУТЬ/Veyra-Together/my-pads
 ../../venv/bin/python cad_pads.py ps4 playstation_com.STEP ПУТЬ/Veyra-Together/my-pads
+../../venv/bin/python cad_pads.py ps5 "PS5 DUALSCENE CONTROLLER.STEP" ПУТЬ/Veyra-Together/my-pads
 ../../venv/bin/python cad_pads.py debug ФАЙЛ ПАПКА  # каждая деталь своим цветом, с номерами
 ```
 
 Рецепты знают детали конкретных моделей. `series` — модель Xbox Series
 с деталями по именам (A, B, X, Y, Joystick, Direction Button, R and L
 Buttons…). `ps4` — модель DualShock 4, где кнопки срощены с корпусом: они
-вырезаются по граням в известных местах. Для другой модели нужен свой
+вырезаются по граням в известных местах. `ps5` — DualSense из SolidWorks:
+71 деталь без имён, нарисована в 6 раз крупнее (рецепт уменьшает её до
+160 мм); детали узнаются по месту, символы на кнопках и стрелки крестовины —
+по своим граням, L1 и L2 (одна деталь) делятся по граням. Для другой модели нужен свой
 рецепт: смотрите `debug` и пишите правила по именам или координатам.
 
 Программа спрашивает VeyraLink (`{"op":"my-pads"}`, `mypads.go`), какие
