@@ -326,9 +326,10 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		}
 		// 11.0 Zero Copy: a Veyra with the Together stream encodes the frame
 		// on the GPU itself (engine_windows.go); no camera, no VTEncode.
-		if vcam && r.Codec == "h264" {
+		// 11.9.1: H.265 too, from an engine that lists it.
+		if vcam && (r.Codec == codecH264 || r.Codec == codecHEVC) {
 			sub, kill := context.WithCancel(ctx)
-			es, e := openEngineStream(sub, r.Height, r.FPS, rate.limit)
+			es, e := openEngineStream(sub, r.Height, r.FPS, rate.limit, r.Codec)
 			if e == nil {
 				source = "кадр Veyra · GPU"
 				emit(map[string]any{"camera": false})

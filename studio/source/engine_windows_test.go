@@ -79,6 +79,11 @@ func TestEngineStream(t *testing.T) {
 	// The next record has 40 bytes before the ring's end: it must wrap.
 	atomic.StoreUint64(f.u64(48), engRing-40)
 
+	// 11.9.1: an engine without a codec list takes no H.265 and is not asked.
+	if _, e := openEngineStream(context.Background(), 1080, 60, 20, codecHEVC); !errors.Is(e, errEngineHEVC) || atomic.LoadUint32(f.u32(88)) != 0 {
+		t.Fatalf("H.265 from an old engine: %v", e)
+	}
+
 	// The engine refuses the first session (not NVIDIA, say).
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -95,7 +100,7 @@ func TestEngineStream(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()
-	if _, e := openEngineStream(ctx, 720, 60, 20); !errors.Is(e, errEngineStream) {
+	if _, e := openEngineStream(ctx, 720, 60, 20, codecH264); !errors.Is(e, errEngineStream) {
 		t.Fatalf("refusal: %v", e)
 	}
 	<-refuse
@@ -116,7 +121,7 @@ func TestEngineStream(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()
-	es, e := openEngineStream(ctx, 720, 60, 20)
+	es, e := openEngineStream(ctx, 720, 60, 20, codecH264)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -191,4 +196,22 @@ func TestEngineStream(t *testing.T) {
 	if _, e := es.Write([]byte{5}); e == nil {
 		t.Fatal("write after Close")
 	}
+
+	// 11.9.1: an engine that lists H.265 gets codec 1 with the session.
+	atomic.StoreUint32(f.u32(100), 3)
+	go func() {
+		for i := 0; i < 400; i++ {
+			if s := atomic.LoadUint32(f.u32(88)); s == 3 && atomic.LoadUint32(f.u32(16)) != 0 {
+				atomic.StoreUint32(f.u32(36), 1)
+				atomic.StoreUint32(f.u32(92), s)
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	hs, e := openEngineStream(ctx, 1080, 60, 20, codecHEVC)
+	if e != nil || atomic.LoadUint32(f.u32(96)) != 1 {
+		t.Fatalf("H.265 session: %v codec %d", e, atomic.LoadUint32(f.u32(96)))
+	}
+	hs.Close()
 }
