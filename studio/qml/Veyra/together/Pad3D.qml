@@ -20,7 +20,10 @@ Item {
     readonly property string geom: ({ series: "series", one: "one", x360: "x360", ps5: "ps5", ps4: "ps4", ps3: "ps3", switch: "switch" })[model] || "series"
     // 11.5: a model of your own from my-pads (mypads.go) wins over the built-in one
     property var broken: ({})
-    readonly property bool mine: !!hub.myPads.models[geom] && !broken[geom]
+    // Older personal packs supplied one Series model for all Xbox controllers.
+    readonly property string customGeom: hub.myPads.models[geom] && !broken[geom] ? geom
+        : (geom === "one" || geom === "x360") && hub.myPads.models.series && !broken.series ? "series" : ""
+    readonly property bool mine: customGeom !== ""
 
     // colours of each kind; the light strip and the glow follow the accent
     readonly property var palettes: ({
@@ -75,7 +78,7 @@ Item {
         { t: hub.tr("Зелёный"), c: "#36d66b" }, { t: hub.tr("Розовый"), c: "#ff5fb8" }
     ]
     readonly property color lightColor: hub.padLight !== "" ? hub.padLight : hub.mint
-    readonly property int colorAt: Math.min(hub.padColors[geom] || 0, colors.length - 1)
+    readonly property int colorAt: Math.max(0, Math.min(Math.floor(Number(hub.padColors[geom])) || 0, colors.length - 1))
     readonly property var paint: {
         const c = colors[colorAt], o = { stick: "#1f2024", stickTop: "#2a2b30", dark: "#0f1012", light: hub.mint }
         for (const k in c) if (k !== "t") o[k] = c[k]
@@ -179,10 +182,10 @@ Item {
                 position: p3.at.times(-1)
                 Loader3D {
                     id: pad
-                    source: p3.mine ? hub.myPads.dir + "Pad_" + p3.geom + ".qml" : "pad3d/Pad_" + p3.geom + ".qml"
+                    source: p3.mine ? hub.myPads.dir + "Pad_" + p3.customGeom + ".qml" : "pad3d/Pad_" + p3.geom + ".qml"
                     asynchronous: false
                     onLoaded: p3.bind()
-                    onStatusChanged: if (status === Loader3D.Error && p3.mine) { const b = Object.assign({}, p3.broken); b[p3.geom] = true; p3.broken = b }
+                    onStatusChanged: if (status === Loader3D.Error && p3.mine) { const b = Object.assign({}, p3.broken); b[p3.customGeom] = true; p3.broken = b }
                 }
             }
         }

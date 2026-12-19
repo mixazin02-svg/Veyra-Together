@@ -36,6 +36,7 @@ import (
 )
 
 var (
+	oldFilePattern = regexp.MustCompile(`(?i)\.vtold\d*$`)
 	releaseTagAPI  = "https://api.github.com/repos/mixazin02-svg/Veyra-Together/releases/tags/"
 	downloadPrefix = releasesPage + "/download/"
 	updateRoot     = installRoot // the folder with Veyra.exe and app/
@@ -312,18 +313,29 @@ func download(a packAsset, to string) error {
 // anything outside it.
 func packFiles(z *zip.Reader) (map[string]*zip.File, error) {
 	out := map[string]*zip.File{}
+	seen := make(map[string]bool)
 	for _, f := range z.File {
 		if f.FileInfo().IsDir() {
 			continue
 		}
 		rel, ok := strings.CutPrefix(f.Name, packPrefix)
 		clean := path.Clean(rel)
-		if !ok || rel == "" || clean != rel || strings.HasPrefix(clean, "../") || strings.Contains(rel, "\\") || strings.Contains(rel, ":") || path.IsAbs(rel) || strings.HasSuffix(rel, oldSuffix) {
+		if !ok || rel == "" || clean == "." || clean == ".." || clean != rel || strings.HasPrefix(clean, "../") || strings.Contains(rel, "\\") || strings.Contains(rel, ":") || path.IsAbs(rel) {
 			return nil, fmt.Errorf("Недопустимый путь в пакете: %s", f.Name)
 		}
 		if f.Mode()&fs.ModeSymlink != 0 {
 			return nil, fmt.Errorf("Ссылка в пакете: %s", f.Name)
 		}
+		key := strings.ToLower(rel)
+		if seen[key] || f.UncompressedSize64 > maxPackSize || strings.HasPrefix(key, "my-pads/") || key == "my-pads" {
+			return nil, fmt.Errorf("Недопустимый файл обновления: %s", f.Name)
+		}
+		for _, part := range strings.Split(key, "/") {
+			if strings.TrimRight(part, ". ") != part || oldFilePattern.MatchString(part) || strings.HasPrefix(part, ".vt-update-") {
+				return nil, fmt.Errorf("Недопустимое имя файла: %s", f.Name)
+			}
+		}
+		seen[key] = true
 		out[rel] = f
 	}
 	if out["app/VeyraLink.dll"] == nil {
@@ -359,7 +371,11 @@ func install(root, packPath string) (int, error) {
 		}
 		w, err := os.Create(dst)
 		if err == nil {
-			_, err = io.Copy(w, io.LimitReader(r, maxPackSize))
+			var n int64
+			n, err = io.Copy(w, io.LimitReader(r, maxPackSize+1))
+			if err == nil && uint64(n) != f.UncompressedSize64 {
+				err = io.ErrUnexpectedEOF
+			}
 			if e := w.Close(); err == nil {
 				err = e
 			}
@@ -388,8 +404,16 @@ func install(root, packPath string) (int, error) {
 			return 0, errors.New("Нет доступа на запись в папку Veyra.")
 		}
 		old := ""
-		if _, err := os.Lstat(dst); err == nil {
+		if info, err := os.Lstat(dst); err == nil {
+			if !info.Mode().IsRegular() {
+				undo()
+				return 0, fmt.Errorf("Нельзя заменить каталог или ссылку %s.", rel)
+			}
 			old = freeOldName(dst)
+			if old == "" {
+				undo()
+				return 0, fmt.Errorf("Не удалось сохранить старую версию %s.", rel)
+			}
 			if os.Rename(dst, old) != nil {
 				undo()
 				return 0, fmt.Errorf("Файл занят: %s. Закройте другие окна Veyra и попробуйте снова.", rel)
@@ -410,18 +434,17 @@ func install(root, packPath string) (int, error) {
 // freeOldName picks name.vtold, or name.vtoldN when an older copy is still
 // loaded and cannot be deleted.
 func freeOldName(dst string) string {
-	for i := 0; ; i++ {
+	for i := 0; i < 128; i++ {
 		name := dst + oldSuffix
 		if i > 0 {
 			name += strconv.Itoa(i)
 		}
-		if os.Remove(name) == nil {
-			return name
-		}
-		if _, err := os.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+		info, err := os.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) || (err == nil && info.Mode().IsRegular() && os.Remove(name) == nil) {
 			return name
 		}
 	}
+	return ""
 }
 
 // cleanupOld removes the copies left by the last update and stale staging
@@ -435,7 +458,7 @@ func cleanupOld(root string) {
 			os.RemoveAll(p)
 			return filepath.SkipDir
 		}
-		if !d.IsDir() && regexp.MustCompile(`\.vtold\d*$`).MatchString(d.Name()) {
+		if !d.IsDir() && oldFilePattern.MatchString(d.Name()) {
 			os.Remove(p)
 		}
 		return nil

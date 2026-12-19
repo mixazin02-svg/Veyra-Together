@@ -78,6 +78,10 @@ func dialPeerJS(ctx context.Context, id string) (*peerJS, error) {
 		}
 		return nil, err
 	}
+	// A successful WebSocket upgrade can still stall before OPEN.
+	// Cancel only the registration read, never the active connection.
+	stopClose := context.AfterFunc(ctx, func() { ws.Close() })
+	defer stopClose()
 	ws.SetReadLimit(1 << 20)
 	p := &peerJS{ws: ws, id: id, in: make(chan peerMsg, 64), done: make(chan struct{})}
 	ws.SetReadDeadline(time.Now().Add(10 * time.Second))
@@ -89,6 +93,10 @@ func dialPeerJS(ctx context.Context, id string) (*peerJS, error) {
 		}
 		switch m.Type {
 		case "OPEN":
+			if !stopClose() {
+				ws.Close()
+				return nil, ctx.Err()
+			}
 			ws.SetReadDeadline(time.Time{})
 			go p.read()
 			go p.heartbeat()

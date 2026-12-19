@@ -108,6 +108,9 @@ func h264Capability() rtc.RTPCodecCapability {
 // one it encodes. NACKs go out every 20 ms so a lost packet usually returns
 // well inside rtpLossWait.
 func rtpGuestPC(local bool, relay ...rtc.ICEServer) (*rtc.PeerConnection, error) {
+	return rtpGuestWithConfig(local, mediaConfig(local, relay))
+}
+func rtpGuestWithConfig(local bool, cfg rtc.Configuration) (*rtc.PeerConnection, error) {
 	me := &rtc.MediaEngine{}
 	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: h264Capability(), PayloadType: 105}, rtc.RTPCodecTypeVideo); e != nil {
 		return nil, e
@@ -127,7 +130,7 @@ func rtpGuestPC(local bool, relay ...rtc.ICEServer) (*rtc.PeerConnection, error)
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
-	return rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(mediaConfig(local, relay))
+	return rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(cfg)
 }
 
 // mediaConfig is the ICE setup of the Native RTP connection. 10.5: with TURN

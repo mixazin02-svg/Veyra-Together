@@ -49,7 +49,7 @@ GridLayout {
                 visible: hub.ow.phase === "invite"
                 width: parent.width; spacing: 8
                 LabelText { text: hub.tr("Приглашение"); color: hub.dim; font.pixelSize: 13 }
-                CodeBox { id: inviteOut; objectName: "ownInvite"; text: hub.ow.invite || ""; readOnly: true }
+                CodeBox { id: inviteOut; onTextChanged: if (replyIn) replyIn.text = ""; objectName: "ownInvite"; text: hub.ow.invite || ""; readOnly: true }
                 Btn { objectName: "ownCopy"; glyph: "right"; text: inviteOut.copied ? hub.tr("Скопировано") : hub.tr("Скопировать приглашение"); onClicked: inviteOut.copyAll() }
                 LabelText { width: parent.width; wrapMode: Text.Wrap; text: hub.ow.code ? hub.tr("Если друг прислал ответ — вставьте его сюда") : hub.tr("Ответ от друга"); color: hub.dim; font.pixelSize: 13 }
                 CodeBox { id: replyIn; objectName: "ownReply"; placeholderText: "VR3.…"; height: hub.ow.code ? 48 : 76 }

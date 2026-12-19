@@ -136,7 +136,7 @@ const input8 = (() => {
     const sock = (ws = new WebSocket('ws://' + location.host + '/fastpad'))
     sock.onopen = () => {
       sock.send(key)
-      sock.send(JSON.stringify({ ...request, ice: iceServers(), lan: route() === 'lan' }))
+      sock.send(JSON.stringify({ ...request, ice: iceServers(), lan: route() === 'lan', relay: ['metered', 'custom'].includes(route()) }))
     }
     sock.onmessage = (e) => {
       if (sock !== ws || typeof e.data !== 'string') return

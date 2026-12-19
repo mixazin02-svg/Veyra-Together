@@ -409,9 +409,23 @@ func (c guestConfig) patience() time.Duration {
 	return 90 * time.Second
 }
 
-func (g *nativeGuest) start(cfg guestConfig) {
+// All asynchronous callbacks belong to one generation, including retry timers.
+func (g *nativeGuest) updateRun(run uint64, f func(*guestState)) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if run == g.run {
+		f(&g.st)
+	}
+}
+
+func (g *nativeGuest) start(cfg guestConfig) { g.startRun(cfg, nil) }
+func (g *nativeGuest) startRun(cfg guestConfig, previous *uint64) {
 	g.watchPads()
 	g.mu.Lock()
+	if previous != nil && g.run != *previous {
+		g.mu.Unlock()
+		return
+	}
 	if g.cancel != nil {
 		g.cancel()
 	}
@@ -441,14 +455,14 @@ func (g *nativeGuest) start(cfg guestConfig) {
 		}
 	}
 	g.mu.Unlock()
-	logEvent("guest: start room=%s route=%s resume=%v invite=%v", cfg.Code, cfg.Route, cfg.Secret != "", cfg.Invite != "")
+	logEvent("guest: start route=%s resume=%v invite=%v", cfg.Route, cfg.Secret != "", cfg.Invite != "")
 	go func() {
 		defer guard("guest-keys")
 		keyboardPad(ctx, g.keys.Load, padFocused)
 	}()
 	go func() {
 		defer guard("guest")
-		next := g.session(ctx, cfg)
+		next := g.session(ctx, run, cfg)
 		g.mu.Lock()
 		current := g.run == run
 		g.mu.Unlock()
@@ -466,7 +480,7 @@ func (g *nativeGuest) start(cfg guestConfig) {
 				return
 			case <-time.After(delay):
 			}
-			g.start(*next)
+			g.startRun(*next, &run)
 		}
 	}()
 }
@@ -481,6 +495,7 @@ func (g *nativeGuest) stop(reason string) {
 		g.st.Phase = "ended"
 		g.st.Text = reason
 		g.st.Armed = false
+		g.st.Input, g.st.Video, g.st.Audio, g.st.Reply, g.st.Focused = "off", "", false, "", false
 	}
 	g.mu.Unlock()
 	if cancel != nil {
@@ -494,10 +509,15 @@ func (g *nativeGuest) finish(run uint64, reason string, failed bool) {
 	if g.run != run {
 		return
 	}
+	g.run++
+	if g.cancel != nil {
+		g.cancel()
+		g.cancel = nil
+	}
 	friendCalls.unwantAll()
 	g.st.Phase = "ended"
 	g.st.Armed = false
-	g.st.Input = "off"
+	g.st.Input, g.st.Video, g.st.Audio, g.st.Reply, g.st.Focused = "off", "", false, "", false
 	if failed {
 		g.st.Error = reason
 		g.st.Text = ""
@@ -587,16 +607,16 @@ func guestPC(cfg guestConfig) (*rtc.PeerConnection, error) {
 
 // session runs one connection to the room. It returns the configuration of a
 // resume attempt when a verified session was lost, otherwise nil.
-func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig {
-	g.mu.Lock()
-	run := g.run
-	g.mu.Unlock()
+func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) *guestConfig {
+	if ctx.Err() != nil {
+		return nil
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	fail := func(s string) *guestConfig { g.finish(run, s, true); return nil }
 	resumeOrFail := func(reason string) *guestConfig {
 		if cfg.Secret != "" && time.Since(cfg.Since) < cfg.patience() {
-			g.update(func(s *guestState) {
+			g.updateRun(run, func(s *guestState) {
 				s.Text = "Ждём второй ПК в комнате " + cfg.Code + "…"
 				if cfg.Friend != "" && cfg.Count == 0 {
 					s.Text = "Ждём «" + cfg.Friend + "»: у него в Veyra Together появилось, что вы хотите поиграть. Как только он нажмёт «Позвать», картинка откроется…"
@@ -615,7 +635,7 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		if !ok {
 			return fail("Настройте TURN: Metered или свой сервер.")
 		}
-		g.update(func(s *guestState) { s.Text = "Запрашиваем TURN…" })
+		g.updateRun(run, func(s *guestState) { s.Text = "Запрашиваем TURN…" })
 		ice, err := t.servers(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -633,18 +653,19 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 			return nil
 		}
 		logEvent("guest: room failed (%s), using the invitation", why)
-		g.update(func(s *guestState) {
+		g.updateRun(run, func(s *guestState) {
 			s.Text = "Сервер встреч недоступен — подключаемся по приглашению напрямую…"
 		})
 		return &guestConfig{Invite: cfg.Invite, Route: cfg.Route, GPU: cfg.GPU, ICE: cfg.ICE, Direct: true}
 	}
 	var pj *peerJS
 	var pjIn chan peerMsg
+	var signalLost <-chan struct{}
 	if cfg.Code != "" {
 		var err error
 		pj, err = dialPeerJSRetry(ctx, "vcg10-"+randomUUID(), func(n int) {
 			if n > 1 {
-				g.update(func(s *guestState) {
+				g.updateRun(run, func(s *guestState) {
 					s.Text = fmt.Sprintf("Сервер встреч не ответил · попытка %d из 3…", n)
 				})
 			}
@@ -660,6 +681,7 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		}
 		defer pj.close()
 		pjIn = pj.in
+		signalLost = pj.done
 	}
 	pc, err := guestPC(cfg)
 	if err != nil {
@@ -706,7 +728,7 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		if err != nil {
 			return fail("Не удалось согласовать соединение.")
 		}
-		g.update(func(s *guestState) { s.Text = "Собираем сетевые адреса, до 12 секунд…" })
+		g.updateRun(run, func(s *guestState) { s.Text = "Собираем сетевые адреса, до 12 секунд…" })
 		local, err := gatherAll(ctx, pc, cfg.Route == "turn")
 		if err != nil {
 			if ctx.Err() != nil {
@@ -715,7 +737,7 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 			return fail(err.Error())
 		}
 		reply := packInvite("VR3", id, local)
-		g.update(func(s *guestState) {
+		g.updateRun(run, func(s *guestState) {
 			s.Phase, s.Reply = "reply", reply
 			s.Text = "Отправьте ответ VR3 владельцу и оставьте окно открытым. Когда он вставит ответ, появится число для сверки."
 		})
@@ -749,6 +771,9 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		}
 		payload, _ := json.Marshal(pjOffer{SDP: pjSDP{Type: "offer", SDP: offer.SDP}, Type: "data", ConnectionID: conn, Label: "vc10", Reliable: true, Serialization: "json"})
 		if pj.send(peerMsg{Type: "OFFER", Payload: payload, Dst: room}) != nil {
+			if next := fallback("offer send failed"); next != nil {
+				return next
+			}
 			return resumeOrFail("Сервер PeerJS недоступен.")
 		}
 		earlyMu.Lock()
@@ -759,7 +784,7 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		early = nil
 		earlyMu.Unlock()
 	}
-	g.update(func(s *guestState) {
+	g.updateRun(run, func(s *guestState) {
 		if s.Phase == "connecting" {
 			s.Text = "Устанавливаем защищённое соединение…"
 		}
@@ -785,7 +810,7 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 		case rtc.PeerConnectionStateDisconnected:
 			post(func() {
 				s.outage = time.Now()
-				g.update(func(x *guestState) {
+				g.updateRun(run, func(x *guestState) {
 					x.Text = "Связь прервалась · кнопки отпущены · восстанавливаем…"
 				})
 				s.gate()
@@ -795,7 +820,7 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 				if !s.outage.IsZero() {
 					d := time.Since(s.outage)
 					s.outage = time.Time{}
-					g.update(func(x *guestState) {
+					g.updateRun(run, func(x *guestState) {
 						x.Text = fmt.Sprintf("Связь восстановлена через %.1f с", d.Seconds())
 					})
 					s.gate()
@@ -841,7 +866,7 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 				if dir == "up" {
 					text = "Попросили владельца повысить качество."
 				}
-				g.update(func(x *guestState) { x.Note = text })
+				g.updateRun(run, func(x *guestState) { x.Note = text })
 			}
 		case <-copied:
 			copied = nil
@@ -853,11 +878,24 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 				pc.AddICECandidate(rtc.ICECandidateInit{Candidate: row[2:], SDPMLineIndex: &zero})
 			}
 			if !s.open {
-				g.update(func(x *guestState) {
+				g.updateRun(run, func(x *guestState) {
 					if x.Phase == "reply" {
 						x.Text = "Ждём, когда владелец вставит ответ VR3…"
 					}
 				})
+			}
+		case <-signalLost:
+			// Process any final answer or offer before reporting the disconnect.
+			if len(pjIn) > 0 {
+				continue
+			}
+			signalLost = nil
+			// Once the answer is set, ICE and the media session can finish without signalling.
+			if !s.open && !remoteSet {
+				if next := fallback("meeting server disconnected"); next != nil {
+					return next
+				}
+				return resumeOrFail("Связь с PeerJS прервалась до ответа владельца. Запросите новое приглашение.")
 			}
 		case m := <-pjIn:
 			switch m.Type {
@@ -920,6 +958,9 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 			}
 			return s.lost("Связь с другом потеряна.")
 		case <-deadline.C:
+			if s.open {
+				continue
+			}
 			if cfg.Secret != "" {
 				return resumeOrFail("Второй ПК не вернулся. Начните новый сеанс.")
 			}
@@ -939,7 +980,7 @@ func (g *nativeGuest) session(ctx context.Context, cfg guestConfig) *guestConfig
 			}
 			s.send(map[string]any{"ping": float64(time.Since(s.epoch).Microseconds()) / 1000})
 			if p := icePath(s.pc); p != "" {
-				s.g.update(func(x *guestState) { x.Path = p })
+				s.g.updateRun(s.run, func(x *guestState) { x.Path = p })
 			}
 		case <-tick.C:
 			s.second()
@@ -1070,7 +1111,7 @@ func (s *guestSession) connected() bool {
 	gate := func() { s.post(func() { s.gate() }) }
 	guestGate.Store(&gate)
 	s.cleanup = append(s.cleanup, func() { guestGate.CompareAndSwap(&gate, nil) })
-	s.g.update(func(x *guestState) {
+	s.g.updateRun(s.run, func(x *guestState) {
 		x.Phase, x.Check = "check", check
 		x.Text = "Назовите владельцу число «Сверка» и дождитесь показа."
 		if s.cfg.Friend != "" && s.cfg.Count == 0 {
@@ -1101,7 +1142,7 @@ func (s *guestSession) checkProof(proof string) {
 		return
 	}
 	s.resumed = true
-	s.g.update(func(x *guestState) {
+	s.g.updateRun(s.run, func(x *guestState) {
 		x.Resumed = true
 		x.Text = "Сеанс восстановлен: ключ прошлого сеанса совпал. Ждём показ, управление снова у владельца."
 		if s.cfg.Friend != "" && s.cfg.Count == 0 {
@@ -1118,7 +1159,7 @@ func (s *guestSession) lost(reason string) *guestConfig {
 	count := s.cfg.Count
 	if s.ready && s.secret != "" && !s.farewell && count < 3 && s.cfg.Code != "" {
 		next := guestConfig{Code: s.cfg.Code, Route: s.cfg.Route, GPU: s.cfg.GPU, ICE: s.cfg.ICE, Secret: s.secret, Count: count + 1, Since: time.Now(), Friend: s.cfg.Friend}
-		s.g.update(func(x *guestState) {
+		s.g.updateRun(s.run, func(x *guestState) {
 			x.Phase, x.Armed = "resuming", false
 			x.Text = reason + " Переподключаемся автоматически…"
 		})
@@ -1217,7 +1258,7 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 			rtt := float64(time.Since(s.epoch).Microseconds())/1000 - at
 			if rtt >= 0 && rtt < 60000 {
 				guestRTT.Store(int64(rtt * float64(time.Millisecond))) // 11.0: the RTP loss wait (rtpguest.go)
-				s.g.update(func(x *guestState) { x.RTT = int(rtt + 0.5) })
+				s.g.updateRun(s.run, func(x *guestState) { x.RTT = int(rtt + 0.5) })
 			}
 		}
 		return
@@ -1240,7 +1281,7 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 			}
 		})
 		s.cleanup = append(s.cleanup, func() { friends.detach(gen) })
-		s.g.update(func(x *guestState) {
+		s.g.updateRun(s.run, func(x *guestState) {
 			if x.Phase != "playing" {
 				x.Phase = "waiting"
 			}
@@ -1252,7 +1293,7 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 		if !v {
 			s.g.rumble(0, 0, 0)
 		}
-		s.g.update(func(x *guestState) {
+		s.g.updateRun(s.run, func(x *guestState) {
 			x.Focused = v
 			if v {
 				x.Text = "Вы управляете Xbox."
@@ -1266,7 +1307,7 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 		s.g.rumble(0, 0, 0)
 		s.armed = v
 		s.gate()
-		s.g.update(func(x *guestState) {
+		s.g.updateRun(s.run, func(x *guestState) {
 			x.Armed, x.Focused = v, v
 			if v {
 				x.Text = "Управление передано вам."
@@ -1305,7 +1346,7 @@ func (s *guestSession) track(t *rtc.TrackRemote) {
 		}
 		feed, err := openVideoFeed(s.ctx, s.cfg.GPU)
 		if err != nil {
-			s.g.update(func(x *guestState) { x.Error = "Не удалось открыть проигрыватель." })
+			s.g.updateRun(s.run, func(x *guestState) { x.Error = "Не удалось открыть проигрыватель." })
 			return
 		}
 		s.video = feed
@@ -1315,10 +1356,12 @@ func (s *guestSession) track(t *rtc.TrackRemote) {
 			err := pumpRTP(s.ctx, t, feed.w, func() { sendPLI(pc, t) }, feed.stats, nil)
 			feed.w.Close()
 			if s.ctx.Err() == nil && !errors.Is(err, io.EOF) {
-				s.post(func() { s.g.update(func(x *guestState) { x.Error = "Ошибка видеодекодера." }) })
+				s.post(func() {
+					s.g.updateRun(s.run, func(x *guestState) { x.Error = "Ошибка видеодекодера." })
+				})
 			}
 		}()
-		s.g.update(func(x *guestState) { x.Video, x.Phase = "browser", "playing" })
+		s.g.updateRun(s.run, func(x *guestState) { x.Video, x.Phase = "browser", "playing" })
 		logEvent("guest: video track %s", t.Codec().SDPFmtpLine)
 	case mime == strings.ToLower(rtc.MimeTypeOpus):
 		if s.audio != nil {
@@ -1327,7 +1370,7 @@ func (s *guestSession) track(t *rtc.TrackRemote) {
 		ctx, cancel := context.WithCancel(s.ctx)
 		s.audio = cancel
 		go s.playAudio(ctx, t)
-		s.g.update(func(x *guestState) { x.Audio = true })
+		s.g.updateRun(s.run, func(x *guestState) { x.Audio = true })
 	default:
 		go func() {
 			buf := make([]byte, 1500)
@@ -1361,7 +1404,7 @@ func (s *guestSession) playAudio(ctx context.Context, t *rtc.TrackRemote) {
 	for ctx.Err() == nil {
 		sink, err := openAudioSink(ctx, int(s.g.volume.Load()))
 		if err != nil {
-			s.g.update(func(x *guestState) { x.Audio = false })
+			s.g.updateRun(s.run, func(x *guestState) { x.Audio = false })
 			for range packets {
 			}
 			return
@@ -1410,7 +1453,7 @@ func (s *guestSession) gate() {
 		}
 		return
 	}
-	sender.setGate(on, slot, s.inputRate(), nil)
+	sender.gateFor(s.pad, on, slot, s.inputRate(), nil)
 }
 
 // inputRate (11.0) is the chosen send rate: 125, 250, 500 or 1000 Hz, or
@@ -1435,9 +1478,9 @@ func (s *guestSession) usePanelInput() {
 	if s.fastOpen || s.pad == nil {
 		return
 	}
-	sender.attach(s.pad)
+	sender.attachContext(s.ctx, s.pad)
 	s.gate()
-	s.g.update(func(x *guestState) { x.Input = "panel" })
+	s.g.updateRun(s.run, func(x *guestState) { x.Input = "panel" })
 }
 
 func (s *guestSession) startFast(offer string) {
@@ -1454,7 +1497,7 @@ func (s *guestSession) startFast(offer string) {
 			s.post(func() {
 				s.fastOpen = true
 				s.gate()
-				s.g.update(func(x *guestState) { x.Input = "native" })
+				s.g.updateRun(s.run, func(x *guestState) { x.Input = "native" })
 			})
 		case m["state"] == "closed" || m["state"] == "failed":
 			s.post(func() {
@@ -1466,7 +1509,7 @@ func (s *guestSession) startFast(offer string) {
 	}
 	go func() {
 		defer guard("guest-fast")
-		current.fastLink(ctx, fastRequest{Op: "guest", SDP: offer, ICE: guestICE(s.cfg), LAN: s.cfg.Route == "lan"}, emit, in)
+		current.fastLink(ctx, fastRequest{Op: "guest", SDP: offer, ICE: guestICE(s.cfg), LAN: s.cfg.Route == "lan", Relay: s.cfg.Route == "turn"}, emit, in)
 		s.post(func() {
 			if s.fastIn == in {
 				s.fastIn, s.fastOpen = nil, false
@@ -1483,7 +1526,7 @@ func (s *guestSession) startFast(offer string) {
 func (s *guestSession) setProfile(p string) {
 	p = validProfile(p)
 	guestProfile.Store(p)
-	s.g.update(func(x *guestState) { x.Profile = p })
+	s.g.updateRun(s.run, func(x *guestState) { x.Profile = p })
 }
 
 func (s *guestSession) vt6Message(kind string, m map[string]json.RawMessage) {
@@ -1513,7 +1556,7 @@ func (s *guestSession) vt6Message(kind string, m map[string]json.RawMessage) {
 		// "cpu" mode FFmpeg decodes one-slice H.265 on a single core, too slow
 		// for 1080p60 on older processors, so that guest asks for H.264.
 		s.send(map[string]any{"vt6": "accept", "fec": true, "codecs": guestCodecs(s.cfg.GPU)})
-		s.g.update(func(x *guestState) { x.Text = "Подключение Native RTP…" })
+		s.g.updateRun(s.run, func(x *guestState) { x.Text = "Подключение Native RTP…" })
 	case "offer":
 		var sdp string
 		json.Unmarshal(m["sdp"], &sdp)
@@ -1548,7 +1591,7 @@ func (s *guestSession) startRTP(sdp string) {
 				if retry, _ := m["retry"].(bool); retry && s.ready {
 					s.vt6 = "accepted"
 					s.send(map[string]string{"vt6": "retry"})
-					s.g.update(func(x *guestState) { x.Text = "Восстанавливаем RTP…" })
+					s.g.updateRun(s.run, func(x *guestState) { x.Text = "Восстанавливаем RTP…" })
 					return
 				}
 				s.send(map[string]string{"vt6": "failed"})
@@ -1559,7 +1602,7 @@ func (s *guestSession) startRTP(sdp string) {
 				s.vt6 = "playing"
 				s.send(map[string]string{"vt6": "received"})
 			}
-			s.g.update(func(x *guestState) {
+			s.g.updateRun(s.run, func(x *guestState) {
 				x.Video, x.Phase = "rtp", "playing"
 				x.Rate, _ = m["rate"].(float64)
 				x.Player, _ = m["player"].(string)
@@ -1590,7 +1633,7 @@ func (s *guestSession) startRTP(sdp string) {
 		if s.cfg.Route == "turn" {
 			relay = s.cfg.ICE // 10.5: the video stays on the relay too
 		}
-		receiveNativeRTP(ctx, current, sdp, s.cfg.GPU, relay, emit)
+		receiveNativeRTP(ctx, current, sdp, s.cfg.GPU, s.cfg.Route == "lan", relay, emit)
 	}()
 }
 
@@ -1626,12 +1669,12 @@ func (s *guestSession) second() {
 		frames, skipped = f, s.video.stats.skipped.Load()
 		player, _ = s.video.line.Load().(string)
 		if !s.video.alive() {
-			s.g.update(func(x *guestState) {
+			s.g.updateRun(s.run, func(x *guestState) {
 				x.Error = "Окно VTPlay закрыто. Завершите сеанс и подключитесь снова."
 			})
 		}
 	}
-	s.g.update(func(x *guestState) {
+	s.g.updateRun(s.run, func(x *guestState) {
 		x.InRTT, x.PollHz = inRTT, pollHz
 		if s.video != nil {
 			x.Rate, x.FPS, x.Frames, x.Skipped, x.Player, x.SpreadMs = rate, fps, frames, skipped, player, spread

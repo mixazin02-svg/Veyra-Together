@@ -21,6 +21,8 @@ func TestMyPads(t *testing.T) {
 	write("Pad_series.qml", "PadParts {}")
 	write("series.js", "var pad = {}")
 	write("Pad_ps4.qml", "PadParts {}") // no data: not offered
+	write("Pad_ps5.qml", "")
+	write("ps5.js", "var pad = {}")
 	write("Pad_evil.qml", "PadParts {}")
 	write("evil.js", "var pad = {}")
 	got := myPadsIn(dir)

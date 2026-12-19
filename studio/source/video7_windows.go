@@ -21,14 +21,14 @@ import (
 // Keep only a single primary codec in the offer. Pion default interceptors
 // handle NACK retransmission. Audio and input stay on the paired session.
 func mediaPC(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, error) {
-	pc, track, sender, _, e := mediaPCStamped(local, codec, nil, newPacer())
+	pc, track, sender, _, e := mediaPCStamped(local, local, codec, nil, newPacer())
 	return pc, track, sender, e
 }
 
 // mediaPCStamped also returns the 10.1 owner-time stamper (hostext.go).
 // With fec, video packets are also protected by parity (fec.go); with pace
 // (11.1, pacer.go) they leave at an even rate.
-func mediaPCStamped(local bool, codec string, fec *fecEncoder, pace *pacer, relay ...rtc.ICEServer) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
+func mediaPCStamped(local, lan bool, codec string, fec *fecEncoder, pace *pacer, relay ...rtc.ICEServer) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
 	cap := rtpCapability(codec) // 11.9: H.264 or H.265
 	if codec == "av1" {
 		cap.MimeType = rtc.MimeTypeAV1
@@ -65,7 +65,7 @@ func mediaPCStamped(local bool, codec string, fec *fecEncoder, pace *pacer, rela
 	ir.Add(stamp)
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
-	config := mediaConfig(local, relay)
+	config := mediaConfig(lan, relay)
 	pc, e := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(config)
 	if e != nil {
 		return nil, nil, nil, nil, e
@@ -239,7 +239,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		fec = newFECEncoder()
 	}
 	pace := newPacer()
-	pc, track, sender, stamp, e := mediaPCStamped(false, r.Codec, fec, pace, r.Relay...)
+	pc, track, sender, stamp, e := mediaPCStamped(false, r.LAN, r.Codec, fec, pace, r.Relay...)
 	if e != nil {
 		fail("Ошибка RTP")
 		return
@@ -609,7 +609,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 // browser's video element. Errors marked retry ask the owner to restart RTP.
 func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bool, fail func(string)) {
 	retry := func(s string) { emit(map[string]any{"error": s, "retry": true}) }
-	pc, e := rtpGuestPC(false, r.Relay...)
+	pc, e := rtpGuestWithConfig(false, mediaConfig(r.LAN, r.Relay))
 	if e != nil {
 		fail("Ошибка RTP")
 		return

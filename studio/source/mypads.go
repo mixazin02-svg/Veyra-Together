@@ -41,7 +41,7 @@ func myPadsIn(dir string) myPads {
 	out.Dir = u.String()
 	for _, m := range myPadModels {
 		qml, js := filepath.Join(dir, "Pad_"+m+".qml"), filepath.Join(dir, m+".js")
-		if a, err := os.Stat(qml); err == nil && a.Mode().IsRegular() {
+		if a, err := os.Stat(qml); err == nil && a.Mode().IsRegular() && a.Size() > 0 {
 			if b, err := os.Stat(js); err == nil && b.Mode().IsRegular() && b.Size() > 0 {
 				out.Models[m] = true
 			}

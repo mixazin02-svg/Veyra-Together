@@ -44,7 +44,8 @@ func TestVersionOrder(t *testing.T) {
 }
 
 func TestPackPaths(t *testing.T) {
-	for _, bad := range []string{"Veyra-Together/../x.dll", "other/app/VeyraLink.dll", "Veyra-Together/app/../../x", "Veyra-Together/C:/x", "Veyra-Together/app\\x.dll", "Veyra-Together/app/a.vtold"} {
+	for _, bad := range []string{"Veyra-Together/../x.dll", "other/app/VeyraLink.dll", "Veyra-Together/app/../../x", "Veyra-Together/C:/x", "Veyra-Together/app\\x.dll", "Veyra-Together/app/a.vtold",
+		"Veyra-Together/..", "Veyra-Together/app/veyralink.DLL", "Veyra-Together/app/file. ", "Veyra-Together/My-Pads/series.js", "Veyra-Together/app/b.VTOLD", "Veyra-Together/app/b.VTOLD2", "Veyra-Together/app/.vt-update-old/tmp"} {
 		data := makePack(t, map[string]string{"Veyra-Together/app/VeyraLink.dll": "x", bad: "y"})
 		z, _ := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 		if _, err := packFiles(z); err == nil {

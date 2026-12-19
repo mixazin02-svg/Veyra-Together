@@ -140,11 +140,11 @@ func peerJSReason(err error) string {
 	case errors.As(err, &dns):
 		return "не найден адрес " + strings.TrimSuffix(strings.TrimPrefix(peerJSHost(), "wss://"), "/") + " (DNS)"
 	case errors.As(err, &cert), errors.As(err, &host), errors.As(err, &rec), strings.Contains(err.Error(), "tls:"), strings.Contains(err.Error(), "x509:"):
-		return "ошибка защищённого соединения (TLS): антивирус, прокси или провайдер подменяет сертификат"
+		return "ошибка TLS. Проверьте дату, сертификаты и настройки прокси"
 	case errors.Is(err, syscall.ECONNREFUSED), strings.Contains(err.Error(), "refused"):
 		return "сервер отказал в подключении"
 	case errors.Is(err, syscall.ECONNRESET), strings.Contains(err.Error(), "reset"), strings.Contains(err.Error(), "forcibly closed"), errors.Is(err, os.ErrClosed):
-		return "соединение сброшено: сервер или провайдер блокирует его"
+		return "соединение сброшено. Проверьте сеть и повторите подключение"
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
 		return "сервер не ответил за 10 секунд"
 	case strings.Contains(err.Error(), "proxy"):
