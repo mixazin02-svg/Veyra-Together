@@ -54,7 +54,7 @@ Column {
         }
     }
     Column {
-        visible: !pc.remote && hub.section === "pad" && (!hub.can3d || l3.status === Loader.Error)
+        visible: !pc.remote && hub.section === "pad" && (!hub.can3d || stage.failed)
         width: parent.width
         spacing: 6
         LabelText {
@@ -67,7 +67,7 @@ Column {
         }
         Btn {
             objectName: "padOpenSettings"
-            visible: !hub.can3d
+            visible: !hub.can3d || stage.failed
             glyph: "settings"
             text: hub.en ? "3D settings" : "Настройки 3D"
             onClicked: hub.go("settings")
@@ -80,7 +80,9 @@ Column {
         id: stage
         width: parent.width
         height: !threeD ? padPic.implicitHeight : hub.pad3dBig && !pc.remote ? Math.max(440, pc.Window.height - 240) : Math.round(Math.min(440, Math.max(300, width * 0.58)))
-        readonly property bool threeD: l3.status === Loader.Ready
+        readonly property bool threeD: l3.status === Loader.Ready && !!l3.item && l3.item.modelReady
+        readonly property bool failed: l3.status === Loader.Error || (!!l3.item && l3.item.modelFailed)
+        onFailedChanged: if (failed && pc.visible) console.warn("Together 3D model unavailable, showing 2D", pc.model)
         Behavior on height { enabled: hub.motion && stage.threeD; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
         transform: Translate { id: jolt }
         SequentialAnimation {
@@ -92,6 +94,7 @@ Column {
         }
         Loader {
             id: l3
+            visible: stage.threeD
             objectName: pc.remote ? "pad3dRemote" : "pad3dLocal"
             anchors.fill: parent
             active: hub.can3d && pc.visible

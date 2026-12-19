@@ -68,6 +68,11 @@ probe=b'''
                 }
                 console.warn("Together probe " + checks[step][0] + " ready")
             }
+            if (step === -1) {
+                const mode = root.studioView.uiBackend()
+                if (["d3d11","d3d12","software"].indexOf(mode) < 0) return
+                console.warn("Together probe backend " + mode)
+            }
             step++
             if (step < checks.length) {
                 const k = checks[step][0]
@@ -106,6 +111,7 @@ try:
     for tab in 'home play owner guest friends devices pad video net diag updates settings'.split():
         assert 'Together probe '+tab+' ready' in text, 'Empty or invisible screen: '+tab
     assert 'Together probe viewer 1 ok' in text, 'Pad3D viewer cannot load'
+    assert 'Together probe backend d3d11' in text
     assert 'Together probe done' in text
     # 11.0: the screen is together/Shell.qml and one file per part, loaded by URL
     assert 'Together shell failed' not in text, 'together/Shell.qml did not load'

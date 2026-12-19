@@ -21,24 +21,31 @@ ColumnLayout {
         id: drawing
         objectName: "setDrawing"
         property bool failed: false
-        readonly property bool gpu: veyra.preferences.uiRenderer === "gpu"
-        title: hub.en ? "3D gamepads" : "3D-геймпады"
-        hint: {
-            if (failed) return hub.en ? "Could not save the setting." : "Не удалось сохранить настройку."
-            if (hub.can3d && gpu) return hub.en ? "GPU rendering is active. Drag the model to rotate it." : "Интерфейс работает на GPU. Потяните модель мышью, чтобы повернуть её."
-            if (!gpu && !hub.can3d) return hub.en ? "Choose GPU and restart Veyra to display 3D models. Software mode shows flat images." : "Для объёмных моделей выберите GPU и перезапустите Veyra. В программном режиме видны плоские изображения."
-            if (gpu && veyra.obsGameCaptureActive) return hub.en ? "OBS compatibility is forcing software rendering. Check Compatibility in Veyra settings and restart." : "Совместимость с OBS включает программную отрисовку. Проверьте раздел совместимости в настройках Veyra и перезапустите приложение."
-            if (gpu && veyra.overlayCompatActive) return hub.en ? "An overlay is forcing software rendering. Close the overlay and restart Veyra." : "Из-за оверлея включилась программная отрисовка. Закройте оверлей и перезапустите Veyra."
-            return hub.en ? "Close Veyra completely and start it again to apply the change." : "Чтобы применить настройку, полностью закройте Veyra и запустите её снова."
+        property string nextMode: hub.vyView && typeof hub.vyView.uiBackend === "function" ? hub.vyView.uiBackend() : "d3d11"
+        readonly property string currentMode: !hub.can3d ? "software" : GraphicsInfo.api === GraphicsInfo.Direct3D11 ? "d3d11" : GraphicsInfo.api === GraphicsInfo.Direct3D12 ? "d3d12" : "other"
+        function displayMode(m) {
+            if (m === "software") return hub.en ? "Software (2D)" : "Программно (2D)"
+            return m === "d3d11" ? "DirectX 11" : m === "d3d12" ? "DirectX 12" : "GPU"
         }
+        title: hub.en ? "3D gamepads" : "3D-геймпады"
+        hint: failed ? (hub.en ? "Could not save setting" : "Не удалось сохранить настройку")
+            : (hub.en ? "Active UI · " : "Интерфейс сейчас · ") + displayMode(currentMode)
+            + (currentMode === nextMode ? "" : (hub.en ? ". Restart Veyra.exe to apply the choice." : ". Полностью закройте Veyra и заново запустите Veyra.exe."))
         Choice {
             objectName: "setRenderer"
-            label: hub.en ? "Rendering" : "Отрисовка"
-            options: [{ v: "software", t: hub.en ? "Software" : "Программно" }, { v: "gpu", t: "GPU" }]
-            current: drawing.gpu ? "gpu" : "software"
+            label: hub.en ? "On launch" : "При запуске"
+            options: ["d3d11","d3d12","software"].map(m => ({ v:m, t:drawing.displayMode(m) }))
+            current: drawing.nextMode
             onPicked: v => {
-                if (v !== current) drawing.failed = !veyra.setPreference("uiRenderer", v)
+                if (v === current) return
+                drawing.failed = !hub.vyView || typeof hub.vyView.saveUiBackend !== "function" || !hub.vyView.saveUiBackend(v)
+                if (!drawing.failed) drawing.nextMode = v
             }
+        }
+        LabelText {
+            width: parent.width; wrapMode: Text.Wrap; color: hub.dim; font.pixelSize: 13
+            text: hub.en ? "DirectX 11 is the default. Video, NR and FG are independent. If overlays cause issues, choose 2D."
+                         : "По умолчанию используется DirectX 11. Выбор не влияет на видео, NR и FG. При проблемах с оверлеями выберите 2D."
         }
         Btn { glyph: "gamepad"; text: hub.tr("Проверить геймпад"); onClicked: hub.go("pad") }
     }

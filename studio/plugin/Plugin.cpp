@@ -4,6 +4,7 @@
 #include <QQmlContext>
 #include <QAction>
 #include <QFile>
+#include <QSaveFile>
 #include <QTemporaryFile>
 #include <QDir>
 #include <QCoreApplication>
@@ -57,6 +58,21 @@ public:
     bool light() const { return lightValue; }
     QString lang() const { return langValue; }
     // 10.0 native guest: JSON command in, state out (see guest.go).
+    Q_INVOKABLE QString uiBackend() const {
+        QFile f(viewDir()+QStringLiteral("/ui-backend.txt"));
+        if (f.open(QIODevice::ReadOnly)) {
+            const QString v=QString::fromLatin1(f.read(16)).trimmed();
+            if (v==QStringLiteral("software") || v==QStringLiteral("d3d12")) return v;
+        }
+        return QStringLiteral("d3d11");
+    }
+    Q_INVOKABLE bool saveUiBackend(const QString &mode) {
+        if (mode!=QStringLiteral("software") && mode!=QStringLiteral("d3d11") && mode!=QStringLiteral("d3d12")) return false;
+        if (!QDir().mkpath(viewDir())) return false;
+        QSaveFile f(viewDir()+QStringLiteral("/ui-backend.txt"));
+        const QByteArray bytes=mode.toLatin1();
+        return f.open(QIODevice::WriteOnly) && f.write(bytes)==bytes.size() && f.commit();
+    }
     Q_INVOKABLE QString guest(const QString& json) { return veyra::link::guestCall(json); }
     // 10.2: restart Veyra after a one-click update. A hidden cmd waits ~2 s
     // for this process to exit, then starts Veyra.exe from the same folder.

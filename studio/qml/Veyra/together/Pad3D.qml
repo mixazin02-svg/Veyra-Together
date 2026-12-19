@@ -10,6 +10,8 @@ import QtQuick3D
 import ".."
 Item {
     id: p3
+    readonly property bool modelReady: pad.status === Loader3D.Ready && !!pad.item && !!pad.item.pad && !!pad.item.pad.parts && pad.item.pad.parts.length > 0
+    readonly property bool modelFailed: pad.status === Loader3D.Error || (pad.status === Loader3D.Ready && !modelReady)
     objectName: "pad3d"
     property string model: "series"  // PadView's names: series one x360 ps5 ps4 ps3 switch
     property var st: null             // padview.go: { b, ax, lt, rt }
