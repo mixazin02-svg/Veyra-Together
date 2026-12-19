@@ -27,6 +27,37 @@ probe=b'''
             console.warn("Together probe remote " + root.studioView.guest(JSON.stringify({ op: "owner-pad" })).slice(0, 40))
             var c3 = Qt.createComponent(Qt.resolvedUrl("together/pad3d/Pad_ps5.qml"))
             console.warn("Together probe 3d " + c3.status + " " + (c3.status === Component.Error ? c3.errorString() : "ok"))
+            var viewer = Qt.createComponent(Qt.resolvedUrl("together/Pad3D.qml"))
+            console.warn("Together probe viewer " + viewer.status + " " + (viewer.status === Component.Error ? viewer.errorString() : "ok"))
+            settingsProbe.start()
+        }
+    }
+    // Both Veyra and Together define SettingsPage. Exercise the packaged UI,
+    // where a wrong import used to leave only the section title visible.
+    Timer {
+        id: settingsProbe
+        interval: 300
+        repeat: true
+        function findItem(item, name) {
+            if (item.objectName === name) return item
+            const kids = item.children
+            for (let i = 0; i < kids.length; i++) {
+                const child = findItem(kids[i], name)
+                if (child) return child
+            }
+            return null
+        }
+        onTriggered: {
+            const shell = findItem(homePage, "togetherShell")
+            if (!shell) return
+            if (shell.section !== "settings") { shell.go("settings"); return }
+            for (const name of ["setLook", "setLang", "setRenderer", "setVeyra"]) {
+                const control = findItem(shell, name)
+                if (!control || !control.visible || control.width <= 0 || control.height <= 0) return
+            }
+            stop()
+            console.warn("Together probe settings ready")
+            shell.go("home")
             root.studioAction.trigger()
             console.warn("Together probe done")
         }
@@ -47,6 +78,8 @@ try:
     assert proc.returncode==0,proc.returncode
     assert 'Together probe guest {"phase":"idle"' in text, 'guest state missing'
     assert 'Together probe owner {"phase":"idle"' in text, 'owner state missing'
+    assert 'Together probe settings ready' in text, 'Together settings are empty or invisible'
+    assert 'Together probe viewer 1 ok' in text, 'Pad3D viewer cannot load'
     assert 'Together probe done' in text
     # 11.0: the screen is together/Shell.qml and one file per part, loaded by URL
     assert 'Together shell failed' not in text, 'together/Shell.qml did not load'

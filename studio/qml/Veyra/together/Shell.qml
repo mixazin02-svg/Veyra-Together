@@ -6,6 +6,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import ".."
+// The parent Veyra module exports a different SettingsPage.
+import "." as TogetherScreens
 
 Rectangle {
     property var vyTogether: null
@@ -33,7 +35,7 @@ Rectangle {
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "11.10.1 α"
+    readonly property string versionText: "11.10.2 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
@@ -830,7 +832,7 @@ Rectangle {
             VideoPage { visible: hub.section === "video"; Layout.fillWidth: true }
             NetPage { visible: hub.section === "net"; Layout.fillWidth: true }
             DiagPage { visible: hub.section === "diag"; Layout.fillWidth: true }
-            SettingsPage { visible: hub.section === "settings"; Layout.fillWidth: true }
+            TogetherScreens.SettingsPage { visible: hub.section === "settings"; Layout.fillWidth: true }
             UpdatesPage { visible: hub.section === "updates"; Layout.fillWidth: true }
         }
     }

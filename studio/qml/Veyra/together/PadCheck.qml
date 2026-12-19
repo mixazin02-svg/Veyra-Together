@@ -53,6 +53,26 @@ Column {
                    : pc.pressed ? hub.tr("Ввод обнаружен") : hub.tr("Нажмите любую кнопку"))
         }
     }
+    Column {
+        visible: !pc.remote && hub.section === "pad" && (!hub.can3d || l3.status === Loader.Error)
+        width: parent.width
+        spacing: 6
+        LabelText {
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: hub.sub
+            text: !hub.can3d
+                ? (hub.en ? "Software rendering is active. Check GPU settings for 3D models." : "Сейчас включена программная отрисовка. Для 3D-моделей проверьте настройки GPU.")
+                : (hub.en ? "Could not load the 3D viewer. See logs/veyra-qml.log." : "Не удалось загрузить 3D. Подробности в logs/veyra-qml.log.")
+        }
+        Btn {
+            objectName: "padOpenSettings"
+            visible: !hub.can3d
+            glyph: "settings"
+            text: hub.en ? "3D settings" : "Настройки 3D"
+            onClicked: hub.go("settings")
+        }
+    }
     // 11.2: the drawing shakes while the vibration test runs
     function shake() { if (hub.motion) shakeAnim.restart() }
     // 11.5: the gamepad in 3D (Pad3D); the flat drawing where Qt Quick 3D is missing
