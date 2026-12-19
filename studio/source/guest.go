@@ -46,8 +46,13 @@ type guestPad struct {
 }
 
 type guestState struct {
-	Phase   string  `json:"phase"` // idle, connecting, check, waiting, playing, resuming, ended
-	Note    string  `json:"note"`  // 10.5: the last quality request
+	Phase     string `json:"phase"` // idle, connecting, check, waiting, playing, resuming, ended
+	AudioFlow bool   `json:"audioFlow"`
+	Rumble    int    `json:"rumbleState"`
+
+	Meeting string `json:"meeting"`
+
+	Note    string  `json:"note"` // 10.5: the last quality request
 	Text    string  `json:"text"`
 	Error   string  `json:"error"`
 	Room    string  `json:"room"`
@@ -154,6 +159,8 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		return friends.command(raw) // 10.7 (friends.go)
 	}
 	switch c.Op {
+	case "pad-tune", "pad-reset", "server-save", "studio-read":
+		return g.configure(raw)
 	case "input-rate":
 		if c.Rate != nil {
 			v := *c.Rate
@@ -229,6 +236,7 @@ func (g *nativeGuest) command(raw []byte) []byte {
 			g.mu.Lock()
 			g.slot = *c.Slot
 			g.st.Slot = *c.Slot
+			g.st.Rumble = 0
 			g.mu.Unlock()
 			g.regate()
 		}
@@ -328,11 +336,38 @@ func (g *nativeGuest) watchPads() {
 		defer padBusy.Store(false)
 		runPads(stop, effects, func(list []sdlState) bool {
 			g.mu.Lock()
+			changed := len(list) != len(g.pads)
+			if !changed {
+				for i := range list {
+					if list[i].Slot != g.pads[i].Slot {
+						changed = true
+						break
+					}
+				}
+			}
+			if changed {
+				g.st.Rumble = 0
+				// Keep the explicit selection on disconnect. Never hand input to another
+				// controller without the player choosing it.
+			}
 			g.pads = slices.Clone(list)
 			g.mu.Unlock()
-			g.regate()
+			if changed {
+				g.regate()
+			}
 			return true
-		}, nil)
+		}, func(slot uint32, ok bool) bool {
+			if g.activeSlot() == int64(slot) {
+				g.update(func(st *guestState) {
+					if ok {
+						st.Rumble = 1
+					} else {
+						st.Rumble = -1
+					}
+				})
+			}
+			return true
+		})
 		g.mu.Lock()
 		if g.padStop == stop {
 			g.padStop = nil
@@ -388,10 +423,11 @@ func (g *nativeGuest) regate() {
 // ---- session ------------------------------------------------------------------
 
 type guestConfig struct {
-	Code  string
-	Route string // auto, lan, turn
-	GPU   bool
-	ICE   []rtc.ICEServer // turn: resolved once, kept for a resume
+	Backup bool
+	Code   string
+	Route  string // auto, lan, turn
+	GPU    bool
+	ICE    []rtc.ICEServer // turn: resolved once, kept for a resume
 	// resume
 	Secret string
 	Count  int
@@ -663,13 +699,20 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 	var signalLost <-chan struct{}
 	if cfg.Code != "" {
 		var err error
-		pj, err = dialPeerJSRetry(ctx, "vcg10-"+randomUUID(), func(n int) {
-			if n > 1 {
-				g.updateRun(run, func(s *guestState) {
-					s.Text = fmt.Sprintf("Сервер встреч не ответил · попытка %d из 3…", n)
-				})
+		if cfg.Backup && backupServer() != "" {
+			pj, err = dialPeerAt(ctx, "vcg10-"+randomUUID(), backupServer())
+			if pj != nil {
+				pj.backup = true
 			}
-		})
+		} else {
+			pj, err = dialPeerJSRetry(ctx, "vcg10-"+randomUUID(), func(n int) {
+				if n > 1 {
+					g.updateRun(run, func(s *guestState) {
+						s.Text = fmt.Sprintf("Сервер встреч не ответил · попытка %d из 3…", n)
+					})
+				}
+			})
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -683,6 +726,15 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 		pjIn = pj.in
 		signalLost = pj.done
 	}
+	g.updateRun(run, func(x *guestState) {
+		if pj == nil {
+			x.Meeting = "offline"
+		} else if pj.backup {
+			x.Meeting = "backup"
+		} else {
+			x.Meeting = "primary"
+		}
+	})
 	pc, err := guestPC(cfg)
 	if err != nil {
 		return fail("Ошибка native WebRTC")
@@ -926,7 +978,11 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 					pending = append(pending, c.Candidate)
 				}
 			case "EXPIRE":
-				if !s.open {
+				if !s.open && !remoteSet {
+					if !cfg.Backup && !pj.backup && backupServer() != "" {
+						cfg.Backup = true
+						return &cfg
+					}
 					if cfg.Secret != "" {
 						return resumeOrFail("Второй ПК не вернулся. Начните новый сеанс.")
 					}
@@ -990,29 +1046,30 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 
 // guestSession is the protocol state of one connection.
 type guestSession struct {
-	g        *nativeGuest
-	run      uint64
-	cfg      guestConfig
-	ctx      context.Context
-	pc       *rtc.PeerConnection
-	dc       *rtc.DataChannel
-	pad      *rtc.DataChannel // negotiated id 42: panel input path and echo
-	diag     *rtc.DataChannel // negotiated id 44: quality probe
-	post     func(func())
-	open     bool
-	ready    bool
-	approved bool
-	armed    bool
-	farewell bool
-	resumed  bool
-	secret   string
-	prints   string
-	proof    string // owner's proof that arrived before the check number
-	epoch    time.Time
-	pong     time.Time
-	outage   time.Time
-	done     string
-	failed   bool
+	lastAudioCount uint64
+	g              *nativeGuest
+	run            uint64
+	cfg            guestConfig
+	ctx            context.Context
+	pc             *rtc.PeerConnection
+	dc             *rtc.DataChannel
+	pad            *rtc.DataChannel // negotiated id 42: panel input path and echo
+	diag           *rtc.DataChannel // negotiated id 44: quality probe
+	post           func(func())
+	open           bool
+	ready          bool
+	approved       bool
+	armed          bool
+	farewell       bool
+	resumed        bool
+	secret         string
+	prints         string
+	proof          string // owner's proof that arrived before the check number
+	epoch          time.Time
+	pong           time.Time
+	outage         time.Time
+	done           string
+	failed         bool
 
 	ownerInput int
 	nativeWant bool
@@ -1387,7 +1444,7 @@ func (s *guestSession) track(t *rtc.TrackRemote) {
 // Mute drops packets; a volume change restarts the sink with the new level.
 func (s *guestSession) playAudio(ctx context.Context, t *rtc.TrackRemote) {
 	defer guard("guest-audio")
-	packets := make(chan *rtp.Packet, 64)
+	packets := make(chan *rtp.Packet, 12)
 	go func() {
 		defer close(packets)
 		for {
@@ -1405,14 +1462,23 @@ func (s *guestSession) playAudio(ctx context.Context, t *rtc.TrackRemote) {
 		sink, err := openAudioSink(ctx, int(s.g.volume.Load()))
 		if err != nil {
 			s.g.updateRun(s.run, func(x *guestState) { x.Audio = false })
-			for range packets {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
 			}
-			return
+			continue
 		}
+		s.g.updateRun(s.run, func(x *guestState) { x.Audio = true })
 		ogg, err := oggwriter.NewWith(sink, 48000, 2)
 		if err != nil {
 			sink.Close()
-			return
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+			continue
 		}
 		restart := false
 		for !restart {
@@ -1432,6 +1498,13 @@ func (s *guestSession) playAudio(ctx context.Context, t *rtc.TrackRemote) {
 				}
 				if ogg.WriteRTP(p) != nil {
 					restart = true
+					select {
+					case <-ctx.Done():
+						ogg.Close()
+						return
+					case <-time.After(250 * time.Millisecond):
+					}
+					continue
 				}
 				s.audioPkts.Add(1)
 			}
@@ -1555,8 +1628,19 @@ func (s *guestSession) vt6Message(kind string, m map[string]json.RawMessage) {
 		// 11.9.2: only with GPU output, which decodes on the video card: in
 		// "cpu" mode FFmpeg decodes one-slice H.265 on a single core, too slow
 		// for 1080p60 on older processors, so that guest asks for H.264.
-		s.send(map[string]any{"vt6": "accept", "fec": true, "codecs": guestCodecs(s.cfg.GPU)})
+		codecs := guestCodecs(s.cfg.GPU)
+		if s.cfg.GPU && canDecodeAV1(s.ctx) {
+			codecs = append([]string{codecAV1}, codecs...)
+		}
+		s.send(map[string]any{"vt6": "accept", "fec": true, "codecs": codecs})
 		s.g.updateRun(s.run, func(x *guestState) { x.Text = "Подключение Native RTP…" })
+	case "reset":
+		if s.vt6 == "connecting" || s.vt6 == "waiting" {
+			if s.rtpCancel != nil {
+				s.rtpCancel()
+			}
+			s.vt6 = "accepted"
+		}
 	case "offer":
 		var sdp string
 		json.Unmarshal(m["sdp"], &sdp)
@@ -1572,7 +1656,12 @@ func (s *guestSession) vt6Message(kind string, m map[string]json.RawMessage) {
 	}
 }
 
+var canDecodeAV1 = func(context.Context) bool { return false }
+
 func (s *guestSession) startRTP(sdp string) {
+	if s.rtpCancel != nil {
+		s.rtpCancel()
+	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.rtpCancel = cancel
 	s.rtpOn = true
@@ -1582,13 +1671,20 @@ func (s *guestSession) startRTP(sdp string) {
 			return true
 		}
 		s.post(func() {
+			if ctx.Err() != nil {
+				return
+			}
 			if answer, ok := m["sdp"].(string); ok {
 				s.vt6 = "waiting"
 				s.send(map[string]string{"vt6": "answer", "sdp": answer})
 				return
 			}
 			if msg, ok := m["error"].(string); ok {
-				if retry, _ := m["retry"].(bool); retry && s.ready {
+				if retry, _ := m["retry"].(bool); retry {
+					if strings.Contains(msg, "декодер") {
+						s.cfg.GPU = false
+					}
+					cancel()
 					s.vt6 = "accepted"
 					s.send(map[string]string{"vt6": "retry"})
 					s.g.updateRun(s.run, func(x *guestState) { x.Text = "Восстанавливаем RTP…" })
@@ -1639,7 +1735,46 @@ func (s *guestSession) startRTP(sdp string) {
 
 // second refreshes the numbers shown in Qt and keeps the bridge alive for
 // the shared Native RTP receiver, which stops when the panel heartbeat ends.
+type deviceReport struct {
+	Present, Focus, Audio bool
+	Kind                  int32
+	Rumble                int
+}
+
+func (d deviceReport) label() string {
+	if !d.Present {
+		return "none"
+	}
+	switch d.Kind {
+	case 2, 3:
+		return "Xbox"
+	case 4:
+		return "DualShock 3"
+	case 5:
+		return "DualShock 4"
+	case 6:
+		return "DualSense"
+	case 7, 8, 9, 10:
+		return "Switch"
+	}
+	return "SDL"
+}
 func (s *guestSession) second() {
+	if s.open && s.dc != nil {
+		slot := s.g.activeSlot()
+		d := deviceReport{Focus: padFocused()}
+		s.g.mu.Lock()
+		d.Audio = s.g.st.AudioFlow
+		d.Rumble = s.g.st.Rumble
+		for _, p := range s.g.pads {
+			if int64(p.Slot) == slot {
+				d.Present = true
+				d.Kind = p.Kind
+			}
+		}
+		s.g.mu.Unlock()
+		s.send(map[string]any{"device12": d})
+	}
 	if b := current; b != nil {
 		b.Lock()
 		b.beat, b.ended = time.Now(), false
@@ -1675,6 +1810,9 @@ func (s *guestSession) second() {
 		}
 	}
 	s.g.updateRun(s.run, func(x *guestState) {
+		count := s.audioPkts.Load()
+		x.AudioFlow = count > s.lastAudioCount
+		s.lastAudioCount = count
 		x.InRTT, x.PollHz = inRTT, pollHz
 		if s.video != nil {
 			x.Rate, x.FPS, x.Frames, x.Skipped, x.Player, x.SpreadMs = rate, fps, frames, skipped, player, spread

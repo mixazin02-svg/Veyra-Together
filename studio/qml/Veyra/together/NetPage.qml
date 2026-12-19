@@ -21,13 +21,27 @@ ColumnLayout {
         TurnSetup { visible: hub.guestRoute === "turn" || hub.ownRoute === "turn"; width: parent.width; label: hub.ow.turn || hub.gs.turn || "" }
     }
     SectionCard {
+        objectName: "backupServer"
+        title: hub.en ? "Backup PeerJS server" : "Резервный сервер PeerJS"
+        hint: hub.en ? "Optional. Set the same trusted WSS base URL on both PCs. Leave blank for the default service. You can also exchange invitations manually." : "Необязательно. Укажите на обоих ПК одинаковый базовый адрес доверенного сервера WSS. Пустое поле оставляет стандартный сервис. Без сервера можно обменяться приглашением и ответом."
+        Field { id: backup; placeholderText: "wss://example.org/"; maximumLength: 240; text: hub.nativeGuest ? (hub.studioAction({op:"studio-read"}).backup || "") : ""; onTextEdited: backupResult.text = "" }
+        Btn {
+            text: hub.en ? "Save for next session" : "Сохранить для следующего сеанса"
+            onClicked: {
+                const ok = hub.studioAction({op:"server-save",backup:backup.text.trim()}).ok
+                backupResult.text = ok ? (hub.en ? "Saved" : "Сохранено") : (hub.en ? "Check WSS address and write permissions" : "Проверьте адрес WSS и право записи настроек")
+            }
+        }
+        LabelText { id: backupResult; width: parent.width; wrapMode: Text.Wrap; visible: !!text }
+    }
+    SectionCard {
         objectName: "netNow"
         title: hub.tr("Сейчас")
         Flow {
             width: parent.width; spacing: 28
             Stat { label: hub.tr("Маршрут"); value: hub.routeName }
             Stat { label: hub.tr("Пинг"); value: hub.num(hub.sessionUp ? (hub.owning ? hub.ow.rtt : hub.gs.rtt) : undefined, " мс") }
-            Stat { label: hub.tr("Сервер встреч"); value: hub.owning && hub.ow.mode === "invite" ? hub.tr("не нужен (приглашение)") : "PeerJS" }
+            Stat { label: hub.tr("Сервер встреч"); value: { const m = hub.owning ? hub.ow.meeting : hub.gs.meeting; return !hub.sessionUp ? "—" : m === "offline" ? hub.tr("не нужен (приглашение)") : m === "backup" ? (hub.en ? "Backup" : "Резервный") : m === "primary" ? "PeerJS" : "—" } }
         }
     }
 }

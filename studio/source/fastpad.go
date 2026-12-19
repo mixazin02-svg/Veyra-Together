@@ -476,7 +476,11 @@ func (s *padSender) build(states []sdlState, active bool, now time.Time, send fu
 	if s.gate && active {
 		for _, st := range states {
 			if int64(st.Slot) == s.slot {
-				r = sdlReport(st, s.zone)
+				z := s.zone
+				if p, ok := tuningFor(st); ok {
+					st, z = p.apply(st)
+				}
+				r = sdlReport(st, z)
 			}
 		}
 		r = merge(r, s.overlay)

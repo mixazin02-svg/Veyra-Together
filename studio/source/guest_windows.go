@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"io"
+	"time"
 
 	rtc "github.com/pion/webrtc/v4"
 	"strconv"
@@ -11,6 +12,14 @@ import (
 )
 
 const nativeRTPAvailable = true
+
+func init() {
+	canDecodeAV1 = func(ctx context.Context) bool {
+		ctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+		defer cancel()
+		return nativeExe(ctx, "VTPlay", "probe-av1").Run() == nil
+	}
+}
 
 // openVideoFeed starts VTPlay for raw H.264 from the owner's browser track.
 func openVideoFeed(ctx context.Context, gpu bool) (*videoFeed, error) {

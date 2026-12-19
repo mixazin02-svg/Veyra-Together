@@ -49,6 +49,11 @@ var (
 // since the GTX 950 does; the GTX 750 and older do not). 11.9.2: a yes is
 // kept; a no is tried again after a minute, since a busy NVENC (GeForce cards
 // allow only a few sessions at once) also says no.
+func av1Encoder(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	return nativeExe(ctx, "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=1280x720:r=60", "-frames:v", "2", "-c:v", "av1_nvenc", "-f", "null", "-").Run() == nil
+}
 func hevcEncoder() bool {
 	hevcMu.Lock()
 	defer hevcMu.Unlock()

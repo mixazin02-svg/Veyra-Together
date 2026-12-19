@@ -84,7 +84,7 @@ func nativeExe(ctx context.Context, file string, args ...string) *exec.Cmd {
 	return c
 }
 func encoderArgs(r vidRequest, preview bool) ([]string, error) {
-	if r.HWND == 0 || (r.Height != 720 && r.Height != 1080) || r.Rate < 3 || r.Rate > 150 {
+	if r.HWND == 0 || (r.Height != 720 && r.Height != 1080 && r.Height != 1440) || r.Rate < 3 || r.Rate > 150 {
 		return nil, errors.New("Проверьте размер и битрейт")
 	}
 	switch r.Codec {

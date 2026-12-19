@@ -199,7 +199,7 @@ func newTierControl(height, fps int, codec string, now time.Time) *tierControl {
 	// 11.9: H.264 still showed them at 12-13, so 14 and 18 to come back.
 	// H.265 needs about a third fewer bits for the same picture: 9 and 12.
 	all := []videoTier{{1080, 60, 14, 18}, {720, 60, 4, 7}, {720, 30, 0, 0}}
-	if codec == codecHEVC {
+	if codec == codecHEVC || codec == codecAV1 {
 		all[0].floor, all[0].up = 9, 12
 	}
 	start := 0
@@ -208,6 +208,16 @@ func newTierControl(height, fps int, codec string, now time.Time) *tierControl {
 		start = 2
 	case height <= 720:
 		start = 1
+	}
+	if height == 1440 {
+		all = append([]videoTier{{1440, 60, 24, 32}}, all...)
+	}
+	if fps == 30 && height > 720 {
+		all = all[:len(all)-1]
+		for i := range all {
+			all[i].fps = 30
+		}
+		all[len(all)-1].floor = 0
 	}
 	t := &tierControl{tiers: all[start:], changed: now}
 	if fps > 60 && start == 0 {
@@ -286,7 +296,7 @@ const (
 func (l *liveState) apply(u vidRequest, now time.Time) liveAction {
 	switch u.Op {
 	case "set":
-		if (u.Height != 720 && u.Height != 1080) || (u.FPS != 30 && u.FPS != 60 && u.FPS != 120) || u.Rate < 3 || u.Rate > 150 {
+		if (u.Height != 720 && u.Height != 1080 && u.Height != 1440) || (u.FPS != 30 && u.FPS != 60 && u.FPS != 120) || u.Rate < 3 || u.Rate > 150 {
 			return liveNone
 		}
 		l.auto = u.Adaptive
@@ -376,4 +386,14 @@ func (e encoderInfo) smallSource(height int) string {
 		return ""
 	}
 	return fmt.Sprintf("Veyra отдаёт картинку %d×%d — меньше выбранных %dp, и у друга она растягивается. Разверните окно Veyra и выберите в ней качество потока 1080p.", e.camW, e.camH, height)
+}
+
+// Recheck resolution once the dwell time expires even if the encoder has
+// already reached its bitrate ceiling (or floor). Only climb on a clean link.
+func (t *tierControl) adapt(n *netControl, sample netSample, now time.Time) (bool, bool) {
+	changed := n.feedback(sample, now)
+	if n.rate >= t.current().floor && (!changed && n.good < n.climbAfter() || sample.loss > 1 || sample.jitter >= jitterQuiet || sample.rtt > n.base+max(queueMargin, n.base/2)) {
+		return changed, false
+	}
+	return changed, t.step(n.rate, now)
 }

@@ -59,3 +59,8 @@ def hclean(f):
     return out
 sp.run([root/'VTPlay.exe','check','hevc'],input=b''.join(hclean(f)+haud for f in frames),check=True,timeout=20)
 print('Video8 test source, bitrate commands, H264 transport native player, raw H264 and raw H265 (RTP) input passed')
+
+# 12: exercise the OBU input path on a runner without a GPU.
+av1=sp.check_output([ffmpeg,'-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=320x180:rate=30','-frames:v','32','-c:v','libaom-av1','-cpu-used','8','-threads','2','-lag-in-frames','0','-f','obu','pipe:1'],timeout=45)
+sp.run([root/'VTPlay.exe','check','av1'],input=av1,check=True,timeout=25)
+print("AV1 OBU playback OK")

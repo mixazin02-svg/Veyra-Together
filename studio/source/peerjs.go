@@ -42,12 +42,13 @@ type peerMsg struct {
 }
 
 type peerJS struct {
-	ws   *websocket.Conn
-	id   string
-	wmu  sync.Mutex
-	in   chan peerMsg
-	done chan struct{}
-	once sync.Once
+	backup bool
+	ws     *websocket.Conn
+	id     string
+	wmu    sync.Mutex
+	in     chan peerMsg
+	done   chan struct{}
+	once   sync.Once
 }
 
 func randomHex(n int) string {
@@ -69,7 +70,10 @@ var errPeerUnavailable = errors.New("peer-unavailable")
 
 // dialPeerJS registers id with the server and returns once it answered OPEN.
 func dialPeerJS(ctx context.Context, id string) (*peerJS, error) {
-	u := peerJSBase() + "peerjs?key=peerjs&id=" + url.QueryEscape(id) + "&token=" + randomHex(6) + "&version=" + peerJSVersion
+	return dialWithBackup(ctx, id, peerJSBase(), backupServer())
+}
+func dialPeerAt(ctx context.Context, id, base string) (*peerJS, error) {
+	u := base + "peerjs?key=peerjs&id=" + url.QueryEscape(id) + "&token=" + randomHex(6) + "&version=" + peerJSVersion
 	d := websocket.Dialer{HandshakeTimeout: 10 * time.Second, Proxy: peerProxy}
 	ws, resp, err := d.DialContext(ctx, u, peerHeaders())
 	if err != nil {

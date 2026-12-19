@@ -31,7 +31,19 @@ import (
 // other windows, the quality lab).
 
 type ownerState struct {
-	Phase      string  `json:"phase"` // idle, opening, waiting, check, starting, live, resuming, ended
+	Phase        string `json:"phase"` // idle, opening, waiting, check, starting, live, resuming, ended
+	TestAudio    string `json:"testAudio"`
+	AudioState   string `json:"audioState"`
+	Level        int32  `json:"level"`
+	Recoveries   int32  `json:"audioRetries"`
+	GuestPad     string `json:"guestPad"`
+	GuestFocus   bool   `json:"guestFocus"`
+	GuestAudio   bool   `json:"guestAudio"`
+	GuestRumble  int    `json:"guestRumble"`
+	MediaRetries int    `json:"mediaRetries"`
+
+	Meeting string `json:"meeting"`
+
 	Text       string  `json:"text"`
 	Error      string  `json:"error"`
 	Code       string  `json:"code"`
@@ -94,11 +106,13 @@ type ownerCommand struct {
 }
 
 type nativeOwner struct {
-	mu     sync.Mutex
-	st     ownerState
-	cancel context.CancelFunc
-	run    uint64
-	cmds   chan func(*ownerSession)
+	probeStop context.CancelFunc
+	probeID   uint64
+	mu        sync.Mutex
+	st        ownerState
+	cancel    context.CancelFunc
+	run       uint64
+	cmds      chan func(*ownerSession)
 }
 
 // 11.4: whether the owner hears the game while sharing. Off: the speakers get
@@ -146,6 +160,8 @@ func (o *nativeOwner) command(raw []byte) []byte {
 	json.Unmarshal(raw, &c)
 	loadHear()
 	switch c.Op {
+	case "owner-sound-test":
+		o.testSound()
 	case "owner-hear":
 		if c.On != nil {
 			ownerHear.Store(*c.On)
@@ -264,8 +280,8 @@ type ownerConfig struct {
 // videoChoice validates the picture settings of owner-start and owner-set.
 func videoChoice(c ownerCommand) ownerConfig {
 	v := ownerConfig{Height: 1080, FPS: 60, Rate: 20, Source: "frame"}
-	if c.Height == 720 {
-		v.Height = 720
+	if c.Height == 720 || c.Height == 1440 {
+		v.Height = c.Height
 	}
 	if c.FPS == 30 {
 		v.FPS = 30
@@ -286,7 +302,7 @@ func videoChoice(c ownerCommand) ownerConfig {
 // this NVIDIA GPU encodes it, otherwise H.264), "h264" or "hevc".
 func validCodec(c string) string {
 	switch c {
-	case codecH264, codecHEVC:
+	case codecH264, codecHEVC, codecAV1:
 		return c
 	}
 	return "auto"
@@ -338,6 +354,11 @@ func (o *nativeOwner) startRun(cfg ownerConfig, previous *uint64) {
 	if previous != nil && o.run != *previous {
 		o.mu.Unlock()
 		return
+	}
+	if o.probeStop != nil {
+		o.probeStop()
+		o.probeStop = nil
+		o.probeID++
 	}
 	if o.cancel != nil {
 		o.cancel()
@@ -445,41 +466,45 @@ func clearOwnerInput() {
 // ---- one connection --------------------------------------------------------------
 
 type ownerSession struct {
-	o        *nativeOwner
-	run      uint64
-	cfg      ownerConfig
-	ctx      context.Context
-	pc       *rtc.PeerConnection
-	dc       *rtc.DataChannel
-	pad      *rtc.DataChannel
-	post     func(func())
-	open     bool
-	approved bool // check confirmed (or resume proof): video may start
-	offered  bool // media offer sent
-	ready    bool // guest answered the media offer
-	armed    bool
-	farewell bool
-	resumed  bool
-	secret   string
-	prints   string
-	proof    string // guest proof that arrived before the check number
-	epoch    time.Time
-	pong     time.Time
-	lastIn   time.Time
-	echoAt   time.Time
-	done     string
-	failed   bool
-	nativeIn bool
+	meter     soundMeter
+	guestSeen time.Time
+	o         *nativeOwner
+	run       uint64
+	cfg       ownerConfig
+	ctx       context.Context
+	pc        *rtc.PeerConnection
+	dc        *rtc.DataChannel
+	pad       *rtc.DataChannel
+	post      func(func())
+	open      bool
+	approved  bool // check confirmed (or resume proof): video may start
+	offered   bool // media offer sent
+	ready     bool // guest answered the media offer
+	armed     bool
+	farewell  bool
+	resumed   bool
+	secret    string
+	prints    string
+	proof     string // guest proof that arrived before the check number
+	epoch     time.Time
+	pong      time.Time
+	lastIn    time.Time
+	echoAt    time.Time
+	done      string
+	failed    bool
+	nativeIn  bool
 
-	fastIn   chan fastRequest
-	vt6      string // invited, connecting, waiting, playing
-	fec      bool
-	hevc     bool // 11.9: the guest decodes H.265
-	video    context.CancelFunc
-	videoIn  chan vidRequest
-	audio    *rtc.TrackLocalStaticRTP
-	stopSink func()
-	cleanup  []func()
+	fastIn       chan fastRequest
+	vt6          string // invited, connecting, waiting, playing
+	fec          bool
+	av1          bool
+	mediaRetries int
+	hevc         bool // 11.9: the guest decodes H.265
+	video        context.CancelFunc
+	videoIn      chan vidRequest
+	audio        *rtc.TrackLocalStaticRTP
+	stopSink     func()
+	cleanup      []func()
 
 	invitePC  *rtc.PeerConnection // VC3 offer of the invitation
 	roomPC    *rtc.PeerConnection // the guest who came through the room
@@ -560,7 +585,10 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 		code string
 	}
 	var dialed chan dialResult
-	if cfg.Invite {
+	if cfg.Invite && cfg.Route == "lan" {
+		dialed = make(chan dialResult, 1)
+		dialed <- dialResult{err: fmt.Errorf("offline")}
+	} else if cfg.Invite {
 		dialed = make(chan dialResult)
 		go func(code string) {
 			dctx, stop := context.WithTimeout(ctx, 12*time.Second)
@@ -725,7 +753,9 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 		text := makeInvitation(room, vc3)
 		o.updateRun(run, func(x *ownerState) {
 			x.Phase, x.Invite, x.Code, x.Error = "invite", text, room, ""
-			if room != "" {
+			if cfg.Route == "lan" {
+				x.Text = "Локальное приглашение. Отправьте его другу и вставьте ответ VR3."
+			} else if room != "" {
 				x.Text = "Отправьте приглашение другу в чат. Обычно больше ничего не нужно: друг вставит его и подключится."
 			} else {
 				x.Text = "Сервер встреч недоступен (" + peerJSReason(r.err) + "), поэтому другу нужно будет прислать ответ. Отправьте приглашение и вставьте его ответ ниже."
@@ -734,6 +764,15 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 		logEvent("owner: invitation ready, room=%v (%d chars)", room != "", len(text))
 		wait = time.After(10 * time.Minute)
 	}
+	o.updateRun(run, func(x *ownerState) {
+		if pj == nil {
+			x.Meeting = "offline"
+		} else if pj.backup {
+			x.Meeting = "backup"
+		} else {
+			x.Meeting = "primary"
+		}
+	})
 	ping := time.NewTicker(1500 * time.Millisecond)
 	defer ping.Stop()
 	tick := time.NewTicker(time.Second)
@@ -767,6 +806,7 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 				// Keep the gathered VC3 offer usable even when the optional code expires.
 				cfg.Code, s.cfg.Code = "", ""
 				o.updateRun(run, func(x *ownerState) {
+					x.Meeting = "offline"
 					x.Code, x.Invite = "", makeInvitation("", vc3Offer)
 					x.Text = "Связь с PeerJS прервалась. Отправьте приглашение без сервера и вставьте ответ VR3."
 				})
@@ -1044,6 +1084,19 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 		raw, ok := m[k]
 		return v, ok && json.Unmarshal(raw, &v) == nil
 	}
+	if raw, ok := m["device12"]; ok {
+		var msg deviceReport
+		if s.open && json.Unmarshal(raw, &msg) == nil {
+			s.guestSeen = time.Now()
+			s.o.updateRun(s.run, func(x *ownerState) {
+				x.GuestPad = msg.label()
+				x.GuestFocus = msg.Focus
+				x.GuestAudio = msg.Audio
+				x.GuestRumble = msg.Rumble
+			})
+		}
+		return
+	}
 	if raw, ok := m["vt6"]; ok {
 		var v string
 		json.Unmarshal(raw, &v)
@@ -1162,6 +1215,7 @@ func (s *ownerSession) vt6Message(kind string, m map[string]json.RawMessage) {
 		var codecs []string
 		json.Unmarshal(m["codecs"], &codecs)
 		s.hevc = slices.Contains(codecs, codecHEVC)
+		s.av1 = slices.Contains(codecs, codecAV1)
 		s.startVideo()
 	case "decline":
 		if s.vt6 == "invited" {
@@ -1188,6 +1242,14 @@ func (s *ownerSession) vt6Message(kind string, m map[string]json.RawMessage) {
 			s.offerMedia()
 		}
 	case "retry":
+		if s.vt6 != "waiting" && s.vt6 != "playing" && s.vt6 != "connecting" {
+			return
+		}
+		if s.mediaRetries >= 3 {
+			s.done, s.failed = "Не удалось восстановить видео. Проверьте декодер и соединение.", true
+			return
+		}
+		s.mediaRetries++
 		if s.vt6 == "waiting" || s.vt6 == "playing" || s.vt6 == "connecting" {
 			s.o.updateRun(s.run, func(x *ownerState) { x.Text = "Восстанавливаем RTP…" })
 			s.startVideo()
@@ -1251,6 +1313,12 @@ func (s *ownerSession) startVideo() {
 		fps = 60
 	}
 	req := vidRequest{Op: "host", LAN: s.cfg.Route == "lan", Codec: sendCodec(s.cfg.Codec, s.hevc), HWND: veyraWindow(), Rate: s.cfg.Rate, Height: s.cfg.Height, FPS: fps, RTP: true, Live: true, Render: s.cfg.Source == "frame", Adaptive: !s.cfg.Manual, FEC: s.fec}
+	if s.av1 && (s.cfg.Codec == "auto" || s.cfg.Codec == codecAV1) && s.mediaRetries == 0 {
+		req.Codec = codecAV1
+	}
+	if s.mediaRetries > 0 {
+		req.Codec = codecH264
+	}
 	if s.cfg.Route == "turn" {
 		req.Relay = s.cfg.ICE
 	}
@@ -1279,6 +1347,12 @@ func (s *ownerSession) startVideo() {
 				return
 			}
 			if msg, ok := m["error"].(string); ok {
+				if req.Codec != codecH264 && s.mediaRetries == 0 && s.vt6 != "playing" {
+					s.mediaRetries++
+					s.send(map[string]string{"vt6": "reset"})
+					s.startVideo()
+					return
+				}
 				s.send(map[string]string{"vt6": "failed"})
 				s.done, s.failed = msg, true
 				return
@@ -1325,8 +1399,18 @@ func (s *ownerSession) startVideo() {
 	}
 	fail := func(msg string) { emit(map[string]any{"error": msg}) }
 	b := current
+	sRetry := s.mediaRetries > 0
 	go func() {
 		defer guard("owner-video")
+		if sRetry {
+			for i := 0; i < 60 && nativeBusy.Load(); i++ {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(25 * time.Millisecond):
+				}
+			}
+		}
 		if !nativeBusy.CompareAndSwap(false, true) {
 			fail("Видео уже идёт в другом сеансе Together.")
 			return
@@ -1342,7 +1426,7 @@ func (s *ownerSession) offerMedia() {
 	if s.offered {
 		return
 	}
-	if track := ownerAudio(s.ctx); track != nil {
+	if track := ownerAudio(context.WithValue(s.ctx, meterKey{}, &s.meter)); track != nil {
 		if _, err := s.pc.AddTransceiverFromTrack(track, rtc.RTPTransceiverInit{Direction: rtc.RTPTransceiverDirectionSendonly}); err == nil {
 			s.audio = track
 			s.o.updateRun(s.run, func(x *ownerState) { x.Audio = true })
@@ -1532,6 +1616,17 @@ func (s *ownerSession) second() {
 		b.Unlock()
 	}
 	s.o.updateRun(s.run, func(x *ownerState) {
+		if x.Audio {
+			x.AudioState, x.Level = s.meter.read(time.Now())
+			x.Recoveries = s.meter.attempts.Load()
+		}
+		if time.Since(s.guestSeen) > 4*time.Second {
+			x.GuestPad = ""
+			x.GuestFocus = false
+			x.GuestAudio = false
+			x.GuestRumble = 0
+		}
+		x.MediaRetries = s.mediaRetries
 		if s.lastIn.IsZero() {
 			x.InputAt = -1
 		} else {
@@ -1595,4 +1690,38 @@ func (s *ownerSession) reply(code string) {
 	s.o.updateRun(s.run, func(x *ownerState) {
 		x.Phase, x.Error, x.Text = "connecting", "", "Ждём соединения со вторым ПК…"
 	})
+}
+
+// Test the process loopback locally. Never start a peer or an encoder here.
+var ownAudioToken func() string
+
+func (o *nativeOwner) testSound() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if ownAudioToken == nil || o.probeStop != nil || (o.st.Phase != "idle" && o.st.Phase != "ended") {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	o.probeID++
+	n := o.probeID
+	o.probeStop = cancel
+	o.st.TestAudio = "testing"
+	go func() {
+		defer guard("test-audio")
+		defer cancel()
+		var m soundMeter
+		err := captureApp(ownAudioToken(), ctx.Done(), func(data []byte) error { m.sample(data, time.Now()); return nil })
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if n != o.probeID {
+			return
+		}
+		o.probeStop = nil
+		o.st.TestAudio = "silent"
+		if m.heard.Load() > 0 {
+			o.st.TestAudio = "signal"
+		} else if err != nil || m.last.Load() == 0 {
+			o.st.TestAudio = "waiting"
+		}
+	}()
 }

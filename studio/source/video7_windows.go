@@ -220,11 +220,16 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	// Sync or x264 (encoder.go); VTEncode is NVENC only.
 	// 11.9: H.265 only from VTEncode, on a GPU whose NVENC has it; otherwise
 	// H.264, which every guest takes.
-	if r.Codec == codecH264 || r.Codec == codecHEVC {
+	if r.Codec == codecH264 || r.Codec == codecHEVC || r.Codec == codecAV1 {
 		if r.Encoder = pickEncoder(); r.Encoder != encNVENC {
 			r.Codec = codecH264
 			r.Live = false
 			r.Height = startHeight(r.Encoder, r.Height)
+		} else if r.Codec == codecAV1 && r.Live && !av1Encoder(ctx) {
+			r.Codec = codecH264
+			if hevcEncoder() {
+				r.Codec = codecHEVC
+			}
 		} else if r.Codec == codecHEVC && (!r.Live || !hevcEncoder()) {
 			r.Codec = codecH264
 		}
@@ -235,7 +240,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		return
 	}
 	var fec *fecEncoder
-	if r.FEC && r.Codec != "av1" {
+	if r.FEC {
 		fec = newFECEncoder()
 	}
 	pace := newPacer()
@@ -327,7 +332,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		// 11.0 Zero Copy: a Veyra with the Together stream encodes the frame
 		// on the GPU itself (engine_windows.go); no camera, no VTEncode.
 		// 11.9.1: H.265 too, from an engine that lists it.
-		if vcam && (r.Codec == codecH264 || r.Codec == codecHEVC) {
+		if vcam && r.Height <= 1080 && (r.Codec == codecH264 || r.Codec == codecHEVC) {
 			sub, kill := context.WithCancel(ctx)
 			es, e := openEngineStream(sub, r.Height, r.FPS, rate.limit, r.Codec)
 			if e == nil {
@@ -339,7 +344,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				done = make(chan error, 1)
 				go func() {
 					last := time.Now()
-					err := readLive(es, &encodeTime, func(data []byte) error {
+					err := es.streamFrames(&encodeTime, func(data []byte) error {
 						now := time.Now()
 						d := now.Sub(last)
 						last = now
@@ -462,11 +467,11 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		return m
 	}
 	restart := func() error {
+		halt()
 		r.Height, r.FPS, r.Render = ls.height, ls.fps, ls.render
 		vcam = live && r.Render
 		source = srcLabel()
 		logEvent("rtp: %dp%d %s at %d Mbit/s", r.Height, r.FPS, source, rate.rate)
-		halt()
 		if e := launch(); e != nil {
 			return e
 		}
@@ -526,8 +531,12 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			sample := netSample{loss: loss, rtt: roundTrip(time.Now(), rr.LastSenderReport, rr.Delay), jitter: time.Duration(rr.Jitter) * time.Second / 90000}
 			if !r.Adaptive || stop == nil || time.Since(changed) <= 5*time.Second {
 				rate.note(sample, time.Now())
-			} else if rate.feedback(sample, time.Now()) {
-				if ls.tier.step(rate.rate, time.Now()) {
+			} else {
+				rateChanged, tierChanged := ls.tier.adapt(&rate, sample, time.Now())
+				if !rateChanged && !tierChanged {
+					continue
+				}
+				if tierChanged {
 					// 10.4: a new size or frame rate needs a new encoder.
 					cur := ls.tier.current()
 					ls.height, ls.fps = cur.height, cur.fps
@@ -711,8 +720,12 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 				go adoptPlayer(ctx, parent, pid)
 			}
 			go func() {
-				cmd.Wait()
+				err := cmd.Wait()
 				nativeViewer.CompareAndSwap(pid, 0)
+				if err != nil && ctx.Err() == nil {
+					abort(lost, "Сбой видеодекодера.")
+					return
+				}
 				abort(gone, "Проигрыватель закрыт. При ошибке отключи GPU-вывод.")
 			}()
 			stats.hostID.Store(extID.Load())
@@ -723,7 +736,7 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 					if errors.Is(err, io.EOF) {
 						abort(lost, "Поток RTP завершён.")
 					} else {
-						abort(gone, "Ошибка видеодекодера.")
+						abort(lost, "Ошибка видеодекодера.")
 					}
 				}
 			}()

@@ -23,6 +23,7 @@ ColumnLayout {
     }
     SectionCard {
         objectName: "diagGuest"
+        hint: hub.en ? "RTT is round-trip network time. It excludes game and display latency." : "RTT измеряет путь туда и обратно. Задержка игры и экрана в него не входит."
         visible: parent.asGuest
         title: hub.tr("Гость")
         Grid {
@@ -36,7 +37,7 @@ ColumnLayout {
             Stat { label: hub.tr("Кадр у владельца"); value: hub.num(g.ownerMs || undefined, " мс", 1) }
             Stat { label: hub.tr("Разброс пакетов"); value: hub.num(g.spreadMs || undefined, " мс", 1) }
             Stat { label: hub.tr("Ввод"); value: g.input === "native" ? hub.tr("прямой канал") : g.input === "panel" ? hub.tr("панель") : "—" }
-            Stat { label: hub.tr("Отклик ввода"); value: hub.num(g.inputRtt || undefined, " мс"); grade: hub.grade(g.inputRtt, 40, 90) }
+            Stat { label: hub.en ? "Input RTT" : "RTT ввода"; value: hub.num(g.inputRtt || undefined, " мс"); grade: hub.grade(g.inputRtt, 40, 90) }
             Stat { label: hub.tr("Опрос геймпада"); value: hub.num(g.pollHz || undefined, " Гц") }
             Stat { label: hub.tr("Частота ввода"); value: g.inRate ? g.inRate + hub.tr(" Гц") : hub.tr("авто") }
             Stat { label: hub.tr("Потери"); value: hub.lossName(g.profile) }
@@ -55,6 +56,7 @@ ColumnLayout {
     }
     SectionCard {
         objectName: "diagOwner"
+        LabelText { width: parent.width; wrapMode: Text.Wrap; color: hub.sub; text: (o.vcodec || "—").toUpperCase() + (hub.en ? "   ·   Restarts   Video " : "   ·   Перезапуски   Видео ") + (o.mediaRetries || 0) + (hub.en ? "   Sound " : "   Звук ") + (o.audioRetries || 0) }
         visible: parent.asOwner
         title: hub.tr("Владелец")
         Grid {

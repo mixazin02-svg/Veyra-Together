@@ -94,7 +94,7 @@ Column {
             id: l3
             objectName: pc.remote ? "pad3dRemote" : "pad3dLocal"
             anchors.fill: parent
-            active: hub.can3d
+            active: hub.can3d && pc.visible
             source: "Pad3D.qml"
             onLoaded: {
                 item.model = Qt.binding(() => pc.model)
