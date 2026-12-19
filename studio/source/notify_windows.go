@@ -80,14 +80,29 @@ func copyUTF16(dst []uint16, s string) {
 }
 
 // notesLoop owns the hidden window and the tray icon on one locked thread; the
-// icon goes away 20 s after the last note.
+// icon goes away 20 s after the last note. 11.9: so does the thread with its
+// window, so no timer wakes the process up between notes.
 func notesLoop() {
 	defer guard("notesLoop")
 	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer func() {
+		<-noteWorker
+		// a note that came while this loop was ending gets a new one
+		if len(noteQueue) > 0 {
+			select {
+			case noteWorker <- struct{}{}:
+				go notesLoop()
+			default:
+			}
+		}
+	}()
 	cls, _ := windows.UTF16PtrFromString("STATIC")
 	wnd, _, _ := createWindowEx.Call(0, uintptr(unsafe.Pointer(cls)), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	if wnd == 0 {
-		<-noteWorker
+		for len(noteQueue) > 0 { // no window: drop these rather than retry forever
+			<-noteQueue
+		}
 		return
 	}
 	defer destroyWindow.Call(wnd)
@@ -119,6 +134,7 @@ func notesLoop() {
 		case n := <-noteQueue:
 			if !added {
 				if r, _, _ := shellNotify.Call(nimAdd, uintptr(unsafe.Pointer(&nid))); r == 0 {
+					idle.Reset(20 * time.Second) // Explorer not ready: end the loop in time
 					continue
 				}
 				nid.Version = notifyIconVersion4
@@ -144,8 +160,8 @@ func notesLoop() {
 		case <-idle.C:
 			if added {
 				shellNotify.Call(nimDelete, uintptr(unsafe.Pointer(&nid)))
-				added = false
 			}
+			return
 		}
 	}
 }

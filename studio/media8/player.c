@@ -476,6 +476,7 @@ static int startGPU(void){
 int main(int argc,char **argv){
     const char *mode=argc>1?argv[1]:"cpu";
     if(argc>2&&!strcmp(argv[2],"h264"))container="h264";
+    if(argc>2&&!strcmp(argv[2],"hevc"))container="hevc"; /* 11.9: raw H.265 from Native RTP */
     verify=!strcmp(mode,"check")||!strcmp(mode,"checkgpu");
     gpu=!strcmp(mode,"gpu")||!strcmp(mode,"checkgpu");
     hw=gpu||!strcmp(mode,"gdi");

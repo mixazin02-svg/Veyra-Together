@@ -100,6 +100,35 @@ func TestRTPSinkWaitsForKeyframe(t *testing.T) {
 	}
 }
 
+// 11.9: H.265 frames: aggregation and fragmentation units, AUDs dropped, a
+// keyframe (IRAP) found, the H.265 AUD appended.
+func TestRTPSinkHEVC(t *testing.T) {
+	st := &rtpStats{}
+	s := &h264Sink{waitKey: true, stats: st, codec: codecHEVC}
+	trail := pkt(1, 0, true, 2, 1, 7, 8)
+	if d, need := s.frame([]*rtp.Packet{trail}, false); d != nil || !need {
+		t.Fatal("P frame before IDR")
+	}
+	// AP (type 48) with AUD and VPS, then IDR_W_RADL in two FUs (type 49).
+	ap := []byte{0x60, 1, 0, 3, 0x46, 1, 0x50, 0, 3, 0x40, 1, 0xc}
+	fu1 := []byte{0x62, 1, 0x80 | 19, 0xaa, 0xbb}
+	fu2 := []byte{0x62, 1, 0x40 | 19, 0xcc}
+	d, need := s.frame([]*rtp.Packet{pkt(2, 1, false, ap...), pkt(3, 1, false, fu1...), pkt(4, 1, true, fu2...)}, false)
+	want := []byte{0, 0, 0, 1, 0x40, 1, 0xc, 0, 0, 0, 1, 0x26, 1, 0xaa, 0xbb, 0xcc, 0, 0, 0, 1, 0x46, 1, 0x50}
+	if need || !bytes.Equal(d, want) {
+		t.Fatalf("IDR frame: % x", d)
+	}
+	if d, _ := s.frame([]*rtp.Packet{trail}, false); d == nil || !bytes.HasSuffix(d, hevcAUD) {
+		t.Fatal("P frame after IDR")
+	}
+	if codecOfMime("video/H265") != codecHEVC || codecOfMime("video/h264") != codecH264 || codecOfMime("video/VP8") != "" {
+		t.Fatal("codecOfMime")
+	}
+	if a := playerArgs8("gpu", 0, codecHEVC); a[1] != "hevc" || playerArgs8("cpu", 0, "")[1] != "h264" {
+		t.Fatal("playerArgs8", a)
+	}
+}
+
 func TestSplitNAL(t *testing.T) {
 	n := splitNAL([]byte{0, 0, 0, 1, 0x67, 5, 0, 0, 1, 0x68, 0, 0, 0, 1, 0x65, 1})
 	if len(n) != 3 || n[0][0] != 0x67 || len(n[0]) != 2 || n[1][0] != 0x68 || len(n[1]) != 1 || n[2][0] != 0x65 {
@@ -157,11 +186,51 @@ func TestRTPGuestLoopback(t *testing.T) {
 			units = append(units, []byte{0, 0, 0, 1, 0x41, byte(i), 2, 3})
 		}
 	}
+	rtpLoopback(t, codecH264, units)
+}
+
+// TestRTPGuestLoopbackHEVC (11.9): the same with H.265: parameter sets in an
+// aggregation packet, a keyframe in fragmentation units, the guest closes
+// every frame with an H.265 AUD.
+func TestRTPGuestLoopbackHEVC(t *testing.T) {
+	if f := os.Getenv("VT_RTP_H265"); f != "" { // a real stream with AUDs (x265 aud=1)
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var units [][]byte
+		var cur []byte
+		for _, n := range splitNAL(data) {
+			if n[0]>>1&0x3f == 35 && len(cur) > 0 {
+				units, cur = append(units, cur), nil
+			}
+			cur = append(append(cur, 0, 0, 0, 1), n...)
+		}
+		rtpLoopback(t, codecHEVC, append(units, cur))
+		return
+	}
+	big := make([]byte, 5000)
+	for i := range big {
+		big[i] = byte(i%250 + 1)
+	}
+	units := [][]byte{append([]byte{0, 0, 0, 1, 0x40, 1, 0xc, 0, 0, 0, 1, 0x42, 1, 1, 0, 0, 0, 1, 0x44, 1, 0xc1, 0, 0, 0, 1, 0x26, 1}, big...)}
+	for i := 0; i < 59; i++ {
+		units = append(units, []byte{0, 0, 0, 1, 2, 1, byte(i), 2, 3})
+	}
+	rtpLoopback(t, codecHEVC, units)
+}
+
+func rtpLoopback(t *testing.T, codec string, units [][]byte) {
+	aud, kind := audNAL, func(n []byte) int { return int(n[0] & 0x1f) }
+	audType := 9
+	if codec == codecHEVC {
+		aud, kind, audType = hevcAUD, func(n []byte) int { return int(n[0] >> 1 & 0x3f) }, 35
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
 	me := &rtc.MediaEngine{}
-	if err := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: h264Capability(), PayloadType: 105}, rtc.RTPCodecTypeVideo); err != nil {
+	if err := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: rtpCapability(codec), PayloadType: 105}, rtc.RTPCodecTypeVideo); err != nil {
 		t.Fatal(err)
 	}
 	ir := &interceptor.Registry{}
@@ -181,7 +250,7 @@ func TestRTPGuestLoopback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer owner.Close()
-	track, err := rtc.NewTrackLocalStaticSample(h264Capability(), "render", "veyra")
+	track, err := rtc.NewTrackLocalStaticSample(rtpCapability(codec), "render", "veyra")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +334,7 @@ func TestRTPGuestLoopback(t *testing.T) {
 		t.Fatalf("bytes %d vs %d", n, stats.bytes.Load())
 	}
 	// Every frame ends with an AUD and carries no other AUD.
-	frames := bytes.Split(got, audNAL)
+	frames := bytes.Split(got, aud)
 	if len(frames) < want+1 || len(frames[len(frames)-1]) != 0 {
 		t.Fatalf("frames in output %d", len(frames)-1)
 	}
@@ -273,7 +342,7 @@ func TestRTPGuestLoopback(t *testing.T) {
 	for i, u := range units {
 		var clean []byte
 		for _, n := range splitNAL(u) {
-			if n[0]&0x1f != 9 {
+			if kind(n) != audType {
 				clean = append(clean, 0, 0, 0, 1)
 				clean = append(clean, n...)
 			}

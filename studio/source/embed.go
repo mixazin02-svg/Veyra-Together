@@ -42,9 +42,13 @@ func setPlayerView(r viewRect) {
 	}
 }
 
-// playerArgs8 builds the VTPlay arguments for raw H.264, embedded or not.
-func playerArgs8(mode string, parent uintptr) []string {
-	args := []string{mode, "h264"}
+// playerArgs8 builds the VTPlay arguments for raw H.264 or (11.9) H.265,
+// embedded or not.
+func playerArgs8(mode string, parent uintptr, codec string) []string {
+	if codec != codecHEVC {
+		codec = codecH264
+	}
+	args := []string{mode, codec}
 	if parent != 0 {
 		args = append(args, "parent="+strconv.FormatUint(uint64(parent), 10))
 	}

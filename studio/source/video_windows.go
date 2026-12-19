@@ -98,7 +98,7 @@ func encoderArgs(r vidRequest, preview bool) ([]string, error) {
 	if r.FPS != 30 && r.FPS != 60 && r.FPS != 120 { // 10.5: 720p30 is the last quality step
 		return nil, errors.New("FPS")
 	}
-	if r.RTP && r.Codec == "hevc" {
+	if r.RTP && r.Codec == "hevc" && !r.Live { // 11.9: H.265 RTP comes from VTEncode
 		return nil, errors.New("RTP codec")
 	}
 	source := fmt.Sprintf("gfxcapture=hwnd=%d:width=%d:height=%d:max_framerate=%d:capture_cursor=0:resize_mode=scale_aspect:output_fmt=bgra", r.HWND, r.Height*16/9, r.Height, r.FPS)
@@ -454,4 +454,3 @@ func (b *bridge) nativeSocket(w http.ResponseWriter, r *http.Request, origin, ke
 		}
 	}
 }
-

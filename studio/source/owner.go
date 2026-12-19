@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -70,6 +71,8 @@ type ownerState struct {
 	Turn    string       `json:"turn"`    // 10.5: the saved TURN settings (turn.go), for the owner's screen
 	Friend  string       `json:"friend"`  // 10.7: the friend this room waits for (friends.go)
 	Profile string       `json:"profile"` // 11.0: latency, balanced, quality, weak or custom
+	Codec   string       `json:"codec"`   // 11.9: the owner's choice: auto, h264 or hevc
+	VCodec  string       `json:"vcodec"`  // 11.9: what the encoder sends now
 	Path    string       `json:"path"`    // 11.0: lan, p2p or turn: the selected ICE pair
 }
 
@@ -87,6 +90,7 @@ type ownerCommand struct {
 	Slot   *int   `json:"slot"`   // owner-oberon: the friend's player number
 	// 11.0: the quality profile; the guest's wait for lost packets follows it
 	Profile string `json:"profile"`
+	Codec   string `json:"codec"` // 11.9: auto, h264 or hevc
 }
 
 type nativeOwner struct {
@@ -157,13 +161,13 @@ func (o *nativeOwner) command(raw []byte) []byte {
 			route = c.Route
 		}
 		v := videoChoice(c)
-		o.start(ownerConfig{Route: route, Height: v.Height, FPS: v.FPS, Rate: v.Rate, Source: v.Source, Manual: v.Manual, Profile: v.Profile, Invite: c.Invite})
+		o.start(ownerConfig{Route: route, Height: v.Height, FPS: v.FPS, Rate: v.Rate, Source: v.Source, Manual: v.Manual, Profile: v.Profile, Codec: v.Codec, Invite: c.Invite})
 	case "owner-set":
 		// 10.5: the owner changes the picture, source, bitrate or automatic
 		// quality during the stream; before it, this is the next start's choice.
 		v := videoChoice(c)
 		o.update(func(x *ownerState) {
-			x.Height, x.FPS, x.Bitrate, x.Source, x.Auto, x.Profile = v.Height, v.FPS, v.Rate, v.Source, !v.Manual, v.Profile
+			x.Height, x.FPS, x.Bitrate, x.Source, x.Auto, x.Profile, x.Codec = v.Height, v.FPS, v.Rate, v.Source, !v.Manual, v.Profile, v.Codec
 		})
 		o.do(func(s *ownerSession) { s.setVideo(v) })
 	case "owner-oberon":
@@ -211,7 +215,7 @@ func (o *nativeOwner) command(raw []byte) []byte {
 			route = c.Route
 		}
 		v := videoChoice(c)
-		o.start(ownerConfig{Route: route, Height: v.Height, FPS: v.FPS, Rate: v.Rate, Source: v.Source, Manual: v.Manual, Profile: v.Profile, Code: friendRoom(f.Key), Secret: f.Key, Friend: f.Name, Since: time.Now()})
+		o.start(ownerConfig{Route: route, Height: v.Height, FPS: v.FPS, Rate: v.Rate, Source: v.Source, Manual: v.Manual, Profile: v.Profile, Codec: v.Codec, Code: friendRoom(f.Key), Secret: f.Key, Friend: f.Name, Since: time.Now()})
 	case "owner-stop":
 		o.stop("Сеанс завершён.")
 	}
@@ -254,6 +258,7 @@ type ownerConfig struct {
 	Friend string // 10.7: Secret is this friend's key, Code its room
 	// 11.0: the quality profile (validProfile), sent to the guest
 	Profile string
+	Codec   string // 11.9: validCodec
 }
 
 // videoChoice validates the picture settings of owner-start and owner-set.
@@ -273,7 +278,27 @@ func videoChoice(c ownerCommand) ownerConfig {
 	}
 	v.Manual = c.Auto != nil && !*c.Auto
 	v.Profile = validProfile(c.Profile)
+	v.Codec = validCodec(c.Codec)
 	return v
+}
+
+// validCodec (11.9): "auto" (H.265 when the friend's version decodes it and
+// this NVIDIA GPU encodes it, otherwise H.264), "h264" or "hevc".
+func validCodec(c string) string {
+	switch c {
+	case codecH264, codecHEVC:
+		return c
+	}
+	return "auto"
+}
+
+// sendCodec (11.9) is the codec the video starts with: H.265 only when the
+// owner allows it and the guest said it takes it.
+func sendCodec(choice string, guestHEVC bool) string {
+	if guestHEVC && choice != codecH264 {
+		return codecHEVC
+	}
+	return codecH264
 }
 
 // validProfile (11.0) keeps the known quality profiles: minimum latency,
@@ -312,7 +337,7 @@ func (o *nativeOwner) start(cfg ownerConfig) {
 	if cfg.Code == "" {
 		cfg.Code = roomCode()
 	}
-	o.st = ownerState{Phase: "opening", Text: "Открываем комнату…", Code: cfg.Code, Route: cfg.Route, Height: cfg.Height, Bitrate: cfg.Rate, Source: cfg.Source, Version: togetherVersion, Mode: "room", FPS: cfg.FPS, Auto: !cfg.Manual, Profile: cfg.Profile, Oberon: o.st.Oberon}
+	o.st = ownerState{Phase: "opening", Text: "Открываем комнату…", Code: cfg.Code, Route: cfg.Route, Height: cfg.Height, Bitrate: cfg.Rate, Source: cfg.Source, Version: togetherVersion, Mode: "room", FPS: cfg.FPS, Auto: !cfg.Manual, Profile: cfg.Profile, Codec: cfg.Codec, Oberon: o.st.Oberon}
 	if cfg.Invite {
 		o.st.Code, o.st.Mode, o.st.Text = "", "invite", "Готовим приглашение…"
 	}
@@ -426,6 +451,7 @@ type ownerSession struct {
 	fastIn   chan fastRequest
 	vt6      string // invited, connecting, waiting, playing
 	fec      bool
+	hevc     bool // 11.9: the guest decodes H.265
 	video    context.CancelFunc
 	videoIn  chan vidRequest
 	audio    *rtc.TrackLocalStaticRTP
@@ -1072,6 +1098,10 @@ func (s *ownerSession) vt6Message(kind string, m map[string]json.RawMessage) {
 		var fec bool
 		json.Unmarshal(m["fec"], &fec)
 		s.fec = fec
+		// 11.9: an 11.9 guest lists the codecs it decodes; older ones take H.264 only
+		var codecs []string
+		json.Unmarshal(m["codecs"], &codecs)
+		s.hevc = slices.Contains(codecs, codecHEVC)
 		s.startVideo()
 	case "decline":
 		if s.vt6 == "invited" {
@@ -1129,6 +1159,7 @@ func (s *ownerSession) vt6Message(kind string, m map[string]json.RawMessage) {
 // plays, hands it to the running encoder.
 func (s *ownerSession) setVideo(v ownerConfig) {
 	s.cfg.Height, s.cfg.FPS, s.cfg.Rate, s.cfg.Source, s.cfg.Manual = v.Height, v.FPS, v.Rate, v.Source, v.Manual
+	s.cfg.Codec = v.Codec // 11.9: from the next start of the video
 	if v.Profile != s.cfg.Profile {
 		s.cfg.Profile = v.Profile
 		if s.ready {
@@ -1159,7 +1190,7 @@ func (s *ownerSession) startVideo() {
 	if fps == 0 {
 		fps = 60
 	}
-	req := vidRequest{Op: "host", Codec: "h264", HWND: veyraWindow(), Rate: s.cfg.Rate, Height: s.cfg.Height, FPS: fps, RTP: true, Live: true, Render: s.cfg.Source == "frame", Adaptive: !s.cfg.Manual, FEC: s.fec}
+	req := vidRequest{Op: "host", Codec: sendCodec(s.cfg.Codec, s.hevc), HWND: veyraWindow(), Rate: s.cfg.Rate, Height: s.cfg.Height, FPS: fps, RTP: true, Live: true, Render: s.cfg.Source == "frame", Adaptive: !s.cfg.Manual, FEC: s.fec}
 	if s.cfg.Route == "turn" {
 		req.Relay = s.cfg.ICE
 	}
@@ -1214,6 +1245,9 @@ func (s *ownerSession) startVideo() {
 				}
 				if v, ok := m["encoder"].(string); ok {
 					x.Encoder = v
+				}
+				if v, ok := m["codec"].(string); ok {
+					x.VCodec = v
 				}
 				if v, ok := m["camera"].(bool); ok {
 					x.Camera = v

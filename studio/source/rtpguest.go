@@ -30,6 +30,35 @@ import (
 
 var audNAL = []byte{0, 0, 0, 1, 9, 0xf0}
 
+// 11.9: H.265 (HEVC) as well. Its access unit delimiter is NAL type 35
+// (header 0x46 0x01, pic_type 2: any slice type), and its keyframes are the
+// IRAP pictures, types 16 to 21: NVENC sends IDR (19 or 20) on request.
+var hevcAUD = []byte{0, 0, 0, 1, 0x46, 0x01, 0x50}
+
+const (
+	codecH264 = "h264"
+	codecHEVC = "hevc"
+)
+
+// codecOfMime names the codec of a negotiated track ("" for anything else).
+func codecOfMime(mime string) string {
+	switch strings.ToLower(mime) {
+	case strings.ToLower(rtc.MimeTypeH264):
+		return codecH264
+	case strings.ToLower(rtc.MimeTypeH265):
+		return codecHEVC
+	}
+	return ""
+}
+
+// rtpCapability is the RTP format of a Native RTP video track.
+func rtpCapability(codec string) rtc.RTPCodecCapability {
+	if codec == codecHEVC {
+		return rtc.RTPCodecCapability{MimeType: rtc.MimeTypeH265, ClockRate: 90000, RTCPFeedback: []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}}}
+	}
+	return h264Capability()
+}
+
 const (
 	rtpLossWait   = 100 * time.Millisecond // time a gap may wait for NACK retransmission
 	rtpMaxPending = 2048                   // packets held while a gap waits
@@ -64,11 +93,15 @@ func h264Capability() rtc.RTPCodecCapability {
 	return rtc.RTPCodecCapability{MimeType: rtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", RTCPFeedback: []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}}}
 }
 
-// rtpGuestPC receives one H.264 track. NACKs go out every 20 ms so a lost
-// packet usually returns well inside rtpLossWait.
+// rtpGuestPC receives one H.264 or (11.9) H.265 track: the owner offers the
+// one it encodes. NACKs go out every 20 ms so a lost packet usually returns
+// well inside rtpLossWait.
 func rtpGuestPC(local bool, relay ...rtc.ICEServer) (*rtc.PeerConnection, error) {
 	me := &rtc.MediaEngine{}
 	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: h264Capability(), PayloadType: 105}, rtc.RTPCodecTypeVideo); e != nil {
+		return nil, e
+	}
+	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: rtpCapability(codecHEVC), PayloadType: 106}, rtc.RTPCodecTypeVideo); e != nil {
 		return nil, e
 	}
 	if e := registerHostExt(me); e != nil {
@@ -102,7 +135,7 @@ func mediaConfig(local bool, relay []rtc.ICEServer) rtc.Configuration {
 // applyRTPOffer accepts only the owner's single video section, and since
 // 10.2 one data section for the FEC parity channel.
 func applyRTPOffer(pc *rtc.PeerConnection, sdp string) error {
-	if len(sdp) > 32768 || strings.Count(sdp, "m=video ") != 1 || strings.Contains(sdp, "m=audio ") || strings.Count(sdp, "m=application ") > 1 || !strings.Contains(strings.ToLower(sdp), "h264/90000") {
+	if len(sdp) > 32768 || strings.Count(sdp, "m=video ") != 1 || strings.Contains(sdp, "m=audio ") || strings.Count(sdp, "m=application ") > 1 || !strings.Contains(strings.ToLower(sdp), "h264/90000") && !strings.Contains(strings.ToLower(sdp), "h265/90000") {
 		return errors.New("Неверное приглашение RTP")
 	}
 	return pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeOffer, SDP: sdp})
@@ -287,10 +320,14 @@ func (a *frameAssembler) skip() bool {
 	return true
 }
 
-// annexB depacketizes one frame, drops access unit delimiters and reports
-// whether it holds an IDR slice.
-func annexB(frame []*rtp.Packet) ([]byte, bool, error) {
-	var dep codecs.H264Packet
+// annexBCodec depacketizes one frame, drops access unit delimiters and
+// reports whether it holds a keyframe: an IDR slice for H.264, since 11.9
+// an IRAP picture for H.265.
+func annexBCodec(frame []*rtp.Packet, codec string) ([]byte, bool, error) {
+	var dep rtp.Depacketizer = &codecs.H264Packet{}
+	if codec == codecHEVC {
+		dep = &codecs.H265Depacketizer{}
+	}
 	var raw []byte
 	for _, p := range frame {
 		if len(p.Payload) == 0 {
@@ -302,14 +339,26 @@ func annexB(frame []*rtp.Packet) ([]byte, bool, error) {
 		}
 		raw = append(raw, b...)
 	}
-	out := make([]byte, 0, len(raw)+len(audNAL))
+	out := make([]byte, 0, len(raw)+len(hevcAUD))
 	idr := false
 	for _, n := range splitNAL(raw) {
-		switch n[0] & 0x1f {
-		case 9:
-			continue
-		case 5:
-			idr = true
+		if codec == codecHEVC {
+			if len(n) < 2 {
+				continue
+			}
+			switch t := n[0] >> 1 & 0x3f; {
+			case t == 35:
+				continue
+			case t >= 16 && t <= 21:
+				idr = true
+			}
+		} else {
+			switch n[0] & 0x1f {
+			case 9:
+				continue
+			case 5:
+				idr = true
+			}
 		}
 		out = append(out, 0, 0, 0, 1)
 		out = append(out, n...)
@@ -354,10 +403,12 @@ type rtpStats struct {
 	timing                       frameTiming
 }
 
-// h264Sink turns assembled frames into the byte stream VTPlay reads.
+// h264Sink turns assembled frames into the byte stream VTPlay reads; since
+// 11.9 also for H.265 (codec codecHEVC).
 type h264Sink struct {
 	waitKey bool
 	stats   *rtpStats
+	codec   string
 }
 
 // frame returns the bytes to write for one frame, or nil while the stream
@@ -366,7 +417,7 @@ func (s *h264Sink) frame(packets []*rtp.Packet, lost bool) (data []byte, need bo
 	if lost {
 		s.waitKey = true
 	}
-	b, idr, err := annexB(packets)
+	b, idr, err := annexBCodec(packets, s.codec)
 	if err != nil || len(b) == 0 {
 		s.waitKey = true
 		s.stats.skipped.Add(1)
@@ -381,6 +432,9 @@ func (s *h264Sink) frame(packets []*rtp.Packet, lost bool) (data []byte, need bo
 	s.waitKey = false
 	s.stats.waiting.Store(false)
 	s.stats.frames.Add(1)
+	if s.codec == codecHEVC {
+		return append(b, hevcAUD...), false
+	}
 	return append(b, audNAL...), false
 }
 
@@ -411,7 +465,7 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 	defer close(frames)
 	asm := newFrameAssembler()
 	asm.stats = stats
-	sink := &h264Sink{waitKey: true, stats: stats}
+	sink := &h264Sink{waitKey: true, stats: stats, codec: codecOfMime(track.Codec().MimeType)}
 	var lastPLI time.Time
 	var curTS uint32
 	var firstAt time.Time

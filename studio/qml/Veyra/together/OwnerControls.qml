@@ -35,6 +35,9 @@ Column {
     Choice { objectName: "ownAuto"; label: hub.tr("Авто"); options: [{ v: true, t: hub.tr("Снижать при потерях") }, { v: false, t: hub.tr("Не снижать") }]; current: hub.ownAuto; onPicked: v => { hub.ownAuto = v; hub.ownSet() } }
     // the guest's wait for a lost packet before it asks for a new keyframe (rtpguest.go lossWait)
     Choice { objectName: "ownLoss"; label: hub.tr("Потери"); options: [{ v: "latency", t: hub.tr("Быстрее") }, { v: "balanced", t: hub.tr("Авто") }, { v: "weak", t: hub.tr("Плавнее") }]; current: hub.lossMode(); onPicked: v => { hub.ownProfile = v; hub.ownSet() } }
+    // 11.9: H.265 from VTEncode when the friend decodes it (owner.go sendCodec)
+    Choice { objectName: "ownCodec"; label: hub.tr("Кодек"); options: [{ v: "auto", t: hub.tr("Авто") }, { v: "hevc", t: "H.265" }, { v: "h264", t: "H.264" }]; current: hub.ownCodec; onPicked: v => { hub.ownCodec = v; hub.ownSet() } }
+    LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim; text: hub.tr("H.265 даёт картинку чётче при том же битрейте и убирает «квадраты» на 1080p. Нужны NVIDIA GTX 950 или новее у вас и Together 11.9 у друга, иначе идёт H.264. Кодек меняется со следующего запуска видео.") }
     Choice { objectName: "ownSource"; label: hub.tr("Источник"); options: [{ v: "frame", t: hub.tr("Кадр Veyra") }, { v: "window", t: hub.tr("Окно Veyra") }]; current: hub.ownSource; onPicked: v => { hub.ownSource = v; hub.ownSet() } }
     Choice { objectName: "ownHear"; label: hub.tr("Звук у вас"); options: [{ v: true, t: hub.tr("Слышать игру") }, { v: false, t: hub.tr("Не слышать") }]; current: hub.ow.hear !== false; onPicked: v => hub.ownCall({ op: "owner-hear", on: v }) }
     LabelText {

@@ -19,7 +19,7 @@ func openVideoFeed(ctx context.Context, gpu bool) (*videoFeed, error) {
 		mode = "gpu"
 	}
 	parent := embedParent()
-	cmd := nativeExe(ctx, "VTPlay", playerArgs8(mode, parent)...)
+	cmd := nativeExe(ctx, "VTPlay", playerArgs8(mode, parent, codecH264)...)
 	line := &atomic.Value{}
 	if errs, err := cmd.StderrPipe(); err == nil {
 		go watchPlayer(errs, line)

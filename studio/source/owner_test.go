@@ -2,12 +2,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestOwnerCommand(t *testing.T) {
@@ -91,5 +93,54 @@ func TestOwnerHear(t *testing.T) {
 	json.Unmarshal(guest.command([]byte(`{"op":"owner-hear","on":true}`)), &st)
 	if !st.Hear || readView().Hear != "" {
 		t.Fatalf("on: hear %v view %q", st.Hear, readView().Hear)
+	}
+}
+
+// 11.9: H.265 goes out only when the owner allows it and the guest lists it;
+// an older guest (no "codecs") gets H.264.
+func TestOwnerCodec(t *testing.T) {
+	for _, c := range []struct{ in, want string }{{"", "auto"}, {"auto", "auto"}, {"h264", "h264"}, {"hevc", "hevc"}, {"av1", "auto"}} {
+		if got := validCodec(c.in); got != c.want {
+			t.Errorf("validCodec(%q) = %q", c.in, got)
+		}
+	}
+	if sendCodec("auto", true) != codecHEVC || sendCodec("hevc", true) != codecHEVC || sendCodec("h264", true) != codecH264 || sendCodec("auto", false) != codecH264 || sendCodec("hevc", false) != codecH264 {
+		t.Fatal("sendCodec")
+	}
+	saved := ownerVideo
+	t.Cleanup(func() { ownerVideo = saved })
+	got := make(chan vidRequest, 1)
+	ownerVideo = func(ctx context.Context, b *bridge, r vidRequest, in <-chan vidRequest, emit func(any) bool, fail func(string)) {
+		got <- r
+	}
+	for _, c := range []struct {
+		accept, choice, want string
+	}{
+		{`{"fec":true,"codecs":["hevc","h264"]}`, "auto", codecHEVC},
+		{`{"fec":true,"codecs":["hevc","h264"]}`, "h264", codecH264},
+		{`{"fec":true}`, "auto", codecH264},
+	} {
+		var m map[string]json.RawMessage
+		json.Unmarshal([]byte(c.accept), &m)
+		s := &ownerSession{o: &nativeOwner{}, ctx: context.Background(), vt6: "invited", cfg: ownerConfig{Height: 1080, FPS: 60, Rate: 20, Codec: c.choice}}
+		s.vt6Message("accept", m)
+		select {
+		case r := <-got:
+			if r.Codec != c.want || !r.FEC {
+				t.Errorf("%s with %s: codec %q", c.accept, c.choice, r.Codec)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("no video start")
+		}
+		s.video()
+	}
+	var st ownerState
+	json.Unmarshal(guest.command([]byte(`{"op":"owner-set","height":1080,"fps":60,"rate":20,"codec":"hevc"}`)), &st)
+	if st.Codec != "hevc" {
+		t.Fatalf("owner-set codec: %+v", st.Codec)
+	}
+	json.Unmarshal(guest.command([]byte(`{"op":"owner-set","height":1080,"fps":60,"rate":20}`)), &st)
+	if st.Codec != "auto" {
+		t.Fatalf("owner-set without codec: %+v", st.Codec)
 	}
 }

@@ -166,7 +166,13 @@ bad:
     avfilter_graph_free(&g);return NULL;
 }
 
-static int openEncoder(AVCodecContext **cp,const AVCodec *codec,AVFrame *f,int test,int av1){
+/* codec kinds: 0 H.264, 1 AV1, 2 H.265 (11.9) */
+enum{K264=0,KAV1=1,KHEVC=2};
+static const char *encoderName(int test,int kind){
+    if(test)return kind==KHEVC?"libx265":"libx264";
+    return kind==KAV1?"av1_nvenc":kind==KHEVC?"hevc_nvenc":"h264_nvenc";
+}
+static int openEncoder(AVCodecContext **cp,const AVCodec *codec,AVFrame *f,int test,int kind){
     for(int safe=0;;safe=1){
         AVCodecContext *c=*cp;
         c->width=f->width;c->height=f->height;c->pix_fmt=f->format;
@@ -178,6 +184,7 @@ static int openEncoder(AVCodecContext **cp,const AVCodec *codec,AVFrame *f,int t
         AVDictionary *opts=NULL;
         av_dict_set(&opts,"preset",test?"ultrafast":"p4",0);
         av_dict_set(&opts,"tune",test?"zerolatency":"ull",0);
+        if(test&&kind==KHEVC)av_dict_set(&opts,"x265-params","log-level=error:scenecut=0",0);
         if(!test){
             av_dict_set(&opts,"rc","cbr",0);
             av_dict_set(&opts,"spatial-aq","1",0);
@@ -192,14 +199,18 @@ static int openEncoder(AVCodecContext **cp,const AVCodec *codec,AVFrame *f,int t
                choose. A quarter-resolution first pass spreads the bits of a
                frame better under the tight VBV for well under a millisecond.
                A driver that refuses either gets the 11.2 settings. */
-            if(!av1)av_dict_set(&opts,"profile",safe?"baseline":"high",0);
+            /* 11.9: H.265 Main: no 16x16 grid at all (blocks up to 32x32, a
+               stronger deblocking filter and SAO) and ~30% fewer bits for
+               the same picture; the fallback only drops the first pass. */
+            if(kind==K264)av_dict_set(&opts,"profile",safe?"baseline":"high",0);
+            if(kind==KHEVC)av_dict_set(&opts,"profile","main",0);
             if(!safe)av_dict_set(&opts,"multipass","qres",0);
         }
         const int ret=avcodec_open2(c,codec,&opts);
         if(ret>=0){
             if(av_dict_count(opts)>0){fprintf(stderr,"unused: %s\n",av_dict_iterate(opts,NULL)->key);return 9;}
             av_dict_free(&opts);
-            if(!test)fprintf(stderr,"encoder %dx%d %s\n",c->width,c->height,safe?"baseline":"high qres");
+            if(!test)fprintf(stderr,"encoder %dx%d %s\n",c->width,c->height,kind==KHEVC?(safe?"main":"main qres"):safe?"baseline":"high qres");
             return 0;
         }
         av_dict_free(&opts);
@@ -227,7 +238,7 @@ static int encodeOne(AVCodecContext *c,AVFrame *f,AVPacket *pkt,int64_t start){
     return ret==AVERROR(EAGAIN)?0:11;
 }
 
-static int camera(DWORD owner,int h,int fps,int mb,int av1){
+static int camera(DWORD owner,int h,int fps,int mb,int kind){
     Cam cam={0};cam.owner=owner;
     const DWORD begin=GetTickCount();
     while(!camOpen(&cam)){
@@ -246,7 +257,7 @@ static int camera(DWORD owner,int h,int fps,int mb,int av1){
     if(!g){path="cpu";g=camGraph(NULL,&cam,tw,th,fps,&src,&sink);}
     if(!g){camClose(&cam);return 21;}
     fprintf(stderr,"virtual camera %ux%u -> %dx%d via %s\n",cam.w,cam.h,tw,th,path);
-    const AVCodec *codec=avcodec_find_encoder_by_name(av1?"av1_nvenc":"h264_nvenc");
+    const AVCodec *codec=avcodec_find_encoder_by_name(encoderName(0,kind));
     AVCodecContext *c=NULL;
     AVFrame *in=NULL,*out=av_frame_alloc();
     AVPacket *pkt=av_packet_alloc();
@@ -288,7 +299,7 @@ static int camera(DWORD owner,int h,int fps,int mb,int av1){
         int ret;
         while((ret=av_buffersink_get_frame(sink,out))>=0){
             if(!opened){
-                int e=openEncoder(&c,codec,out,0,av1);
+                int e=openEncoder(&c,codec,out,0,kind);
                 if(e&&out->hw_frames_ctx){
                     /* NVENC refused D3D11 input: scale on the CPU and let NVENC upload. */
                     fprintf(stderr,"NVENC D3D11 input failed (%d), using CPU frames\n",e);
@@ -315,16 +326,16 @@ int main(int argc,char **argv){
     const int test=!strcmp(argv[1],"test");
     const int vcam=!strncmp(argv[1],"vcam:",5);
     int h=atoi(argv[2]),fps=atoi(argv[3]),mb=atoi(argv[4]);
-    int av1=!strcmp(argv[5],"av1");
+    const int kind=!strcmp(argv[5],"av1")?KAV1:!strcmp(argv[5],"hevc")?KHEVC:K264;
     if((h!=1080&&h!=720)||(fps!=30&&fps!=60&&fps!=120)||mb<3||mb>150)return 2;
     int w=h*16/9;
     _setmode(_fileno(stdout),_O_BINARY);
-    if(!avcodec_find_encoder_by_name("av1_nvenc")||!avcodec_find_encoder_by_name("h264_nvenc"))return 3;
+    if(!avcodec_find_encoder_by_name(encoderName(0,kind))||!avcodec_find_encoder_by_name("h264_nvenc"))return 3;
     if(vcam){
         const DWORD owner=(DWORD)strtoul(argv[1]+5,NULL,10);
         if(!owner)return 2;
         timeBeginPeriod(1);
-        return camera(owner,h,fps,mb,av1);
+        return camera(owner,h,fps,mb,kind);
     }
     AVFilterGraph *g=avfilter_graph_alloc();
     g->nb_threads=1;
@@ -346,9 +357,15 @@ int main(int argc,char **argv){
     }
     CHECK(avfilter_init_str(src,args));
     CHECK(avfilter_graph_create_filter(&sink,avfilter_get_by_name("buffersink"),"frames",NULL,NULL,g));
-    CHECK(avfilter_link(src,0,sink,0));
+    if(test){
+        /* 11.9: a fixed 8-bit 4:2:0 test picture that libx264 and libx265 both take */
+        AVFilterContext *fmt=NULL;
+        CHECK(avfilter_graph_create_filter(&fmt,avfilter_get_by_name("format"),"yuv","pix_fmts=yuv420p",NULL,g));
+        CHECK(avfilter_link(src,0,fmt,0));
+        CHECK(avfilter_link(fmt,0,sink,0));
+    }else CHECK(avfilter_link(src,0,sink,0));
     CHECK(avfilter_graph_config(g,NULL));
-    const AVCodec *codec=avcodec_find_encoder_by_name(test?"libx264":av1?"av1_nvenc":"h264_nvenc");
+    const AVCodec *codec=avcodec_find_encoder_by_name(encoderName(test,kind));
     if(!codec)return 5;
     AVCodecContext *c=avcodec_alloc_context3(codec);
     AVFrame *f=av_frame_alloc();
@@ -363,7 +380,7 @@ int main(int argc,char **argv){
         CHECK(ret);
         if(!i){
             if(!test&&(!f->hw_frames_ctx||f->format!=AV_PIX_FMT_D3D11))return 7;
-            int e=openEncoder(&c,codec,f,test,av1);
+            int e=openEncoder(&c,codec,f,test,kind);
             if(e)return e;
         }
         f->pts=i;f->pict_type=((!test||i>=12)&&input(c,mb))?AV_PICTURE_TYPE_I:AV_PICTURE_TYPE_NONE;

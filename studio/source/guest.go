@@ -1508,7 +1508,8 @@ func (s *guestSession) vt6Message(kind string, m map[string]json.RawMessage) {
 			return
 		}
 		s.vt6 = "accepted"
-		s.send(map[string]any{"vt6": "accept", "fec": true}) // 10.2: parity for Native RTP (fec.go)
+		// 10.2: parity for Native RTP (fec.go); 11.9: VTPlay decodes H.265 too
+		s.send(map[string]any{"vt6": "accept", "fec": true, "codecs": []string{codecHEVC, codecH264}})
 		s.g.update(func(x *guestState) { x.Text = "Подключение Native RTP…" })
 	case "offer":
 		var sdp string

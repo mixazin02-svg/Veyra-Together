@@ -31,4 +31,31 @@ def clean(f):
         if n and n[0]&0x1f!=9: out+=b'\x00\x00\x00\x01'+n
     return out
 sp.run([root/'VTPlay.exe','check','h264'],input=b''.join(clean(f)+aud for f in frames),check=True,timeout=20)
-print('Video8 test source, bitrate commands, H264 transport native player and raw H264 (RTP) input passed')
+# 11.9: H.265 the same way (libx265 in test mode): requested keyframes are IRAP
+# pictures (types 16-21), every frame closed by an H.265 AUD (type 35) as
+# rtpguest.go writes it, and VTPlay decodes raw H.265.
+encoded=sp.check_output([root/'VTEncode.exe','test','720','60','16','hevc'],input=bytes([8,0]),timeout=40)
+pos=0
+frames=[]
+rates=[]
+while pos<len(encoded):
+    size,delay,mb=struct.unpack_from('<III',encoded,pos)
+    pos+=12
+    assert 0<size<=len(encoded)-pos
+    frames.append(encoded[pos:pos+size])
+    rates.append(mb)
+    pos+=size
+assert rates==[16]*12+[8]*12,rates
+def htypes(f):
+    return {n[0]>>1&0x3f for n in f.replace(b'\x00\x00\x00\x01',b'\x00\x00\x01').split(b'\x00\x00\x01')[1:] if n}
+irap=[i for i,f in enumerate(frames) if htypes(f)&set(range(16,22))]
+assert irap==[0,12],irap
+haud=bytes([0,0,0,1,0x46,0x01,0x50])
+def hclean(f):
+    out=b''
+    for n in f.replace(b'\x00\x00\x00\x01',b'\x00\x00\x01').split(b'\x00\x00\x01'):
+        n=n.rstrip(b'\x00')
+        if len(n)>1 and n[0]>>1&0x3f!=35: out+=b'\x00\x00\x00\x01'+n
+    return out
+sp.run([root/'VTPlay.exe','check','hevc'],input=b''.join(hclean(f)+haud for f in frames),check=True,timeout=20)
+print('Video8 test source, bitrate commands, H264 transport native player, raw H264 and raw H265 (RTP) input passed')

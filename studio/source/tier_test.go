@@ -9,13 +9,13 @@ import (
 
 func TestTierControl(t *testing.T) {
 	now := time.Now()
-	tc := newTierControl(1080, 60, now)
+	tc := newTierControl(1080, 60, codecH264, now)
 	at := func(d time.Duration) time.Time { return now.Add(d) }
 	if tc.step(6, at(time.Second)) {
 		t.Fatal("no step right after the start")
 	}
 	if !tc.step(6, at(5*time.Second)) || tc.current() != (videoTier{720, 60, 4, 7}) {
-		t.Fatal("1080p60 below 12 Mbit/s goes to 720p60", tc.current())
+		t.Fatal("1080p60 below 14 Mbit/s goes to 720p60", tc.current())
 	}
 	if !tc.step(3, at(10*time.Second)) || tc.current().fps != 30 {
 		t.Fatal("720p60 below 4 Mbit/s goes to 720p30", tc.current())
@@ -29,14 +29,25 @@ func TestTierControl(t *testing.T) {
 	if !tc.step(9, at(41*time.Second)) || tc.current().fps != 60 || tc.current().height != 720 {
 		t.Fatal("back to 720p60 at 7+ Mbit/s", tc.current())
 	}
-	if tc.step(15, at(80*time.Second)) {
-		t.Fatal("1080p60 needs 16 Mbit/s")
+	if tc.step(17, at(80*time.Second)) {
+		t.Fatal("1080p60 needs 18 Mbit/s")
 	}
-	if !tc.step(16, at(80*time.Second)) || tc.current().height != 1080 || tc.note() != " · 1080p60" {
+	if !tc.step(18, at(80*time.Second)) || tc.current().height != 1080 || tc.note() != " · 1080p60" {
 		t.Fatal("back to 1080p60", tc.current(), tc.note())
 	}
-	if s := newTierControl(720, 60, now); len(s.tiers) != 2 || s.current().height != 720 {
+	if s := newTierControl(720, 60, codecH264, now); len(s.tiers) != 2 || s.current().height != 720 {
 		t.Fatal("a 720p start never goes up to 1080p")
+	}
+	// 11.9: H.265 keeps 1080p60 down to 9 Mbit/s and comes back at 12
+	h := newTierControl(1080, 60, codecHEVC, now)
+	if h.step(10, at(5*time.Second)) || h.current().height != 1080 {
+		t.Fatal("H.265 1080p60 at 10 Mbit/s stays", h.current())
+	}
+	if !h.step(8, at(10*time.Second)) || h.current().height != 720 {
+		t.Fatal("H.265 1080p60 below 9 Mbit/s goes to 720p60", h.current())
+	}
+	if !h.step(12, at(41*time.Second)) || h.current().height != 1080 {
+		t.Fatal("H.265 back to 1080p60 at 12 Mbit/s", h.current())
 	}
 }
 
@@ -44,7 +55,7 @@ func TestTierControl(t *testing.T) {
 func TestTierLive(t *testing.T) {
 	now := time.Now()
 	rate := netControl{rate: 20, limit: 20}
-	l := &liveState{height: 1080, fps: 60, render: true, auto: true, cap: 20, encLimit: 20, rate: &rate, tier: newTierControl(1080, 60, now)}
+	l := &liveState{height: 1080, fps: 60, render: true, auto: true, cap: 20, encLimit: 20, rate: &rate, tier: newTierControl(1080, 60, codecH264, now)}
 	if a := l.apply(vidRequest{Op: "set", Height: 1080, FPS: 60, Rate: 10, Render: true, Adaptive: true}, now); a != liveRate || rate.rate != 10 || rate.limit != 10 {
 		t.Fatal("a lower bitrate goes to the running encoder", a, rate.rate)
 	}
@@ -71,7 +82,7 @@ func TestTierLive(t *testing.T) {
 	if a := l.apply(vidRequest{Op: "up"}, now.Add(6*time.Second)); a != liveRate || rate.limit != 35 {
 		t.Fatal("up stays within the owner's limit", a, rate.limit)
 	}
-	l.tier = newTierControl(720, 30, now)
+	l.tier = newTierControl(720, 30, codecH264, now)
 	if a := l.apply(vidRequest{Op: "down"}, now); a != liveRate || rate.limit != 21 {
 		t.Fatal("at the last tier down only lowers the bitrate", a, rate.limit)
 	}

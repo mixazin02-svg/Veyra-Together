@@ -192,11 +192,16 @@ type videoTier struct {
 	up          int // Mbit/s the bitrate must reach before coming back to it
 }
 
-func newTierControl(height, fps int, now time.Time) *tierControl {
+func newTierControl(height, fps int, codec string, now time.Time) *tierControl {
 	// 11.3: 1080p60 needs 12 Mbit/s (was 8) and 16 to come back: from a
 	// noisy Xbox stream 1080p at 8-11 Mbit/s showed 16x16 blocks, where 720p
 	// at the same rate is clean.
-	all := []videoTier{{1080, 60, 12, 16}, {720, 60, 4, 7}, {720, 30, 0, 0}}
+	// 11.9: H.264 still showed them at 12-13, so 14 and 18 to come back.
+	// H.265 needs about a third fewer bits for the same picture: 9 and 12.
+	all := []videoTier{{1080, 60, 14, 18}, {720, 60, 4, 7}, {720, 30, 0, 0}}
+	if codec == codecHEVC {
+		all[0].floor, all[0].up = 9, 12
+	}
 	start := 0
 	switch {
 	case height <= 720 && fps <= 30:
@@ -265,6 +270,7 @@ type liveState struct {
 	encLimit    int // the most the running encoder takes without a restart; 0 = none
 	rate        *netControl
 	tier        *tierControl
+	codec       string // 11.9: h264 or hevc, for the tier thresholds
 }
 
 type liveAction int
@@ -287,7 +293,7 @@ func (l *liveState) apply(u vidRequest, now time.Time) liveAction {
 		l.cap, l.rate.limit, l.rate.rate = u.Rate, u.Rate, u.Rate
 		if u.Height != l.height || u.FPS != l.fps || u.Render != l.render {
 			l.height, l.fps, l.render = u.Height, u.FPS, u.Render
-			l.tier = newTierControl(u.Height, u.FPS, now)
+			l.tier = newTierControl(u.Height, u.FPS, l.codec, now)
 			return liveRestart
 		}
 		return l.rateAction()
@@ -344,8 +350,11 @@ func watchEncoder(r io.Reader, info *atomic.Value) {
 		} else if n, _ := fmt.Sscanf(line, "encoder %dx%d", &a, &b); n == 2 {
 			cur.outW, cur.outH = a, b
 			cur.profile = "High"
-			if strings.HasSuffix(line, "baseline") {
+			switch {
+			case strings.HasSuffix(line, "baseline"):
 				cur.profile = "Baseline"
+			case strings.Contains(line, " main"): // 11.9: H.265 Main
+				cur.profile = "Main"
 			}
 			info.Store(cur)
 		}

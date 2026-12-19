@@ -29,7 +29,7 @@ func mediaPC(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStat
 // With fec, video packets are also protected by parity (fec.go); with pace
 // (11.1, pacer.go) they leave at an even rate.
 func mediaPCStamped(local bool, codec string, fec *fecEncoder, pace *pacer, relay ...rtc.ICEServer) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
-	cap := rtc.RTPCodecCapability{MimeType: rtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", RTCPFeedback: []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}}}
+	cap := rtpCapability(codec) // 11.9: H.264 or H.265
 	if codec == "av1" {
 		cap.MimeType = rtc.MimeTypeAV1
 		cap.SDPFmtpLine = "profile=0"
@@ -218,12 +218,18 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	}
 	// 10.5: without NVENC the picture goes through FFmpeg with AMF, Quick
 	// Sync or x264 (encoder.go); VTEncode is NVENC only.
-	if r.Codec == "h264" {
+	// 11.9: H.265 only from VTEncode, on a GPU whose NVENC has it; otherwise
+	// H.264, which every guest takes.
+	if r.Codec == codecH264 || r.Codec == codecHEVC {
 		if r.Encoder = pickEncoder(); r.Encoder != encNVENC {
+			r.Codec = codecH264
 			r.Live = false
 			r.Height = startHeight(r.Encoder, r.Height)
+		} else if r.Codec == codecHEVC && (!r.Live || !hevcEncoder()) {
+			r.Codec = codecH264
 		}
 	}
+	emit(map[string]any{"codec": r.Codec})
 	if _, e := encoderArgs(r, false); e != nil {
 		fail(e.Error())
 		return
@@ -297,7 +303,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	}()
 	var total, frames atomic.Uint64
 	rate := netControl{rate: r.Rate, limit: r.Rate}
-	ls := &liveState{height: r.Height, fps: r.FPS, render: r.Render, auto: r.Adaptive, cap: r.Rate, rate: &rate, tier: newTierControl(r.Height, r.FPS, time.Now())}
+	ls := &liveState{height: r.Height, fps: r.FPS, render: r.Render, auto: r.Adaptive, cap: r.Rate, rate: &rate, tier: newTierControl(r.Height, r.FPS, r.Codec, time.Now()), codec: r.Codec}
 	// 11.1: the pace follows the target bitrate, the path and the network
 	// state; checked four times a second.
 	repace := func(congested bool) {
@@ -611,7 +617,7 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 	tracks := make(chan *rtc.TrackRemote, 1)
 	var extID atomic.Uint32
 	pc.OnTrack(func(t *rtc.TrackRemote, rr *rtc.RTPReceiver) {
-		if !strings.EqualFold(t.Codec().MimeType, rtc.MimeTypeH264) {
+		if codecOfMime(t.Codec().MimeType) == "" {
 			return
 		}
 		extID.Store(hostExtID(rr))
@@ -688,7 +694,7 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			if r.Embed {
 				parent = embedParent()
 			}
-			cmd := nativeExe(ctx, "VTPlay", playerArgs8(mode, parent)...)
+			cmd := nativeExe(ctx, "VTPlay", playerArgs8(mode, parent, codecOfMime(t.Codec().MimeType))...)
 			if errs, err := cmd.StderrPipe(); err == nil {
 				go watchPlayer(errs, &playerLine)
 			}
