@@ -714,8 +714,13 @@ def studio_hdr(path, w=256, h=128):
                     f.write(bytes([len(chunk)]) + chunk.tobytes())
 
 
+# 11.10: the Series, DualSense and DualShock 4 in the program come from the
+# Blender models (glb_pads.py); these drawn ones are made only when named
+FROM_GLB = ("series", "ps5", "ps4")
+
+
 def main():
-    names = sys.argv[1:] or list(MODELS)
+    names = sys.argv[1:] or [n for n in MODELS if n not in FROM_GLB]
     os.makedirs(OUT, exist_ok=True)
     data = {}
     for n in names:

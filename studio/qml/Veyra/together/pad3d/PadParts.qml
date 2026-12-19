@@ -55,10 +55,11 @@ Node {
                 materials: PrincipledMaterial {
                     readonly property string key: part.d.mat === "glyph" && pp.paint["glyph" + part.d.role] ? "glyph" + part.d.role : part.d.mat
                     baseColor: part.d.c || pp.paint[key] || "#888" // c: a fixed colour (cad_pads.py)
-                    roughness: key === "shell" ? (pp.paint.shellRough !== undefined ? pp.paint.shellRough : 0.42)
+                    // 11.10: r and m: the roughness and metalness of the Blender material (glb_pads.py)
+                    roughness: part.d.r !== undefined ? part.d.r : key === "shell" ? (pp.paint.shellRough !== undefined ? pp.paint.shellRough : 0.42)
                              : key === "core" ? 0.55 : key.startsWith("face") ? 0.22 : key === "stickTop" ? 0.78 : key === "light" ? 0.3
                              : key === "guide" ? 0.28 : 0.5
-                    metalness: key === "guide" ? 0.55 : 0 // 11.7: the silver guide button of the 360
+                    metalness: part.d.m !== undefined ? part.d.m : key === "guide" ? 0.55 : 0 // 11.7: the silver guide button of the 360
                     clearcoatAmount: key === "shell" || key.startsWith("face") ? 0.35 : 0
                     clearcoatRoughnessAmount: 0.25
                     specularAmount: key === "stickTop" ? 0.15 : 0.5

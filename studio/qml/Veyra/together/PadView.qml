@@ -10,10 +10,11 @@ Item {
     property string model: "series"
     property var st: null // padview.go: { b, ax, lt, rt }
     property color tint: hub.mint
-    readonly property var art: hub.padArt[model] || hub.padArt.series
+    readonly property string flat: model === "ps3" ? "ps4" : model // 11.10: the DualShock 3 is drawn as a 4
+    readonly property var art: hub.padArt[flat] || hub.padArt.series
     readonly property real k: width / art.w
     readonly property var roles: ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "view", "menu", "ls", "rs", "up", "down", "left", "right"]
-    function file(f) { return Qt.resolvedUrl("../pads/" + pv.model + "/" + f + ".png") }
+    function file(f) { return Qt.resolvedUrl("../pads/" + pv.flat + "/" + f + ".png") }
     function shift(i) { return pv.st && pv.st.ax ? pv.st.ax[i] : 0 }
     implicitHeight: art.h * k
     Image { anchors.fill: parent; source: pv.file("base"); smooth: true; mipmap: true }

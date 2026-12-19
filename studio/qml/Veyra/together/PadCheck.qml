@@ -113,7 +113,7 @@ Column {
         width: parent.width; spacing: 6
         Btn { highlight: hub.padModel === "auto"; flat: hub.padModel !== "auto"; implicitHeight: 36; text: hub.tr("Авто"); onClicked: hub.padModel = "auto" }
         Repeater {
-            model: ["series", "one", "x360", "ps5", "ps4", "switch"]
+            model: ["series", "one", "x360", "ps5", "ps4", "ps3", "switch"]
             AbstractButton {
                 id: chip
                 implicitWidth: chipRow.implicitWidth + 24; implicitHeight: 36
@@ -128,8 +128,8 @@ Column {
                     Row {
                         id: chipRow
                         anchors.centerIn: parent; spacing: 6
-                        TintImage { anchors.verticalCenter: parent.verticalCenter; height: 20; width: hub.padArt[modelData].iconRatio * 20; source: Qt.resolvedUrl("../pads/" + modelData + "/icon.png"); tint: chip.on ? hub.paper : hub.ink }
-                        LabelText { anchors.verticalCenter: parent.verticalCenter; text: ({ series: "Series", one: "One", x360: "360", ps5: "PS5", ps4: "PS4", switch: "Switch" })[modelData]; font.pixelSize: 12; font.weight: chip.on || chip.guessed ? Font.DemiBold : Font.Normal; color: chip.on ? hub.paper : chip.guessed ? hub.ink : hub.sub }
+                        TintImage { anchors.verticalCenter: parent.verticalCenter; height: 20; width: hub.padArt[modelData].iconRatio * 20; source: Qt.resolvedUrl("../pads/" + (modelData === "ps3" ? "ps4" : modelData) + "/icon.png"); tint: chip.on ? hub.paper : hub.ink }
+                        LabelText { anchors.verticalCenter: parent.verticalCenter; text: ({ series: "Series", one: "One", x360: "360", ps5: "PS5", ps4: "PS4", ps3: "PS3", switch: "Switch" })[modelData]; font.pixelSize: 12; font.weight: chip.on || chip.guessed ? Font.DemiBold : Font.Normal; color: chip.on ? hub.paper : chip.guessed ? hub.ink : hub.sub }
                     }
                 }
             }

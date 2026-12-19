@@ -60,6 +60,10 @@ try:
     assert 'pads/' not in text, 'a gamepad picture failed to load'
     # 11.5: Qt Quick 3D is in the package and the generated gamepad meshes compile
     assert 'Together probe 3d 1 ok' in text, 'Qt Quick 3D or together/pad3d did not load'
+    # 11.10: every 3D model is packed, the DualShock 3 included
+    for model in ['series','one','x360','ps5','ps4','ps3','switch']:
+        for name in ['Pad_%s.qml' % model, model + '.js']:
+            assert (root/'app/qml/Veyra/together/pad3d'/name).is_file(), ('pad3d', name)
     for name in ['Qt6Quick3D.dll','Qt6Quick3DRuntimeRender.dll','Qt6ShaderTools.dll','qml/QtQuick3D/qmldir','qml/QtQuick3D/Helpers/qmldir']:
         assert (root/'app'/name).is_file(), name
     assert not (root/'logs/together-webview.log').exists(), 'a WebView2 panel was started'

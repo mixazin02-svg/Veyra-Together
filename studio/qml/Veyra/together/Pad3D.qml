@@ -11,21 +11,22 @@ import ".."
 Item {
     id: p3
     objectName: "pad3d"
-    property string model: "series"  // PadView's names: series one x360 ps5 ps4 switch
+    property string model: "series"  // PadView's names: series one x360 ps5 ps4 ps3 switch
     property var st: null             // padview.go: { b, ax, lt, rt }
     property bool live: true
     property bool expanded: false
     property bool bare: false // 11.5: the hero of the home screen: no controls over it
     signal expand(bool on)
-    readonly property string geom: ({ series: "series", one: "one", x360: "x360", ps5: "ps5", ps4: "ps4", switch: "switch" })[model] || "series"
+    readonly property string geom: ({ series: "series", one: "one", x360: "x360", ps5: "ps5", ps4: "ps4", ps3: "ps3", switch: "switch" })[model] || "series"
     // 11.5: a model of your own from my-pads (mypads.go) wins over the built-in one
     property var broken: ({})
     readonly property bool mine: !!hub.myPads.models[geom] && !broken[geom]
 
     // colours of each kind; the light strip and the glow follow the accent
     readonly property var palettes: ({
+        // 11.10: the first colour of the Series, DualSense, DualShock 4 and 3 is the one of the Blender model (glb_pads.py)
         ps5: [
-            { t: hub.tr("Белый"), shell: "#eef0f3", core: "#1b1c20", face: "#e2e5ea", glyph: "#8f95a0" },
+            { t: hub.tr("Белый"), shell: "#e7eaf1", core: "#1c1e24", face: "#c6c9d0", glyph: "#525460", stick: "#111218", stickTop: "#24252a" },
             { t: hub.tr("Чёрный"), shell: "#1f2024", core: "#131417", face: "#2b2d32", glyph: "#7d838d" },
             { t: hub.tr("Красный"), shell: "#a3192c", core: "#17181b", face: "#26272b", glyph: "#8a8f98" },
             { t: hub.tr("Синий"), shell: "#7fa6e6", core: "#1b1d24", face: "#e3e8f2", glyph: "#8e97a8" },
@@ -33,17 +34,24 @@ Item {
             { t: hub.tr("Розовый"), shell: "#ec8fb5", core: "#1d1a1d", face: "#f3e6ec", glyph: "#a5939b" }
         ],
         ps4: [
+            { t: hub.tr("Чёрный"), shell: "#1f2024", core: "#232429", face: "#313238", glyph: "#888", glyph0: "#579dff", glyph1: "#ff3f46", glyph2: "#ff8bcb", glyph3: "#30e5bb", stick: "#24252a", stickTop: "#17181e" },
             { t: hub.tr("Белый"), shell: "#eceef1", core: "#1d1e22", face: "#2a2c31", glyph: "#888", glyph0: "#7c9ce6", glyph1: "#e5585f", glyph2: "#d983c9", glyph3: "#43c39b" },
-            { t: hub.tr("Чёрный"), shell: "#202126", core: "#141518", face: "#2a2c31", glyph: "#888", glyph0: "#7c9ce6", glyph1: "#e5585f", glyph2: "#d983c9", glyph3: "#43c39b" },
             { t: hub.tr("Синий"), shell: "#294c8f", core: "#141824", face: "#25324a", glyph: "#888", glyph0: "#9db6ee", glyph1: "#ef7a80", glyph2: "#e3a2d6", glyph3: "#6fd4b2" },
             { t: hub.tr("Красный"), shell: "#9c1b2a", core: "#1a1214", face: "#3a2025", glyph: "#888", glyph0: "#9db6ee", glyph1: "#ff9da2", glyph2: "#e3a2d6", glyph3: "#6fd4b2" }
         ],
         series: [
+            { t: hub.tr("Чёрный"), shell: "#1f2024", core: "#111218", face: "#313238", glyph: "#eff2f7", glyph0: "#86e939", glyph1: "#ff4040", glyph2: "#1ca4ff", glyph3: "#ffda35", stick: "#17181e", stickTop: "#24252a" },
             { t: hub.tr("Белый"), shell: "#edeff2", core: "#232428", face: "#26272b", glyph: "#d0d3d9", glyph0: "#46c25d", glyph1: "#e5484d", glyph2: "#3d7bff", glyph3: "#f2b632" },
-            { t: hub.tr("Чёрный"), shell: "#24262a", core: "#16171a", face: "#1d1e22", glyph: "#9a9fa8", glyph0: "#46c25d", glyph1: "#e5484d", glyph2: "#3d7bff", glyph3: "#f2b632" },
             { t: hub.tr("Синий"), shell: "#2f6fd6", core: "#18233a", face: "#16233d", glyph: "#c2cee5", glyph0: "#7ee08f", glyph1: "#ff8a8e", glyph2: "#9cc0ff", glyph3: "#ffd57a" },
             { t: hub.tr("Красный"), shell: "#c41f30", core: "#2b1316", face: "#2a1416", glyph: "#e4c2c6", glyph0: "#7ee08f", glyph1: "#ff8a8e", glyph2: "#9cc0ff", glyph3: "#ffd57a" },
             { t: hub.tr("Салатовый"), shell: "#c9dd3f", core: "#24261c", face: "#25261f", glyph: "#d8dca8", glyph0: "#46c25d", glyph1: "#e5484d", glyph2: "#3d7bff", glyph3: "#f2b632" }
+        ],
+        ps3: [
+            { t: hub.tr("Чёрный"), shell: "#111218", core: "#232429", face: "#3f4045", glyph: "#888", glyph0: "#579dff", glyph1: "#ff3f46", glyph2: "#ff8bcb", glyph3: "#30e5bb", stick: "#090a12", stickTop: "#24252a" },
+            { t: hub.tr("Белый"), shell: "#eceef1", core: "#d9dce1", face: "#e3e5e9", glyph: "#888", glyph0: "#579dff", glyph1: "#ff3f46", glyph2: "#ff8bcb", glyph3: "#30e5bb", stick: "#e6e8ec", stickTop: "#d4d7dc" },
+            { t: hub.tr("Серебристый"), shell: "#b9bdc4", core: "#8e939b", face: "#a7abb2", glyph: "#888", glyph0: "#3f7fe0", glyph1: "#d9343c", glyph2: "#d66aa8", glyph3: "#1fae8c" },
+            { t: hub.tr("Красный"), shell: "#9c1b2a", core: "#6e1420", face: "#2a1416", glyph: "#888", glyph0: "#9db6ee", glyph1: "#ff9da2", glyph2: "#e3a2d6", glyph3: "#6fd4b2" },
+            { t: hub.tr("Синий"), shell: "#294c8f", core: "#1d3567", face: "#25324a", glyph: "#888", glyph0: "#9db6ee", glyph1: "#ef7a80", glyph2: "#e3a2d6", glyph3: "#6fd4b2" }
         ],
         // 11.7: the 360 has glossy coloured face buttons, light sticks on the white one and a silver guide
         x360: [
