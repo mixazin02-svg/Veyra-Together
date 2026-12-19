@@ -403,7 +403,7 @@ static LRESULT CALLBACK windowProc(HWND w,UINT m,WPARAM key,LPARAM lp){
     case WM_MOUSEMOVE:
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
-        SetCursor(LoadCursorW(NULL, IDC_ARROW));
+        SetCursor(LoadCursor(NULL, IDC_ARROW));
         SetTimer(w, 12, 1850, NULL);
         return 0;
     case WM_TIMER:
