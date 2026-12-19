@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -278,4 +279,40 @@ func TestFriendCodeFormat(t *testing.T) {
 	if inboxID("AAAAAAAA") == inboxID("AAAAAAAB") || !strings.HasPrefix(wantRoom(randomHex(32)), "w") {
 		t.Fatal("ids")
 	}
+}
+
+// 11.8.1: «Добавить» right after the app opens waits for the meeting server
+// instead of failing; an unreachable server is named with the reason.
+func TestFriendCodeWaitsForServer(t *testing.T) {
+	fakePeerJS(t)
+	a := &testFriends{me: "Миша", code: "K7QM4XHT"}
+	ha := testHub(a)
+	ha.start()
+	defer ha.stop()
+	waitFor(t, "online", 3*time.Second, func() bool { ha.mu.Lock(); defer ha.mu.Unlock(); return ha.online })
+	hb := testHub(&testFriends{me: "Петя", code: "BBBBBBBB"})
+	defer hb.stop()
+	hb.request("K7QM-4XHT") // hb has not even started
+	if n := viewMap(hb.view(nil, "")).get("callNote"); !strings.Contains(n, "Подключаемся") {
+		t.Fatal(n)
+	}
+	waitFor(t, "the request arrives", 5*time.Second, func() bool { ha.mu.Lock(); defer ha.mu.Unlock(); return len(ha.requests) == 1 })
+
+	// a server that refuses connections
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	t.Setenv("VT_PEERJS", "ws://"+addr+"/")
+	defer func(d time.Duration) { serverWait = d }(serverWait)
+	serverWait = 1500 * time.Millisecond
+	hc := testHub(&testFriends{me: "Петя", code: "CCCCCCCC"})
+	defer hc.stop()
+	hc.request("K7QM-4XHT")
+	waitFor(t, "the reason", 5*time.Second, func() bool {
+		n := viewMap(hc.view(nil, "")).get("callNote")
+		return strings.Contains(n, "Нет связи с сервером встреч 127.0.0.1") && strings.Contains(n, "отказал")
+	})
 }

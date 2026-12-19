@@ -161,6 +161,8 @@ type callHub struct {
 	alertSeq  int                           // grows with each new call or request, for the taskbar
 	seen      map[string]bool               // what alertSeq already counted
 	stopLoop  context.CancelFunc
+	lastErr   string        // 11.8.1: why the meeting server cannot be reached, for the note
+	kick      chan struct{} // 11.8.1: try the server again now, not after the backoff
 	friendsFn func() (list []friendEntry, me, code string)
 	addFn     func(key, name string) error
 	busyFn    func() bool
@@ -171,7 +173,7 @@ var friendCalls = newCallHub()
 func newCallHub() *callHub {
 	return &callHub{
 		calls: map[string]friendCall{}, hidden: map[string]time.Time{}, knocks: map[string]string{},
-		wants: map[string]context.CancelFunc{}, seen: map[string]bool{},
+		wants: map[string]context.CancelFunc{}, seen: map[string]bool{}, kick: make(chan struct{}, 1),
 		friendsFn: func() ([]friendEntry, string, string) {
 			friendFileLock.Lock()
 			defer friendFileLock.Unlock()
@@ -239,17 +241,22 @@ func (h *callHub) loop(ctx context.Context) {
 		}
 		if err != nil {
 			logEvent("friends: knocker: %v", err)
+			h.mu.Lock()
+			h.lastErr = peerJSReason(err)
+			h.mu.Unlock()
 			select {
 			case <-ctx.Done():
 				return
 			case <-time.After(backoff):
+				backoff = min(backoff*2, time.Minute)
+			case <-h.kick: // «Добавить» was pressed: try at once
+				backoff = 5 * time.Second
 			}
-			backoff = min(backoff*2, time.Minute)
 			continue
 		}
 		backoff = 5 * time.Second
 		h.mu.Lock()
-		h.pj, h.online, h.inbox = pj, true, inbox
+		h.pj, h.online, h.inbox, h.lastErr = pj, true, inbox, ""
 		h.mu.Unlock()
 		h.serve(ctx, pj)
 		pj.close()
@@ -521,10 +528,52 @@ func (h *callHub) request(code string) error {
 	h.mu.Lock()
 	pj := h.pj
 	if pj == nil {
-		h.note = "Нет связи с сервером встреч. Проверьте интернет и попробуйте через минуту."
+		// 11.8.1: the app may have opened a moment ago, or the server just
+		// dropped us: try again at once and wait a little, off the UI thread.
+		h.note = "Подключаемся к серверу встреч…"
+		started := h.started
 		h.mu.Unlock()
+		if !started {
+			h.start()
+		}
+		select {
+		case h.kick <- struct{}{}:
+		default:
+		}
+		go func() {
+			deadline := time.Now().Add(serverWait)
+			for time.Now().Before(deadline) {
+				time.Sleep(200 * time.Millisecond)
+				h.mu.Lock()
+				pj := h.pj
+				h.mu.Unlock()
+				if pj != nil {
+					h.sendRequest(pj, code, me, priv)
+					return
+				}
+			}
+			h.mu.Lock()
+			h.note = noServerNote(h.lastErr)
+			h.mu.Unlock()
+		}()
 		return errNoInbox
 	}
+	h.mu.Unlock()
+	return h.sendRequest(pj, code, me, priv)
+}
+
+var serverWait = 15 * time.Second // how long «Добавить» waits for the meeting server
+
+// noServerNote says why the meeting server is out of reach, in words a player can act on.
+func noServerNote(reason string) string {
+	if reason == "" {
+		reason = "сервер не ответил"
+	}
+	return "Нет связи с сервером встреч " + peerJSHost() + ": " + reason + ". Проверьте интернет, VPN или прокси и нажмите ещё раз."
+}
+
+func (h *callHub) sendRequest(pj *peerJS, code, me string, priv *ecdh.PrivateKey) error {
+	h.mu.Lock()
 	out := &outgoingRequest{dst: inboxID(code), conn: "req-" + randomHex(8), code: code, priv: priv, at: time.Now()}
 	h.out = out
 	h.note = "Запрос отправлен на код " + showCode(code) + ". Ждём, когда друг нажмёт «Принять»."
