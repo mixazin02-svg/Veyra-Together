@@ -161,8 +161,9 @@ type callHub struct {
 	alertSeq  int                           // grows with each new call or request, for the taskbar
 	seen      map[string]bool               // what alertSeq already counted
 	stopLoop  context.CancelFunc
-	lastErr   string        // 11.8.1: why the meeting server cannot be reached, for the note
-	kick      chan struct{} // 11.8.1: try the server again now, not after the backoff
+	lastErr   string         // 11.8.1: why the meeting server cannot be reached, for the note
+	kick      chan struct{}  // 11.8.1: try the server again now, not after the backoff
+	queued    *queuedRequest // 11.9.2: the request waiting for the server, if any
 	friendsFn func() (list []friendEntry, me, code string)
 	addFn     func(key, name string) error
 	busyFn    func() bool
@@ -532,6 +533,10 @@ func (h *callHub) request(code string) error {
 		// dropped us: try again at once and wait a little, off the UI thread.
 		h.note = "Подключаемся к серверу встреч…"
 		started := h.started
+		// 11.9.2: one wait at a time; another «→» meanwhile replaces the
+		// code it sends, so the friend gets one request, not one per click.
+		waiting := h.queued != nil
+		h.queued = &queuedRequest{code: code, me: me, priv: priv}
 		h.mu.Unlock()
 		if !started {
 			h.start()
@@ -540,29 +545,43 @@ func (h *callHub) request(code string) error {
 		case h.kick <- struct{}{}:
 		default:
 		}
+		if waiting {
+			return errNoInbox
+		}
 		go func() {
 			deadline := time.Now().Add(serverWait)
 			for time.Now().Before(deadline) {
 				time.Sleep(200 * time.Millisecond)
 				h.mu.Lock()
-				pj := h.pj
-				h.mu.Unlock()
+				pj, q := h.pj, h.queued
 				if pj != nil {
-					h.sendRequest(pj, code, me, priv)
+					h.queued = nil
+				}
+				h.mu.Unlock()
+				if pj != nil && q != nil {
+					h.sendRequest(pj, q.code, q.me, q.priv)
 					return
 				}
 			}
 			h.mu.Lock()
+			h.queued = nil
 			h.note = noServerNote(h.lastErr)
 			h.mu.Unlock()
 		}()
 		return errNoInbox
 	}
+	h.queued = nil // a later click wins over a request that still waits
 	h.mu.Unlock()
 	return h.sendRequest(pj, code, me, priv)
 }
 
 var serverWait = 15 * time.Second // how long «Добавить» waits for the meeting server
+
+// queuedRequest is the friend request that waits for the meeting server.
+type queuedRequest struct {
+	code, me string
+	priv     *ecdh.PrivateKey
+}
 
 // noServerNote says why the meeting server is out of reach, in words a player can act on.
 func noServerNote(reason string) string {

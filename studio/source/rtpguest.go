@@ -51,6 +51,17 @@ func codecOfMime(mime string) string {
 	return ""
 }
 
+// codecLabel is the name the screens use: H.264, H.265, AV1.
+func codecLabel(codec string) string {
+	switch codec {
+	case codecH264:
+		return "H.264"
+	case codecHEVC:
+		return "H.265"
+	}
+	return strings.ToUpper(codec)
+}
+
 // rtpCapability is the RTP format of a Native RTP video track.
 func rtpCapability(codec string) rtc.RTPCodecCapability {
 	if codec == codecHEVC {

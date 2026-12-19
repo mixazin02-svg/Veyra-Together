@@ -104,6 +104,9 @@ func TestOwnerCodec(t *testing.T) {
 			t.Errorf("validCodec(%q) = %q", c.in, got)
 		}
 	}
+	if g := guestCodecs(true); len(g) != 2 || g[0] != codecHEVC || len(guestCodecs(false)) != 1 {
+		t.Fatal("guestCodecs: H.265 only with GPU output")
+	}
 	if sendCodec("auto", true) != codecHEVC || sendCodec("hevc", true) != codecHEVC || sendCodec("h264", true) != codecH264 || sendCodec("auto", false) != codecH264 || sendCodec("hevc", false) != codecH264 {
 		t.Fatal("sendCodec")
 	}

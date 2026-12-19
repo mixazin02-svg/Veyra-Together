@@ -298,6 +298,24 @@ func TestFriendCodeWaitsForServer(t *testing.T) {
 	}
 	waitFor(t, "the request arrives", 5*time.Second, func() bool { ha.mu.Lock(); defer ha.mu.Unlock(); return len(ha.requests) == 1 })
 
+	// 11.9.2: clicks while it waits send one request, with the last code
+	hd := testHub(&testFriends{me: "Оля", code: "DDDDDDDD"})
+	defer hd.stop()
+	hd.request("ZZZZ-ZZZZ")
+	hd.request("ZZZZ-ZZZY")
+	hd.request("K7QM-4XHT")
+	waitFor(t, "one request from the waiting hub", 5*time.Second, func() bool { ha.mu.Lock(); defer ha.mu.Unlock(); return len(ha.requests) == 2 })
+	time.Sleep(600 * time.Millisecond)
+	ha.mu.Lock()
+	n := len(ha.requests)
+	ha.mu.Unlock()
+	hd.mu.Lock()
+	sent := hd.out
+	hd.mu.Unlock()
+	if n != 2 || sent == nil || sent.code != "K7QM4XHT" {
+		t.Fatalf("requests %d, sent %+v, note %q", n, sent, viewMap(hd.view(nil, "")).get("callNote"))
+	}
+
 	// a server that refuses connections
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

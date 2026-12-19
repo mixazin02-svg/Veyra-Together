@@ -59,15 +59,18 @@ var noteWorker = make(chan struct{}, 1)
 
 func appInFront() bool { return veyraFocused() }
 
+// showNote queues first, then starts the loop if none runs: a loop that is
+// just ending gives its token back before it looks at the queue, so a note
+// is never left behind (11.9.2).
 func showNote(n desktopNote) {
+	select {
+	case noteQueue <- n:
+	default: // a burst: the ones already queued say enough
+	}
 	select {
 	case noteWorker <- struct{}{}:
 		go notesLoop()
 	default:
-	}
-	select {
-	case noteQueue <- n:
-	default: // a burst: the ones already queued say enough
 	}
 }
 
