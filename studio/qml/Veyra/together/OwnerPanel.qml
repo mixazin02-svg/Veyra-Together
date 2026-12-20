@@ -99,6 +99,22 @@ GridLayout {
                 Stat { label: hub.tr("Ввод"); value: !hub.ow.armed ? hub.tr("у вас") : (hub.ow.input === "native" ? hub.tr("напрямую") : hub.tr("через канал сеанса")) + (hub.ow.inputAgeMs >= 0 && hub.ow.inputAgeMs < 1500 ? " · " + hub.tr("идёт") : ""); tint: hub.ow.armed ? hub.mintInk : hub.ink }
             }
             LabelText { visible: !!hub.ow.video; width: parent.width; text: hub.ow.video || ""; color: hub.dim; font.pixelSize: 11; wrapMode: Text.Wrap; maximumLineCount: 3 }
+            // 13.0: «Кадр Veyra» was chosen but the window is shown: say it plainly
+            Rectangle {
+                objectName: "ownFellBack"
+                visible: !!hub.ow.fellBack && ["starting", "live"].indexOf(hub.ow.phase) >= 0
+                width: parent.width; height: fellCol.implicitHeight + 24; radius: 14
+                color: hub.light ? "#fff1dc" : "#3a2a12"
+                border.color: hub.light ? "#f0c27a" : "#7a5522"
+                Column {
+                    id: fellCol
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 14 }
+                    spacing: 8
+                    LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.weight: Font.DemiBold; color: hub.light ? "#7a4500" : "#f3ca93"; text: hub.tr("Друг видит окно Veyra, а не «Кадр Veyra»") }
+                    LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.sub; text: hub.tr("Виртуальная камера Veyra не отдала кадры за 8 секунд, поэтому включён запасной захват окна. Так другу может приходить меньше кадров, когда окно в фоне. Кнопка ниже включит виртуальную камеру Veyra и попробует снова.") }
+                    Btn { objectName: "ownFrameAgain"; glyph: "play"; text: hub.tr("Снова «Кадр Veyra»"); onClicked: { hub.frameCam(); hub.ownSource = "frame"; hub.ownSet() } }
+                }
+            }
             // 10.5: quality during the stream
             Column {
                 objectName: "ownQuality"

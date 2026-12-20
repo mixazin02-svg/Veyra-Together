@@ -66,7 +66,8 @@ type ownerState struct {
 	Route      string  `json:"route"`
 	Height     int     `json:"height"`
 	Bitrate    int     `json:"bitrate"`
-	Source     string  `json:"source"` // frame (Veyra engine frame) or window
+	Source     string  `json:"source"`   // frame (Veyra engine frame) or window
+	FellBack   bool    `json:"fellBack"` // 13.0: "frame" was chosen, the window is shown
 	Available  bool    `json:"available"`
 	Version    string  `json:"version"`
 	Mode       string  `json:"mode"`   // 10.3: room (six digits over PeerJS) or invite (VC3, no server)
@@ -417,6 +418,7 @@ func (o *nativeOwner) stop(reason string) {
 	if o.st.Phase != "idle" {
 		o.st.Phase, o.st.Text, o.st.Armed = "ended", reason, false
 		o.st.Invite, o.st.Code, o.st.Audio, o.st.Video, o.st.Input = "", "", false, "", ""
+		o.st.FellBack = false
 	}
 	if cancel != nil {
 		cancel()
@@ -440,6 +442,7 @@ func (o *nativeOwner) finish(run uint64, reason string, failed bool) {
 	o.cmds = nil
 	o.st.Phase, o.st.Armed = "ended", false
 	o.st.Invite, o.st.Code, o.st.Audio, o.st.Video, o.st.Input = "", "", false, "", ""
+	o.st.FellBack = false
 	if failed {
 		o.st.Error, o.st.Text = reason, ""
 	} else {
@@ -1396,8 +1399,14 @@ func (s *ownerSession) startVideo() {
 				if v, ok := m["note"].(string); ok {
 					x.Note = v
 				}
+				if v, ok := m["fellBack"].(bool); ok {
+					x.FellBack = v
+				}
 				if v, ok := m["source"].(string); ok && v != x.Source && (v == "frame" || v == "window") {
 					x.Source, s.cfg.Source = v, v
+					if v == "frame" {
+						x.FellBack = false
+					}
 				}
 			})
 		})

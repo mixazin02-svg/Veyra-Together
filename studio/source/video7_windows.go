@@ -379,7 +379,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			r.Render, ls.render = false, false
 			vcam = false
 			source = srcLabel()
-			emit(map[string]any{"note": "Камера Veyra не включилась, поэтому показываем окно Veyra. Включите виртуальную камеру в настройках записи Veyra и выберите «Кадр Veyra» снова."})
+			emit(map[string]any{"fellBack": true, "note": "Камера Veyra не включилась, поэтому показываем окно Veyra. Включите виртуальную камеру в настройках записи Veyra и выберите «Кадр Veyra» снова."})
 		}
 		r.Rate = rate.rate
 		args, e := encoderArgs(r, false)
