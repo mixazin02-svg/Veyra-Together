@@ -89,6 +89,7 @@ ColumnLayout {
             Stat { label: hub.tr("Цель, Мбит/с"); value: hub.num(o.target || undefined) }
             Stat { label: hub.tr("Мбит/с"); value: hub.num(o.phase === "live" ? o.rate : undefined, "", 1) }
             Stat { label: hub.tr("Оценка канала, Мбит/с"); value: o.bwe ? "~" + o.bwe : hub.tr("нет данных"); grade: o.bwe && o.target ? hub.grade(o.target / o.bwe, 0.9, 1.1) : "" }
+            Stat { label: hub.tr("Очередь отправки, мс"); value: o.phase === "live" && o.queuePeakMs !== undefined ? hub.num(o.queueMs, "", 1) + " / " + hub.num(o.queuePeakMs, "", 1) : "—"; grade: o.phase === "live" && o.queuePeakMs !== undefined ? hub.grade(o.queuePeakMs, 15, 35) : "" }
             Stat { label: hub.tr("Источник"); value: o.source === "frame" ? hub.tr("Кадр Veyra") : o.source === "window" ? hub.tr("Окно Veyra") + (o.fellBack ? hub.tr(" (запасной)") : "") : "—"; grade: o.fellBack ? "warn" : "" }
             Stat { label: "Xbox"; value: o.xbox || "—" }
             Stat { label: hub.tr("Ввод"); value: o.armed ? hub.tr("у друга") : hub.tr("у вас") }

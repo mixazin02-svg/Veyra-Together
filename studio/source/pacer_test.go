@@ -15,6 +15,7 @@ type pacedSink struct {
 	seqs []uint16
 	at   []time.Time
 	data [][]byte
+	ext  [][]byte
 }
 
 func (s *pacedSink) Write(h *rtp.Header, p []byte, _ interceptor.Attributes) (int, error) {
@@ -22,7 +23,12 @@ func (s *pacedSink) Write(h *rtp.Header, p []byte, _ interceptor.Attributes) (in
 	defer s.mu.Unlock()
 	s.seqs = append(s.seqs, h.SequenceNumber)
 	s.at = append(s.at, time.Now())
-	s.data = append(s.data, p)
+	// 13.1: the pacer reuses its buffers once Write returns, as every
+	// writer after it may assume: keep a copy.
+	s.data = append(s.data, append([]byte(nil), p...))
+	if ext := h.GetExtension(3); ext != nil {
+		s.ext = append(s.ext, append([]byte(nil), ext...))
+	}
 	return len(p), nil
 }
 
@@ -159,4 +165,68 @@ func TestPacerClose(t *testing.T) {
 		t.Fatal("write after Close accepted")
 	}
 	p.Close() // twice is fine
+}
+
+// TestPacerRingKeepsPackets (13.1): through the preallocated ring, past its
+// size several times, every packet leaves whole: header extension and
+// payload as written, in order.
+func TestPacerRingKeepsPackets(t *testing.T) {
+	p := newPacer()
+	defer p.Close()
+	p.setTarget(400, "lan", false)
+	sink := &pacedSink{}
+	w := p.BindLocalStream(&interceptor.StreamInfo{}, sink)
+	const n = 3 * paceSlots
+	for i := 0; i < n; i++ {
+		size := 200 + i%1000
+		buf := make([]byte, size)
+		for j := range buf {
+			buf[j] = byte(i + j)
+		}
+		h := &rtp.Header{Version: 2, SequenceNumber: uint16(i)}
+		if err := h.SetExtension(3, []byte{byte(i), byte(i >> 8), 7}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(h, buf, nil); err != nil {
+			t.Fatal(err)
+		}
+		if i%200 == 199 {
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+	sink.wait(t, n)
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	for i := 0; i < n; i++ {
+		if sink.seqs[i] != uint16(i) {
+			t.Fatalf("packet %d has sequence %d", i, sink.seqs[i])
+		}
+		d := sink.data[i]
+		if len(d) != 200+i%1000 || d[0] != byte(i) || d[len(d)-1] != byte(i+len(d)-1) {
+			t.Fatalf("packet %d payload changed", i)
+		}
+		if e := sink.ext[i]; len(e) != 3 || e[0] != byte(i) || e[1] != byte(i>>8) || e[2] != 7 {
+			t.Fatalf("packet %d extension %v", i, e)
+		}
+	}
+	if avg, peak := p.waits(); avg <= 0 || peak < avg {
+		t.Fatalf("waits %v / %v", avg, peak)
+	}
+}
+
+// TestPacerSlotNoAlloc (13.1): a slot that held a packet takes the next one
+// without allocating.
+func TestPacerSlotNoAlloc(t *testing.T) {
+	var s paceSlot
+	h := &rtp.Header{Version: 2, SequenceNumber: 1}
+	h.SetExtension(3, []byte{1, 2, 3})
+	h.SetExtension(5, []byte{4, 5})
+	payload := make([]byte, 1200)
+	s.put(h, payload, nil, time.Time{})
+	if a := testing.AllocsPerRun(100, func() { s.put(h, payload, nil, time.Time{}) }); a != 0 {
+		t.Fatalf("%v allocations per packet", a)
+	}
+	if string(s.h.GetExtension(5)) != "\x04\x05" || len(s.p) != 1200 {
+		t.Fatal("slot content")
+	}
 }

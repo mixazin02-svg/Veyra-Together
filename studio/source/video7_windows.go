@@ -671,7 +671,8 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				priorTime = us
 			}
 			enc, _ := encInfo.Load().(encoderInfo)
-			if !emit(status(map[string]any{"rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", codecLabel(r.Codec), encoderLabel(r.Encoder), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + ls.tier.note() + enc.summary() + rate.summary() + timing + pace.summary() + fecLine(fec)})) {
+			qAvg, qPeak := pace.waits() // 13.1: the send queue (pacer.go)
+			if !emit(status(map[string]any{"queueMs": qAvg, "queuePeakMs": qPeak, "rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", codecLabel(r.Codec), encoderLabel(r.Encoder), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + ls.tier.note() + enc.summary() + rate.summary() + timing + pace.summary() + fecLine(fec)})) {
 				return
 			}
 			if note := enc.smallSource(ls.height); note != "" && note != warned {

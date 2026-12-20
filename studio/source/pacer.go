@@ -33,13 +33,41 @@ const (
 	// pacing rate, adding delay would only build a queue in our own process.
 	paceMaxWait = 40 * time.Millisecond
 	paceTick    = time.Millisecond
+	// 13.1: the queue is a ring of slots allocated once, each keeping its
+	// buffer between packets: no allocation per packet. 1024 slots hold a
+	// few hundred milliseconds even at 60 Mbit/s; a packet that finds the
+	// ring full leaves at once (counted as forced).
+	paceSlots = 1024
 )
 
-type pacedPacket struct {
-	h  rtp.Header
-	p  []byte
-	w  interceptor.RTPWriter
-	at time.Time
+// paceSlot holds one queued packet. The header is marshalled into the
+// slot's buffer and read back, so its extensions point into that buffer
+// too; the buffer and the header's slices are kept for the next packet.
+type paceSlot struct {
+	h   rtp.Header
+	buf []byte
+	p   []byte
+	w   interceptor.RTPWriter
+	at  time.Time
+}
+
+// put copies a packet into the slot.
+func (s *paceSlot) put(h *rtp.Header, payload []byte, w interceptor.RTPWriter, at time.Time) error {
+	hl := h.MarshalSize()
+	if cap(s.buf) < hl+len(payload) {
+		s.buf = make([]byte, max(hl+len(payload), 1600))
+	}
+	buf := s.buf[:cap(s.buf)]
+	if _, err := h.MarshalTo(buf[:hl]); err != nil {
+		return err
+	}
+	if _, err := s.h.Unmarshal(buf[:hl]); err != nil {
+		return err
+	}
+	s.h.PaddingSize = h.PaddingSize
+	s.p = buf[hl : hl+copy(buf[hl:], payload)]
+	s.w, s.at = w, at
+	return nil
 }
 
 type pacer struct {
@@ -48,15 +76,18 @@ type pacer struct {
 	rate  atomic.Int64 // pacing rate, bit/s
 	burst atomic.Int64 // bucket size, bytes
 
-	mu     sync.Mutex
-	q      []pacedPacket
-	closed bool
-	start  sync.Once
-	wake   chan struct{}
-	done   chan struct{}
+	mu         sync.Mutex
+	ring       [paceSlots]paceSlot // 13.1
+	head, size int                 // size counts the slot being written too
+	closed     bool
+	start      sync.Once
+	wake       chan struct{}
+	done       chan struct{}
 
 	peak    atomic.Int64  // longest wait since the last summary, µs
-	forced  atomic.Uint64 // packets sent past the pace (waited paceMaxWait)
+	waitSum atomic.Int64  // 13.1: total wait since the last stats, µs
+	waitN   atomic.Int64  // and the packets it covers
+	forced  atomic.Uint64 // packets sent past the pace (waited paceMaxWait or ring full)
 	now     func() time.Time
 	sleep   func(time.Duration)
 	running sync.WaitGroup
@@ -115,13 +146,18 @@ func (p *pacer) BindLocalStream(_ *interceptor.StreamInfo, writer interceptor.RT
 			// rate, before any picture: it is not paced.
 			return writer.Write(h, payload, a)
 		}
-		pkt := pacedPacket{h: h.Clone(), p: append([]byte(nil), payload...), w: writer, at: p.now()}
+		now := p.now()
 		p.mu.Lock()
 		if p.closed {
 			p.mu.Unlock()
 			return 0, io.ErrClosedPipe
 		}
-		p.q = append(p.q, pkt)
+		if p.size == paceSlots || p.ring[(p.head+p.size)%paceSlots].put(h, payload, writer, now) != nil {
+			p.mu.Unlock()
+			p.forced.Add(1)
+			return writer.Write(h, payload, a)
+		}
+		p.size++
 		p.mu.Unlock()
 		select {
 		case p.wake <- struct{}{}:
@@ -148,7 +184,7 @@ func (p *pacer) run() {
 	last := p.now()
 	for {
 		p.mu.Lock()
-		empty := len(p.q) == 0
+		empty := p.size == 0
 		p.mu.Unlock()
 		if empty {
 			select {
@@ -169,41 +205,55 @@ func (p *pacer) run() {
 		last = now
 		sent := false
 		for {
+			// Only this goroutine takes from the ring, and the slot stays
+			// counted while it is written, so no put can reuse it meanwhile.
 			p.mu.Lock()
-			if len(p.q) == 0 {
+			if p.size == 0 {
 				p.mu.Unlock()
 				break
 			}
-			head := p.q[0]
+			head := &p.ring[p.head]
+			p.mu.Unlock()
 			size := float64(len(head.p) + head.h.MarshalSize())
-			waited := now.Sub(head.at)
+			waited := max(0, now.Sub(head.at)) // queued after now was read: no wait
 			late := waited >= paceMaxWait
 			if tokens < size && !late {
-				p.mu.Unlock()
 				break
 			}
-			p.q[0] = pacedPacket{}
-			p.q = p.q[1:]
-			if len(p.q) == 0 {
-				p.q = nil
-			}
-			p.mu.Unlock()
 			if late {
 				p.forced.Add(1)
 				tokens = max(0, tokens-size)
 			} else {
 				tokens -= size
 			}
-			if us := waited.Microseconds(); us > p.peak.Load() {
+			us := waited.Microseconds()
+			if us > p.peak.Load() {
 				p.peak.Store(us)
 			}
+			p.waitSum.Add(us)
+			p.waitN.Add(1)
 			head.w.Write(&head.h, head.p, nil)
+			head.w = nil
+			p.mu.Lock()
+			p.head = (p.head + 1) % paceSlots
+			p.size--
+			p.mu.Unlock()
 			sent = true
 		}
 		if !sent {
 			p.sleep(paceTick)
 		}
 	}
+}
+
+// waits (13.1) is the average and the longest time a packet waited in the
+// queue since the last call, in milliseconds, for the owner's Diagnostics.
+func (p *pacer) waits() (avg, peak float64) {
+	n, sum := p.waitN.Swap(0), p.waitSum.Swap(0)
+	if n > 0 {
+		avg = float64(sum) / float64(n) / 1000
+	}
+	return avg, float64(p.peak.Load()) / 1000
 }
 
 // summary is the owner's status line part: the longest time a packet waited

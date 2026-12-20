@@ -79,18 +79,22 @@ type ownerState struct {
 	Note    string `json:"note"` // the friend's last request
 	// 11.0: the frame goes through Veyra's virtual camera (a Veyra without the
 	// Together stream, or a GPU it refused): the screen turns the camera on.
-	Camera  bool         `json:"camera,omitempty"`
-	VHeight int          `json:"vheight"` // what the encoder sends now
-	VFPS    int          `json:"vfps"`
-	Target  int          `json:"target"` // Mbit/s the encoder aims at
-	Bwe     int          `json:"bwe"`    // 13.1: the path's estimate from TWCC, Mbit/s
-	Oberon  *oberonState `json:"oberon,omitempty"`
-	Turn    string       `json:"turn"`    // 10.5: the saved TURN settings (turn.go), for the owner's screen
-	Friend  string       `json:"friend"`  // 10.7: the friend this room waits for (friends.go)
-	Profile string       `json:"profile"` // 11.0: latency, balanced, quality, weak or custom
-	Codec   string       `json:"codec"`   // 11.9: the owner's choice: auto, h264 or hevc
-	VCodec  string       `json:"vcodec"`  // 11.9: what the encoder sends now
-	Path    string       `json:"path"`    // 11.0: lan, p2p or turn: the selected ICE pair
+	Camera  bool `json:"camera,omitempty"`
+	VHeight int  `json:"vheight"` // what the encoder sends now
+	VFPS    int  `json:"vfps"`
+	Target  int  `json:"target"` // Mbit/s the encoder aims at
+	Bwe     int  `json:"bwe"`    // 13.1: the path's estimate from TWCC, Mbit/s
+	// 13.1: how long packets waited in the send queue (pacer.go) over the
+	// last second: average and longest, ms
+	QueueMs     float64      `json:"queueMs"`
+	QueuePeakMs float64      `json:"queuePeakMs"`
+	Oberon      *oberonState `json:"oberon,omitempty"`
+	Turn        string       `json:"turn"`    // 10.5: the saved TURN settings (turn.go), for the owner's screen
+	Friend      string       `json:"friend"`  // 10.7: the friend this room waits for (friends.go)
+	Profile     string       `json:"profile"` // 11.0: latency, balanced, quality, weak or custom
+	Codec       string       `json:"codec"`   // 11.9: the owner's choice: auto, h264 or hevc
+	VCodec      string       `json:"vcodec"`  // 11.9: what the encoder sends now
+	Path        string       `json:"path"`    // 11.0: lan, p2p or turn: the selected ICE pair
 }
 
 type ownerCommand struct {
@@ -1396,6 +1400,12 @@ func (s *ownerSession) startVideo() {
 				}
 				if v, ok := m["bwe"].(int); ok {
 					x.Bwe = v
+				}
+				if v, ok := m["queueMs"].(float64); ok {
+					x.QueueMs = v
+				}
+				if v, ok := m["queuePeakMs"].(float64); ok {
+					x.QueuePeakMs = v
 				}
 				if v, ok := m["auto"].(bool); ok {
 					x.Auto = v
