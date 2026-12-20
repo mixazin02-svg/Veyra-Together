@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math/rand"
+	"sync"
 	"testing"
 	"time"
 
@@ -288,6 +290,30 @@ func bweVnet(t *testing.T, linkBits int, d time.Duration, stop int) (int, int, t
 // delay and, when linkBits > 0, a bottleneck of linkBits with a 120 KB
 // buffer. It returns the owner's estimator and track and a cleanup.
 func bweLink(t *testing.T, linkBits int) (*bweWatch, *rtc.TrackLocalStaticSample, func()) {
+	l := newNetLink(t, netOpts{link: linkBits})
+	return l.bwe, l.track, l.done
+}
+
+// netOpts describes a virtual path from the owner to the friend (13.1).
+type netOpts struct {
+	link     int           // bottleneck, bit/s, with a 120 KB buffer; 0 = none
+	loss     float64       // random loss owner → friend, 0..1
+	jitter   time.Duration // extra random delay per packet, up to
+	legacy   bool          // an owner before 13.1: no TWCC, no estimator
+	onPacket func(p *rtp.Packet, at time.Time)
+}
+
+type netLink struct {
+	bwe   *bweWatch // nil when legacy
+	track *rtc.TrackLocalStaticSample
+	pace  *pacer
+	rr    chan rtcp.ReceptionReport
+	done  func()
+}
+
+func newNetLink(t *testing.T, o netOpts) *netLink {
+	t.Helper()
+	linkBits := o.link
 	var cleanup []func()
 	done := func() {
 		for i := len(cleanup) - 1; i >= 0; i-- {
@@ -302,9 +328,21 @@ func bweLink(t *testing.T, linkBits int) (*bweWatch, *rtc.TrackLocalStaticSample
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	cleanup = append(cleanup, func() { cancel() })
-	wan, err := vnet.NewRouter(&vnet.RouterConfig{CIDR: "10.0.0.0/24", MinDelay: 15 * time.Millisecond, LoggerFactory: logging.NewDefaultLoggerFactory()})
+	wan, err := vnet.NewRouter(&vnet.RouterConfig{CIDR: "10.0.0.0/24", MinDelay: 15 * time.Millisecond, MaxJitter: o.jitter, LoggerFactory: logging.NewDefaultLoggerFactory()})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if o.loss > 0 {
+		var mu sync.Mutex
+		rnd := rand.New(rand.NewSource(7))
+		wan.AddChunkFilter(func(c vnet.Chunk) bool {
+			if c.DestinationAddr().String()[:9] != "10.0.0.2:" {
+				return true
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			return rnd.Float64() >= o.loss
+		})
 	}
 	ownerNet, err := vnet.NewNet(&vnet.NetConfig{StaticIPs: []string{"10.0.0.1"}})
 	if err != nil {
@@ -340,16 +378,21 @@ func bweLink(t *testing.T, linkBits int) (*bweWatch, *rtc.TrackLocalStaticSample
 		t.Fatal(err)
 	}
 	ir := &interceptor.Registry{}
-	ir.Add(&padFilter{})
+	if !o.legacy {
+		ir.Add(&padFilter{})
+	}
 	if err := rtc.ConfigureNack(me, ir); err != nil {
 		t.Fatal(err)
 	}
 	if err := rtc.ConfigureRTCPReports(ir); err != nil {
 		t.Fatal(err)
 	}
-	bwe := newBWE(20)
-	if err := bwe.register(me, ir); err != nil {
-		t.Fatal(err)
+	var bwe *bweWatch
+	if !o.legacy {
+		bwe = newBWE(20)
+		if err := bwe.register(me, ir); err != nil {
+			t.Fatal(err)
+		}
 	}
 	pace := newPacer()
 	pace.setTarget(20, "p2p", false)
@@ -370,6 +413,7 @@ func bweLink(t *testing.T, linkBits int) (*bweWatch, *rtc.TrackLocalStaticSample
 	if err != nil {
 		t.Fatal(err)
 	}
+	rr := make(chan rtcp.ReceptionReport, 4)
 	go func() {
 		for {
 			pkts, _, err := tr.Sender().ReadRTCP()
@@ -379,6 +423,12 @@ func bweLink(t *testing.T, linkBits int) (*bweWatch, *rtc.TrackLocalStaticSample
 			for _, p := range pkts {
 				if fb, ok := p.(*rtcp.TransportLayerCC); ok {
 					bwe.feedback(fb, time.Now())
+				}
+				if r, ok := p.(*rtcp.ReceiverReport); ok && len(r.Reports) > 0 {
+					select {
+					case rr <- r.Reports[0]:
+					default:
+					}
 				}
 			}
 		}
@@ -395,10 +445,13 @@ func bweLink(t *testing.T, linkBits int) (*bweWatch, *rtc.TrackLocalStaticSample
 	}
 	cleanup = append(cleanup, func() { guest.Close() })
 	guest.OnTrack(func(tr *rtc.TrackRemote, _ *rtc.RTPReceiver) {
-		buf := make([]byte, 1500)
 		for {
-			if _, _, err := tr.Read(buf); err != nil {
+			p, _, err := tr.ReadRTP()
+			if err != nil {
 				return
+			}
+			if o.onPacket != nil {
+				o.onPacket(p, time.Now())
 			}
 		}
 	})
@@ -424,7 +477,7 @@ func bweLink(t *testing.T, linkBits int) (*bweWatch, *rtc.TrackLocalStaticSample
 		}
 	}
 	ok = true
-	return bwe, track, done
+	return &netLink{bwe: bwe, track: track, pace: pace, rr: rr, done: done}
 }
 
 // TestPadFilter: NACKs for probe padding are dropped, media NACKs and other

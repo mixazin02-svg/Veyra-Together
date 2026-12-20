@@ -49,6 +49,7 @@ const (
 	bweMaxBits   = 400_000_000
 	bweMaxAge    = 5 * time.Second // a feedback about an older packet is ignored
 	bweOveruseMs = 10.0
+	bweQueueMs   = 20.0 // overuse also needs this much queue built up
 )
 
 type bweSent struct {
@@ -93,6 +94,9 @@ type bweWatch struct {
 	trend, prevTrend   float64
 	gamma              float64
 	overMs             float64
+	minCur, minPrev    float64 // lowest smoothed delay this and the last second
+	minAt              float64 // when this second began, ms of arrival
+	queueMs            float64 // smoothed delay above that lowest: the queue
 	overCount          int
 	usage              int // -1 under, 0 normal, 1 over
 
@@ -255,6 +259,18 @@ func (w *bweWatch) trendline(delta float64, arrival int64, recvMs float64) {
 	w.acc += delta
 	w.smooth = 0.9*w.smooth + 0.1*w.acc
 	x := float64(arrival-w.firstArrival) / 1e3
+	// The queue on the path: how far the smoothed delay is above its lowest
+	// of the last one to two seconds. Random jitter only swings it a few
+	// milliseconds; congestion builds it up by tens.
+	switch {
+	case w.numDeltas == 1:
+		w.minCur, w.minPrev, w.minAt = w.smooth, w.smooth, x
+	case x-w.minAt >= 1000:
+		w.minPrev, w.minCur, w.minAt = w.minCur, w.smooth, x
+	default:
+		w.minCur = min(w.minCur, w.smooth)
+	}
+	w.queueMs = w.smooth - min(w.minCur, w.minPrev)
 	if w.nPoints < bweWindow {
 		w.points[w.nPoints] = [2]float64{x, w.smooth}
 		w.nPoints++
@@ -287,14 +303,18 @@ func (w *bweWatch) trendline(delta float64, arrival int64, recvMs float64) {
 }
 
 // detect: overuse when the trend stays above the threshold for more than
-// 10 ms and two groups and still grows; underuse below the negative one.
+// 10 ms and two groups and still grows, and a queue of 20 ms or more has
+// built up (13.1, after the bad-network test: random jitter alone tipped
+// the trend over the threshold now and then, and swung the smoothed delay
+// by up to 11 ms); underuse below the negative
+// threshold.
 func (w *bweWatch) detect(dtMs float64) {
 	t := math.Abs(w.trend)
 	switch {
 	case w.trend > w.gamma:
 		w.overMs += dtMs
 		w.overCount++
-		if w.overMs > bweOveruseMs && w.overCount > 1 && w.trend >= w.prevTrend {
+		if w.overMs > bweOveruseMs && w.overCount > 1 && w.trend >= w.prevTrend && w.queueMs >= bweQueueMs {
 			w.usage = 1
 		}
 	case w.trend < -w.gamma:
@@ -417,20 +437,23 @@ func (w *bweWatch) probe(ctx context.Context, pad func(uint32) error, mbps int) 
 	w.mu.Lock()
 	w.probeBytes, w.probeFirst, w.probeLast, w.probeGot, w.probeLost = 0, 0, 0, 0, 0
 	w.mu.Unlock()
+	// Packets owed follow the clock, not the ticks: a late tick sends more.
 	const step = 5 * time.Millisecond
-	perStep := float64(mbps) * 1e6 / 8 / (bwePadding + 20) * step.Seconds()
-	sent, owed := 0, 0.0
+	perSec := float64(mbps) * 1e6 / 8 / (bwePadding + 20)
+	sent := 0
 	tick := time.NewTicker(step)
 	defer tick.Stop()
-	end := time.Now().Add(bweProbeTime)
-	for time.Now().Before(end) {
-		owed += perStep
-		if n := int(owed); n > 0 {
-			owed -= float64(n)
+	begin := time.Now()
+	for {
+		elapsed := min(time.Since(begin), bweProbeTime)
+		if n := int(perSec*elapsed.Seconds()) - sent; n > 0 {
 			if pad(uint32(n)) != nil {
 				return 0, 0
 			}
 			sent += n
+		}
+		if elapsed >= bweProbeTime {
+			break
 		}
 		select {
 		case <-ctx.Done():
@@ -456,6 +479,11 @@ func (w *bweWatch) probe(ctx context.Context, pad func(uint32) error, mbps int) 
 	defer w.mu.Unlock()
 	span := w.probeLast - w.probeFirst
 	if w.probeGot < 20 || span < 20_000 {
+		return 0, 0
+	}
+	// Feedback that left out much of the probe (packets reordered by heavy
+	// jitter can go unreported) would understate the path: no answer then.
+	if (w.probeGot+w.probeLost)*10 < sent*9 {
 		return 0, 0
 	}
 	return float64(w.probeBytes*8) / float64(span), float64(w.probeLost) / float64(w.probeGot+w.probeLost)
