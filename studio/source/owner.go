@@ -414,6 +414,7 @@ func (o *nativeOwner) startRun(cfg ownerConfig, previous *uint64) {
 }
 
 func (o *nativeOwner) stop(reason string) {
+	tailscaleOnly.Store(false) // 13.1: the next connection may use any path
 	o.mu.Lock()
 	cancel := o.cancel
 	o.cancel = nil

@@ -522,6 +522,7 @@ func (g *nativeGuest) startRun(cfg guestConfig, previous *uint64) {
 
 func (g *nativeGuest) stop(reason string) {
 	friendCalls.unwantAll()
+	tailscaleOnly.Store(false) // 13.1: the next connection may use any path
 	g.mu.Lock()
 	cancel := g.cancel
 	g.cancel = nil
