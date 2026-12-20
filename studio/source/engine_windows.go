@@ -72,7 +72,6 @@ type engineStream struct {
 }
 
 var errEngineStream = errors.New("поток кадра Veyra остановлен")
-var errEngineHEVC = errors.New("движок Veyra до 11.9.1 кодирует только H.264")
 
 func (e *engineStream) u32(off uintptr) *uint32 {
 	return (*uint32)(unsafe.Add(unsafe.Pointer(e.feed.base), off))
@@ -96,7 +95,8 @@ func engineStreamReady() bool {
 // waits for the encoder to open. A refusal comes back with the engine's reason.
 // 11.9.1: codec h264 or hevc. An engine before 11.9.1 leaves its codec list
 // (offset 100) at 0 and encodes H.264 only: H.265 is then refused at once,
-// so the caller takes VTEncode instead.
+// so the caller takes VTEncode instead. 13.0: av1 likewise from an engine
+// that sets bit 2; the GPU (RTX 40 or newer) is NVENC's to refuse.
 func openEngineStream(ctx context.Context, height, fps, mbps int, codec string) (*engineStream, error) {
 	if height != 720 && height != 1080 {
 		height = 1080
@@ -105,13 +105,10 @@ func openEngineStream(ctx context.Context, height, fps, mbps int, codec string) 
 	if C.engineOpen(&e.feed) == 0 {
 		return nil, errors.New("эта Veyra без потока Together")
 	}
-	want := uint32(0)
-	if codec == codecHEVC {
-		if atomic.LoadUint32(e.u32(100))&2 == 0 {
-			C.engineClose(&e.feed)
-			return nil, errEngineHEVC
-		}
-		want = 1
+	want, err := engineCodec(atomic.LoadUint32(e.u32(100)), codec)
+	if err != nil {
+		C.engineClose(&e.feed)
+		return nil, err
 	}
 	atomic.StoreUint32(e.u32(96), want)
 	atomic.StoreUint32(e.u32(20), uint32(height))

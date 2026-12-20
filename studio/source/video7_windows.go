@@ -331,8 +331,9 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		}
 		// 11.0 Zero Copy: a Veyra with the Together stream encodes the frame
 		// on the GPU itself (engine_windows.go); no camera, no VTEncode.
-		// 11.9.1: H.265 too, from an engine that lists it.
-		if vcam && r.Height <= 1080 && (r.Codec == codecH264 || r.Codec == codecHEVC) {
+		// 11.9.1: H.265 too, from an engine that lists it; 13.0: AV1 (low-
+		// overhead OBUs, the same samples VTEncode's IVF frames give Pion).
+		if vcam && r.Height <= 1080 && (r.Codec == codecH264 || r.Codec == codecHEVC || r.Codec == codecAV1) {
 			sub, kill := context.WithCancel(ctx)
 			es, e := openEngineStream(sub, r.Height, r.FPS, rate.limit, r.Codec)
 			if e == nil {

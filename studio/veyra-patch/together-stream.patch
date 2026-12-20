@@ -85,10 +85,10 @@ index 0000000..ed42a62
 +
 +} // namespace veyra::engine
 diff --git a/include/veyra/sink/NvencLiveEncoder.h b/include/veyra/sink/NvencLiveEncoder.h
-index 884cabc..621a5c9 100644
+index 884cabc..16debff 100644
 --- a/include/veyra/sink/NvencLiveEncoder.h
 +++ b/include/veyra/sink/NvencLiveEncoder.h
-@@ -23,6 +23,10 @@ public:
+@@ -23,6 +23,13 @@ public:
          uint32_t bitrateMbps=20; // VBR target
          uint32_t multipass=0;    // 0 off, 1 two-pass at quarter resolution, 2 at full resolution
          bool psychoAq=false;     // spatial AQ, plus temporal AQ where the GPU supports it
@@ -96,10 +96,13 @@ index 884cabc..621a5c9 100644
 +        // about two frames, H.264 High or (hevc) H.265 Main in one slice per
 +        // frame, a four-second GOP. multipass and psychoAq are ignored.
 +        bool lowLatency=false;
++        // Veyra Together 13.0: AV1 Main 8-bit for the Together stream (lowLatency
++        // only; GeForce RTX 40 and newer). Low-overhead OBUs, not Annex B.
++        bool av1=false;
      };
      struct Packet {
          std::vector<uint8_t> data;
-@@ -45,6 +49,8 @@ public:
+@@ -45,6 +52,8 @@ public:
      // The oldest submitted frame. Without `wait`, false when it is still
      // encoding (ready stays false); with it, waits up to timeoutMs.
      bool takeOldest(Packet& packet,bool wait,uint32_t timeoutMs,bool& ready);
@@ -110,10 +113,10 @@ index 884cabc..621a5c9 100644
      void close();
 diff --git a/src/engine/TogetherStream.cpp b/src/engine/TogetherStream.cpp
 new file mode 100644
-index 0000000..c32b348
+index 0000000..90fbbfe
 --- /dev/null
 +++ b/src/engine/TogetherStream.cpp
-@@ -0,0 +1,415 @@
+@@ -0,0 +1,418 @@
 +// SPDX-License-Identifier: GPL-3.0-only
 +// Veyra Together: the Together stream (TogetherStream.h).
 +#include "veyra/engine/TogetherStream.h"
@@ -155,12 +158,13 @@ index 0000000..c32b348
 +//     by it while copying has a torn record)
 +//  88 session (Together: +1 per stream it starts)   92 sessionSeen (engine: state
 +//     and error below belong to this session)
-+//  96 codec (Together 11.9.1: 0 H.264, 1 H.265)   100 codecs (engine: bit 0 H.264,
-+//     bit 1 H.265; 0 from an engine before 11.9.1, which encodes H.264 only)
++//  96 codec (Together 11.9.1: 0 H.264, 1 H.265; 13.0: 2 AV1)   100 codecs (engine:
++//     bit 0 H.264, bit 1 H.265, bit 2 AV1; 0 from an engine before 11.9.1,
++//     which encodes H.264 only)
 +//  128 error (UTF-8, 256 bytes)
 +// Ring (8 MiB) at 4096. A record starts on 8 bytes: size u32, encodeUs u32
 +// (present to packet ready), mbps u32, flags u32 (1 key), number u64, then the
-+// Annex B access unit, padded to 8. A record never wraps: size 0, or fewer
++// access unit (H.264/H.265: Annex B; AV1: low-overhead OBUs), padded to 8. A record never wraps: size 0, or fewer
 +// than 24 bytes left, means "continue at the ring start".
 +constexpr uint32_t kMagic=0x5A545456,kVersion=1;
 +constexpr size_t kHeaderBytes=4096,kRingBytes=size_t(8)<<20,kMapBytes=kHeaderBytes+kRingBytes;
@@ -313,7 +317,7 @@ index 0000000..c32b348
 +        const uint32_t tick=get(16);
 +        if(!tick||GetTickCount()-tick>kStaleMs)return false;
 +        w.height=get(20);w.fps=get(24);w.mbps=get(28);w.keys=get(32);w.codec=get(96);
-+        return (w.height==720||w.height==1080)&&(w.fps==30||w.fps==60||w.fps==120)&&w.mbps>=1&&w.mbps<=400&&w.codec<=1;
++        return (w.height==720||w.height==1080)&&(w.fps==30||w.fps==60||w.fps==120)&&w.mbps>=1&&w.mbps<=400&&w.codec<=2;
 +    }
 +    void setError(const std::wstring& text){
 +        if(!base)return;
@@ -353,7 +357,7 @@ index 0000000..c32b348
 +    // A new session object per stream: a failed one may keep frames in flight.
 +    std::unique_ptr<sink::NvencLiveEncoder> encoder;
 +    std::shared_ptr<Surfaces> active,failed;
-+    uint32_t mbps=0,keys=0,codec=0;
++    uint32_t mbps=0,keys=0,codec=0,failedCodec=0;
 +    int64_t t0=0;
 +    auto close=[&]{
 +        if(encoder){encoder->close();encoder.reset();}
@@ -375,23 +379,25 @@ index 0000000..c32b348
 +        auto& slot=job.surfaces->slots[job.index];
 +        Want w;
 +        const bool wanted=want(w);
-+        if(!wanted||job.surfaces==failed){slot.fence.Reset();slot.state=0;continue;}
++        // 13.0: a codec this GPU refused leaves the others free to open.
++        if(!wanted||(job.surfaces==failed&&w.codec==failedCodec)){slot.fence.Reset();slot.state=0;continue;}
 +        if(job.surfaces!=active||w.codec!=codec){
 +            close();
 +            sink::NvencLiveEncoder::Config config;
 +            config.width=job.surfaces->width;config.height=job.surfaces->height;
 +            config.fps=w.fps;config.bitrateMbps=w.mbps;config.lowLatency=true;
 +            config.hevc=w.codec==1; // 11.9.1: H.265 Main, same tuning
++            config.av1=w.codec==2;  // 13.0: AV1 Main, same tuning
 +            std::vector<ID3D12Resource*> inputs;for(auto& s:job.surfaces->slots)inputs.push_back(s.nv12.Get());
 +            encoder=std::make_unique<sink::NvencLiveEncoder>();
 +            if(!encoder->open(job.surfaces->device.Get(),config,inputs)){
 +                setError(L"NVENC: "+encoder->lastError());
-+                close();failed=job.surfaces;slot.fence.Reset();slot.state=0;continue;
++                close();failed=job.surfaces;failedCodec=w.codec;slot.fence.Reset();slot.state=0;continue;
 +            }
 +            active=job.surfaces;mbps=w.mbps;keys=w.keys;codec=w.codec;t0=slot.at100ns;
 +            put(40,config.width);put(44,config.height);put(36,1);
 +            log::info("together-stream",std::format("encoder open {} {}x{} from {}x{} hdr={} fps={} cbrMbps={}",
-+                config.hevc?"HEVC":"H264",config.width,config.height,active->inputWidth,active->inputHeight,active->hdrMode,w.fps,w.mbps));
++                config.av1?"AV1":config.hevc?"HEVC":"H264",config.width,config.height,active->inputWidth,active->inputHeight,active->hdrMode,w.fps,w.mbps));
 +        }
 +        if(w.mbps!=mbps){
 +            if(encoder->setBitrate(w.mbps))mbps=w.mbps;
@@ -401,13 +407,13 @@ index 0000000..c32b348
 +        const int64_t ptsUs=std::max<int64_t>(0,(slot.at100ns-t0)/10);
 +        if(!encoder->submit(job.index,slot.fence.Get(),slot.value,ptsUs,key)){
 +            setError(L"NVENC: "+encoder->lastError());
-+            close();failed=job.surfaces;slot.fence.Reset();slot.state=0;continue;
++            close();failed=job.surfaces;failedCodec=w.codec;slot.fence.Reset();slot.state=0;continue;
 +        }
 +        sink::NvencLiveEncoder::Packet out;bool ready=false;
 +        const bool ok=encoder->takeOldest(out,true,1000,ready);
 +        if(!ok||!ready){
 +            setError(L"NVENC: "+encoder->lastError());
-+            close();failed=job.surfaces;slot.fence.Reset();slot.state=0;continue;
++            close();failed=job.surfaces;failedCodec=w.codec;slot.fence.Reset();slot.state=0;continue;
 +        }
 +        auto& done=job.surfaces->slots[out.input];
 +        const int64_t age=now100ns()-done.at100ns;
@@ -430,7 +436,7 @@ index 0000000..c32b348
 +        return;
 +    }
 +    s.put(4,kVersion);s.put(8,pid);
-+    s.put(100,3); // 11.9.1: H.264 and H.265
++    s.put(100,7); // 11.9.1: H.264 and H.265; 13.0: AV1 (NVENC itself refuses it before RTX 40)
 +    s.put(0,kMagic); // last: Together checks it before anything else
 +    s.worker=std::thread([this]{s_->run();});
 +    log::info("together-stream","ready");
@@ -530,10 +536,18 @@ index 0000000..c32b348
 +
 +} // namespace veyra::engine
 diff --git a/src/sink/NvencLiveEncoder.cpp b/src/sink/NvencLiveEncoder.cpp
-index 1b09035..b29ceea 100644
+index 1b09035..ebf3056 100644
 --- a/src/sink/NvencLiveEncoder.cpp
 +++ b/src/sink/NvencLiveEncoder.cpp
-@@ -19,6 +19,8 @@ struct NvencLiveEncoder::Impl {
+@@ -6,6 +6,7 @@
+ 
+ #include <algorithm>
+ #include <format>
++#include <vector>
+ 
+ namespace veyra::sink {
+ static_assert(NVENCAPI_MAJOR_VERSION==13&&NVENCAPI_MINOR_VERSION==0,"NVENC requires the audited 13.0 ABI headers");
+@@ -19,6 +20,8 @@ struct NvencLiveEncoder::Impl {
      NV_ENC_BUFFER_FORMAT format=NV_ENC_BUFFER_FORMAT_NV12;
      std::wstring error;
      std::vector<uint8_t> sequence;
@@ -542,7 +556,49 @@ index 1b09035..b29ceea 100644
      struct Input {
          NV_ENC_REGISTERED_PTR registered=nullptr;
          NV_ENC_INPUT_PTR mapped=nullptr;
-@@ -105,7 +107,8 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+@@ -64,6 +67,7 @@ NvencLiveEncoder::~NvencLiveEncoder(){close();}
+ std::vector<uint8_t> NvencLiveEncoder::headers() const{return p_->sequence;}
+ std::wstring NvencLiveEncoder::lastError() const{return p_->error;}
+ std::wstring NvencLiveEncoder::describe() const{
++    if(p_->config.av1)return L"NVIDIA NVENC AV1";
+     return p_->config.hevc?(p_->config.hdr?L"NVIDIA NVENC HEVC 10bit":L"NVIDIA NVENC HEVC"):L"NVIDIA NVENC H.264";
+ }
+ size_t NvencLiveEncoder::inFlight() const{return size_t(p_->submitted-p_->completed);}
+@@ -74,6 +78,7 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+     p.config=config;
+     if(!device||inputTextures.empty())return p.fail(L"NVENC: no device or input textures");
+     if(config.hdr&&!config.hevc)return p.fail(L"HDR recording requires HEVC Main10");
++    if(config.av1&&(config.hevc||config.hdr||!config.lowLatency))return p.fail(L"NVENC AV1 is for the Together stream only");
+     if(!config.width||!config.height||(config.width&1)||(config.height&1))
+         return p.fail(std::format(L"NVENC: unsupported extent {}x{}",config.width,config.height));
+     p.format=config.hdr?NV_ENC_BUFFER_FORMAT_YUV420_10BIT:NV_ENC_BUFFER_FORMAT_NV12;
+@@ -90,13 +95,23 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+     session.version=NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER;session.apiVersion=NVENCAPI_VERSION;
+     session.device=device;session.deviceType=NV_ENC_DEVICE_TYPE_DIRECTX;
+     if(!p.check(p.api.nvEncOpenEncodeSessionEx(&session,&p.encoder),"OpenD3D12Session"))return false;
+-    const GUID codec=config.hevc?NV_ENC_CODEC_HEVC_GUID:NV_ENC_CODEC_H264_GUID;
++    const GUID codec=config.av1?NV_ENC_CODEC_AV1_GUID:config.hevc?NV_ENC_CODEC_HEVC_GUID:NV_ENC_CODEC_H264_GUID;
++    if(config.av1){
++        // 13.0: only GeForce RTX 40 and newer list AV1; say so instead of a bare status.
++        uint32_t count=0,got=0;bool listed=false;
++        if(p.api.nvEncGetEncodeGUIDCount(p.encoder,&count)==NV_ENC_SUCCESS&&count){
++            std::vector<GUID> guids(count);
++            if(p.api.nvEncGetEncodeGUIDs(p.encoder,guids.data(),count,&got)==NV_ENC_SUCCESS)
++                for(uint32_t i=0;i<got&&i<count;++i)listed=listed||IsEqualGUID(guids[i],codec);
++        }
++        if(!listed)return p.fail(L"this GPU's NVENC has no AV1 encode (GeForce RTX 40 or newer)");
++    }
+     int maxWidth=0,maxHeight=0;
+     NV_ENC_CAPS_PARAM caps{};caps.version=NV_ENC_CAPS_PARAM_VER;
+     caps.capsToQuery=NV_ENC_CAPS_WIDTH_MAX;p.api.nvEncGetEncodeCaps(p.encoder,codec,&caps,&maxWidth);
+     caps.capsToQuery=NV_ENC_CAPS_HEIGHT_MAX;p.api.nvEncGetEncodeCaps(p.encoder,codec,&caps,&maxHeight);
+     if(maxWidth>0&&maxHeight>0&&(int(config.width)>maxWidth||int(config.height)>maxHeight))
+-        return p.fail(std::format(L"NVENC {} supports at most {}x{} (requested {}x{})",config.hevc?L"HEVC":L"H.264",maxWidth,maxHeight,config.width,config.height));
++        return p.fail(std::format(L"NVENC {} supports at most {}x{} (requested {}x{})",config.av1?L"AV1":config.hevc?L"HEVC":L"H.264",maxWidth,maxHeight,config.width,config.height));
+     if(config.hdr){
+         int tenBit=0;caps.capsToQuery=NV_ENC_CAPS_SUPPORT_10BIT_ENCODE;
+         p.api.nvEncGetEncodeCaps(p.encoder,codec,&caps,&tenBit);
+@@ -105,7 +120,8 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
      // Recording favours quality over latency, but B-frames would reorder the
      // output and make DTS differ from PTS; keep IPPP with a 2 s GOP.
      NV_ENC_PRESET_CONFIG preset{};preset.version=NV_ENC_PRESET_CONFIG_VER;preset.presetCfg.version=NV_ENC_CONFIG_VER;
@@ -552,7 +608,7 @@ index 1b09035..b29ceea 100644
      auto& cfg=preset.presetCfg;
      const uint32_t fps=std::clamp(config.fps,1u,480u);
      cfg.frameIntervalP=1;cfg.gopLength=fps*2;cfg.rcParams.enableLookahead=0;
-@@ -118,7 +121,22 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+@@ -118,15 +134,46 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
      // Encoder tuning (from PushFPS): a first pass that decides each frame's bits, and adaptive
      // quantization that moves bits to where the eye notices (flat skies, shadows, still detail).
      if(config.multipass)cfg.rcParams.multiPass=config.multipass>=2?NV_ENC_TWO_PASS_FULL_RESOLUTION:NV_ENC_TWO_PASS_QUARTER_RESOLUTION;
@@ -576,8 +632,21 @@ index 1b09035..b29ceea 100644
          cfg.rcParams.enableAQ=1;
          int temporal=0;caps.capsToQuery=NV_ENC_CAPS_SUPPORT_TEMPORAL_AQ;
          p.api.nvEncGetEncodeCaps(p.encoder,codec,&caps,&temporal);
-@@ -127,6 +145,11 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
-     if(config.hevc){
+         if(temporal)cfg.rcParams.enableTemporalAQ=1;
+     }
+-    if(config.hevc){
++    if(config.av1){
++        // 13.0: Together over AV1: Main 4:2:0 8-bit, BT.709 limited range like
++        // H.264, a sequence header on every keyframe, OBUs with size fields
++        // (what RTP's AV1 payload carries). Tiles are the driver's choice.
++        auto& av1=cfg.encodeCodecConfig.av1Config;
++        cfg.profileGUID=NV_ENC_AV1_PROFILE_MAIN_GUID;
++        av1.idrPeriod=cfg.gopLength;av1.repeatSeqHdr=1;av1.disableSeqHdr=0;av1.outputAnnexBFormat=0;
++        av1.chromaFormatIDC=1;av1.inputBitDepth=av1.outputBitDepth=NV_ENC_BIT_DEPTH_8;
++        av1.colorPrimaries=NV_ENC_VUI_COLOR_PRIMARIES_BT709;
++        av1.transferCharacteristics=NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;
++        av1.matrixCoefficients=NV_ENC_VUI_MATRIX_COEFFS_BT709;av1.colorRange=0;
++    }else if(config.hevc){
          auto& hevc=cfg.encodeCodecConfig.hevcConfig;
          hevc.idrPeriod=cfg.gopLength;hevc.repeatSPSPPS=1;
 +        if(config.lowLatency){
@@ -588,7 +657,7 @@ index 1b09035..b29ceea 100644
          auto& vui=hevc.hevcVUIParameters;
          vui.videoSignalTypePresentFlag=1;vui.videoFormat=NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;vui.videoFullRangeFlag=0;vui.colourDescriptionPresentFlag=1;
          if(config.hdr){
-@@ -143,6 +166,12 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+@@ -143,6 +190,12 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
      }else{
          auto& h264=cfg.encodeCodecConfig.h264Config;
          h264.idrPeriod=cfg.gopLength;h264.repeatSPSPPS=1;
@@ -601,7 +670,7 @@ index 1b09035..b29ceea 100644
          auto& vui=h264.h264VUIParameters;
          vui.videoSignalTypePresentFlag=1;vui.videoFormat=NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;vui.videoFullRangeFlag=0;vui.colourDescriptionPresentFlag=1;
          vui.colourPrimaries=NV_ENC_VUI_COLOR_PRIMARIES_BT709;
-@@ -150,11 +179,12 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+@@ -150,11 +203,12 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
          vui.colourMatrix=NV_ENC_VUI_MATRIX_COEFFS_BT709;
      }
      NV_ENC_INITIALIZE_PARAMS init{};init.version=NV_ENC_INITIALIZE_PARAMS_VER;
@@ -616,7 +685,16 @@ index 1b09035..b29ceea 100644
      p.sequence.resize(4096);uint32_t size=0;
      NV_ENC_SEQUENCE_PARAM_PAYLOAD seq{};seq.version=NV_ENC_SEQUENCE_PARAM_PAYLOAD_VER;seq.inBufferSize=4096;seq.spsppsBuffer=p.sequence.data();seq.outSPSPPSPayloadSize=&size;
      if(!p.check(p.api.nvEncGetSequenceParams(p.encoder,&seq),"GetSequenceParams"))return false;
-@@ -219,6 +249,23 @@ bool NvencLiveEncoder::submit(unsigned index,ID3D12Fence* waitFence,uint64_t val
+@@ -196,7 +250,7 @@ bool NvencLiveEncoder::open(ID3D12Device* device,const Config& config,const std:
+         out.resource.outputFencePoint.bSignal=1;
+     }
+     veyra::log::info("nvenc-live",std::format("open codec={} hdr={} extent={}x{} fps={} vbrMbps={} inputs={} outputs={} bitstreamBytes={}",
+-        config.hevc?"HEVC":"H264",config.hdr,config.width,config.height,fps,bits/1000000,p.inputs.size(),p.outputs.size(),bitstreamBytes));
++        config.av1?"AV1":config.hevc?"HEVC":"H264",config.hdr,config.width,config.height,fps,bits/1000000,p.inputs.size(),p.outputs.size(),bitstreamBytes));
+     p.error.clear();
+     return true;
+ }
+@@ -219,6 +273,23 @@ bool NvencLiveEncoder::submit(unsigned index,ID3D12Fence* waitFence,uint64_t val
      return true;
  }
  

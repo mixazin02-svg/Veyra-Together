@@ -83,6 +83,10 @@ func TestEngineStream(t *testing.T) {
 	if _, e := openEngineStream(context.Background(), 1080, 60, 20, codecHEVC); !errors.Is(e, errEngineHEVC) || atomic.LoadUint32(f.u32(88)) != 0 {
 		t.Fatalf("H.265 from an old engine: %v", e)
 	}
+	// 13.0: nor AV1.
+	if _, e := openEngineStream(context.Background(), 1080, 60, 20, codecAV1); !errors.Is(e, errEngineAV1) || atomic.LoadUint32(f.u32(88)) != 0 {
+		t.Fatalf("AV1 from an old engine: %v", e)
+	}
 
 	// The engine refuses the first session (not NVIDIA, say).
 	ctx, cancel := context.WithCancel(context.Background())
