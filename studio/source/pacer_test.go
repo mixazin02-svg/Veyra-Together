@@ -209,7 +209,12 @@ func TestPacerRingKeepsPackets(t *testing.T) {
 			t.Fatalf("packet %d extension %v", i, e)
 		}
 	}
-	if avg, peak := p.waits(); avg <= 0 || peak < avg {
+	// every packet went through the ring and its wait was counted (a fast
+	// machine may wait 0 µs for all of them)
+	if q := p.waitN.Load(); q != n {
+		t.Fatalf("%d of %d packets counted", q, n)
+	}
+	if avg, peak := p.waits(); avg < 0 || peak < avg {
 		t.Fatalf("waits %v / %v", avg, peak)
 	}
 }
