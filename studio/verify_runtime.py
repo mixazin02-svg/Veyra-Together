@@ -25,10 +25,6 @@ probe=b'''
             console.warn("Together probe owner " + root.studioView.guest(JSON.stringify({ op: "owner-state" })).slice(0, 60))
             console.warn("Together probe pads " + root.studioView.guest(JSON.stringify({ op: "pad-view" })).slice(0, 40))
             console.warn("Together probe remote " + root.studioView.guest(JSON.stringify({ op: "owner-pad" })).slice(0, 40))
-            var c3 = Qt.createComponent(Qt.resolvedUrl("together/pad3d/Pad_ps5.qml"))
-            console.warn("Together probe 3d " + c3.status + " " + (c3.status === Component.Error ? c3.errorString() : "ok"))
-            var viewer = Qt.createComponent(Qt.resolvedUrl("together/Pad3D.qml"))
-            console.warn("Together probe viewer " + viewer.status + " " + (viewer.status === Component.Error ? viewer.errorString() : "ok"))
             settingsProbe.start()
         }
     }
@@ -110,7 +106,6 @@ try:
     assert 'Together probe owner {"phase":"idle"' in text, 'owner state missing'
     for tab in 'home play owner guest friends devices pad video net diag updates settings'.split():
         assert 'Together probe '+tab+' ready' in text, 'Empty or invisible screen: '+tab
-    assert 'Together probe viewer 1 ok' in text, 'Pad3D viewer cannot load'
     assert 'Together probe backend d3d11' in text
     assert 'Together probe done' in text
     # 11.0: the screen is together/Shell.qml and one file per part, loaded by URL
@@ -123,14 +118,9 @@ try:
         for name in ['base','a','lt','up','ls-cap','icon']:
             assert (root/'app/qml/Veyra/pads'/model/(name+'.png')).is_file(), (model,name)
     assert 'pads/' not in text, 'a gamepad picture failed to load'
-    # 11.5: Qt Quick 3D is in the package and the generated gamepad meshes compile
-    assert 'Together probe 3d 1 ok' in text, 'Qt Quick 3D or together/pad3d did not load'
-    # 11.10: every 3D model is packed, the DualShock 3 included
-    for model in ['series','one','x360','ps5','ps4','ps3','switch']:
-        for name in ['Pad_%s.qml' % model, model + '.js']:
-            assert (root/'app/qml/Veyra/together/pad3d'/name).is_file(), ('pad3d', name)
-    for name in ['Qt6Quick3D.dll','Qt6Quick3DRuntimeRender.dll','Qt6ShaderTools.dll','qml/QtQuick3D/qmldir','qml/QtQuick3D/Helpers/qmldir']:
-        assert (root/'app'/name).is_file(), name
+    # 12.2: the 3D gamepads are gone, with Qt Quick 3D
+    assert not (root/'app/qml/Veyra/together/pad3d').exists() and not (root/'app/qml/Veyra/together/Pad3D.qml').exists(), '3D gamepads still packed'
+    assert not (root/'app/Qt6Quick3D.dll').exists(), 'Qt Quick 3D still packed'
     assert not (root/'logs/together-webview.log').exists(), 'a WebView2 panel was started'
     print('Together runs without WebView2: guest and owner states over the Qt bridge',flush=True)
 finally:

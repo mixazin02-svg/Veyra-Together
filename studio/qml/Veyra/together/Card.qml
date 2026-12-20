@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 11.0: part of the Together shell (together/Shell.qml); "hub" is the shell.
-// 11.5: white paper with a soft studio shadow (shadow.png, pads3d/make_shadow.py)
+// 11.5: white paper with a soft studio shadow (shadow.png)
 import QtQuick
 import ".."
 Rectangle {

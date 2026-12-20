@@ -31,16 +31,13 @@ for path in sorted(Path('studio/qml/Veyra/pads').rglob('*')):
         updates['app/qml/Veyra/'+path.relative_to('studio/qml/Veyra').as_posix()]=path.read_bytes()
 assert 'app/qml/Veyra/pads/series/base.png' in updates
 # 11.0: the Together screens in their own files, loaded by URL from HomePage.qml
-# 11.5: with the 3D gamepads (together/pad3d: meshes, studio light) and the card shadow
+# 12.2: the 3D gamepads and Qt Quick 3D are gone; the card shadow stays
 for path in sorted(Path('studio/qml/Veyra/together').rglob('*')):
-    if path.is_file() and path.suffix in ('.qml','.js','.hdr','.png'):
+    if path.is_file() and path.suffix in ('.qml','.js','.png'):
         updates['app/qml/Veyra/'+path.relative_to('studio/qml/Veyra').as_posix()]=path.read_bytes()
-for name in ['pad3d/Pad_ps5.qml','pad3d/ps5.js','pad3d/PadParts.qml','pad3d/studio.hdr','Pad3D.qml','shadow.png']:
+for name in ['Shell.qml','PadCheck.qml','shadow.png']:
     assert 'app/qml/Veyra/together/'+name in updates, name
-# 11.5: Qt Quick 3D, which Veyra's Qt lacks (studio/stage_quick3d.py)
-for path in sorted(Path('stage3d').rglob('*')):
-    if path.is_file():
-        updates[path.relative_to('stage3d').as_posix()]=path.read_bytes()
+assert not any('/together/pad3d/' in k or k.endswith('/Pad3D.qml') for k in updates)
 if Path('out/TogetherPlugin.dll').is_file():
     updates['app/qml/Together/TogetherPlugin.dll']=Path('out/TogetherPlugin.dll').read_bytes()
 updates['app/package-manifest.json']=merge(original,updates)

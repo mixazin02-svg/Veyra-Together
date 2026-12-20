@@ -1,4 +1,4 @@
-name: Portable Together 12.1.0 Alpha
+name: Portable Together 12.2.0 Alpha
 # 11.0: side menu, profiles, pad charts, engine stream; the patched Veyra engine ships as an optional overlay
 on:
   push:
@@ -34,15 +34,13 @@ jobs:
           CGO_ENABLED: '1'
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTPAssembler|RTPSink|RTPGuest|SplitNAL|Oberon|Version|PackPaths|OneClick|FEC|Keyboard|TurnSettings|OwnerCommand|Invite|SystemProxy|PeerJSReasons|Tier|Encoder|OwnerLive|PadView|FreshBridge|BeatBeforeReady|Friends|LossWait|Profiles|JitterAndPath|SealKey|SignedManifest|EngineStream|Pacer|ViewMotion|FriendCall|FriendCode|OwnerHear|OwnerCodec|MyPads|Regression|Studio12' -v .
+          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTPAssembler|RTPSink|RTPGuest|SplitNAL|Oberon|Version|PackPaths|OneClick|FEC|Keyboard|TurnSettings|OwnerCommand|Invite|SystemProxy|PeerJSReasons|Tier|Encoder|OwnerLive|PadView|FreshBridge|BeatBeforeReady|Friends|LossWait|Profiles|JitterAndPath|SealKey|SignedManifest|EngineStream|Pacer|ViewMotion|FriendCall|FriendCode|OwnerHear|OwnerCodec|Regression|Studio12' -v .
       - name: Compile Live and test native player with AV1
         run: ./studio/media8.ps1
       - uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005
         with:
           version: '6.8.3'
           arch: win64_msvc2022_64
-          # 11.5: Qt Quick 3D for the 3D gamepads; Veyra's own Qt 6.8.3 has no QtQuick3D
-          modules: 'qtquick3d qtshadertools'
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
         with:
           arch: x64
@@ -69,7 +67,6 @@ jobs:
           if (!(Test-Path "$root/app/veyra_qml_ui.exe") -or (Test-Path "$root/versions")) { throw 'Unexpected layout' }
           if ((Get-Content "$root/current-version.txt" -TotalCount 1) -ne '2.2.6') { throw 'Not Veyra 2.2.6' }
           Move-Item $root Veyra-Together
-          python studio/stage_quick3d.py "$env:QT_ROOT_DIR" Veyra-Together/app
           Copy-Item studio/licenses Veyra-Together/Together-licenses -Recurse
           Copy-Item START-RU.txt Veyra-Together
           Copy-Item LICENSE,README.md Veyra-Together/Together-licenses
@@ -97,7 +94,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-12.1.0-Alpha-NVIDIA-win64-portable
+          name: Veyra-Together-12.2.0-Alpha-NVIDIA-win64-portable
           path: portable.zip
           retention-days: 14
           compression-level: 0
@@ -105,7 +102,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-12.1.0-Alpha-update
+          name: Veyra-Together-12.2.0-Alpha-update
           path: update-pack.zip
           retention-days: 14
           compression-level: 0
@@ -176,7 +173,7 @@ jobs:
         if: steps.engine.outputs.found == '1'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-12.1.0-engine-overlay
+          name: Veyra-Together-12.2.0-engine-overlay
           path: overlay
           retention-days: 14
       - name: Publish standalone ZIP
@@ -187,20 +184,20 @@ jobs:
           VT_SIGN_KEY: ${{ secrets.VT_SIGN_KEY }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          $file='Veyra-Together-12.1.0-Alpha-NVIDIA-win64-portable.zip'
-          $tag='v12.1.0-alpha.1'
-          $pack='Veyra-Together-12.1.0-Alpha-update.zip'
+          $file='Veyra-Together-12.2.0-Alpha-NVIDIA-win64-portable.zip'
+          $tag='v12.2.0-alpha.1'
+          $pack='Veyra-Together-12.2.0-Alpha-update.zip'
           Move-Item portable.zip $file
           Move-Item update-pack.zip $pack
           $hash=(Get-FileHash $file).Hash.ToLower()
           $packHash=(Get-FileHash $pack).Hash.ToLower()
           # 11.7.1: one name for the notes; 11.5.2–11.7.0 wrote the hashes into an old file
-          $notes='portable1210-notes.md'
+          $notes='portable1220-notes.md'
           if (!(Test-Path $notes)) { throw "No $notes" }
           Add-Content $notes "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
           $assets=@($file,$pack)
           # 11.0 Zero Copy trial: the patched engine, checked above, as an optional overlay
-          $overlay='Veyra-Together-12.1.0-Alpha-engine-overlay.zip'
+          $overlay='Veyra-Together-12.2.0-Alpha-engine-overlay.zip'
           if ('${{ steps.engine.outputs.found }}' -ne '1') { throw 'The engine overlay was not built' }
           Push-Location overlay
           7z a -tzip -mx=9 -bso0 (Join-Path $env:GITHUB_WORKSPACE $overlay) Veyra-Together
@@ -217,4 +214,4 @@ jobs:
           }
           # the updater of 10.2–11.7.0 reads this exact line (updater.go packHashPattern)
           if (-not (Select-String -Path $notes -SimpleMatch "SHA-256 пакета обновления · $packHash" -Encoding utf8)) { throw 'The pack hash is not in the release notes' }
-          gh release create $tag @assets --target $env:GITHUB_SHA --prerelease --title "Veyra Together 12.1.0 Alpha · x64 · друзья, звук и 3D-геймпады" --notes-file $notes
+          gh release create $tag @assets --target $env:GITHUB_SHA --prerelease --title "Veyra Together 12.2.0 Alpha · x64 · без 3D-геймпадов" --notes-file $notes

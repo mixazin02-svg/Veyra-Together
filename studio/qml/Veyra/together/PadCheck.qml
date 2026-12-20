@@ -8,7 +8,6 @@ import ".."
 Column {
     id: pc
     property bool remote: false // the owner: what reached this PC from the friend
-    Component.onCompleted: hub.loadMyPads() // 11.5: models just put into my-pads
     readonly property var entry: remote ? (hub.padRemote.ageMs >= 0 ? hub.padRemote : null) : hub.localPad
     readonly property string model: hub.padModel !== "auto" ? hub.padModel : remote ? "series" : hub.autoModel(entry)
     readonly property bool fresh: !remote || (hub.padRemote.ageMs >= 0 && hub.padRemote.ageMs < 1500)
@@ -53,40 +52,13 @@ Column {
                    : pc.pressed ? hub.tr("Ввод обнаружен") : hub.tr("Нажмите любую кнопку"))
         }
     }
-    Column {
-        visible: !pc.remote && hub.section === "pad" && (!hub.can3d || stage.failed || stage.blank)
-        width: parent.width
-        spacing: 6
-        LabelText {
-            width: parent.width
-            wrapMode: Text.Wrap
-            color: hub.sub
-            text: !hub.can3d
-                ? (hub.en ? "Software rendering is active. Check GPU settings for 3D models." : "Сейчас включена программная отрисовка. Для 3D-моделей проверьте настройки GPU.")
-                : stage.blank
-                ? (hub.en ? "The 3D model loaded, but the graphics card drew nothing, so the 2D drawing is shown. Try DirectX 12 or 2D in the 3D settings." : "3D-модель загрузилась, но видеокарта её не нарисовала, поэтому показана 2D-схема. Попробуйте DirectX 12 или 2D в настройках 3D.")
-                : (hub.en ? "Could not load the 3D viewer. See logs/veyra-qml.log." : "Не удалось загрузить 3D. Подробности в logs/veyra-qml.log.")
-        }
-        Btn {
-            objectName: "padOpenSettings"
-            visible: !hub.can3d || stage.failed || stage.blank
-            glyph: "settings"
-            text: hub.en ? "3D settings" : "Настройки 3D"
-            onClicked: hub.go("settings")
-        }
-    }
     // 11.2: the drawing shakes while the vibration test runs
     function shake() { if (hub.motion) shakeAnim.restart() }
-    // 11.5: the gamepad in 3D (Pad3D); the flat drawing where Qt Quick 3D is missing
+    // 12.2: the flat drawing only (the 3D gamepads are gone)
     Item {
         id: stage
         width: parent.width
-        height: !threeD ? padPic.implicitHeight : hub.pad3dBig && !pc.remote ? Math.max(440, pc.Window.height - 240) : Math.round(Math.min(440, Math.max(300, width * 0.58)))
-        readonly property bool threeD: l3.status === Loader.Ready && !!l3.item && l3.item.modelReady && !l3.item.renderBlank
-        readonly property bool blank: l3.status === Loader.Ready && !!l3.item && l3.item.renderBlank // 12.1
-        readonly property bool failed: l3.status === Loader.Error || (!!l3.item && l3.item.modelFailed)
-        onFailedChanged: if (failed && pc.visible) console.warn("Together 3D model unavailable, showing 2D", pc.model)
-        Behavior on height { enabled: hub.motion && stage.threeD; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+        height: padPic.implicitHeight
         transform: Translate { id: jolt }
         SequentialAnimation {
             id: shakeAnim
@@ -95,24 +67,8 @@ Column {
             NumberAnimation { target: jolt; property: "x"; to: -3; duration: 50 }
             NumberAnimation { target: jolt; property: "x"; to: 0; duration: 25 }
         }
-        Loader {
-            id: l3
-            visible: stage.threeD
-            objectName: pc.remote ? "pad3dRemote" : "pad3dLocal"
-            anchors.fill: parent
-            active: hub.can3d && pc.visible && !hub.pad2d
-            source: "Pad3D.qml"
-            onLoaded: {
-                item.model = Qt.binding(() => pc.model)
-                item.st = Qt.binding(() => pc.entry)
-                item.live = Qt.binding(() => !!pc.entry && pc.fresh)
-                item.expanded = Qt.binding(() => hub.pad3dBig && !pc.remote)
-                item.expand.connect(on => hub.pad3dBig = on)
-            }
-        }
         PadView {
             id: padPic
-            visible: !stage.threeD
             objectName: pc.remote ? "padRemote" : "padLocal"
             width: Math.min(parent.width, 560)
             anchors.horizontalCenter: parent.horizontalCenter
@@ -159,21 +115,6 @@ Column {
                     }
                 }
             }
-        }
-    }
-    // 12.1: 3D or the flat drawing, the 3D quality and what draws it, right here
-    Flow {
-        objectName: "padViewMode"
-        visible: !pc.remote && hub.can3d
-        width: parent.width; spacing: 6
-        Btn { objectName: "pad3dOn"; highlight: !hub.pad2d; flat: hub.pad2d; implicitHeight: 32; text: "3D"; onClicked: hub.pad2d = false }
-        Btn { objectName: "pad2dOn"; highlight: hub.pad2d; flat: !hub.pad2d; implicitHeight: 32; text: "2D"; onClicked: hub.pad2d = true }
-        Item { width: 10; height: 32 }
-        Btn { objectName: "pad3dHigh"; visible: !hub.pad2d; highlight: !hub.pad3dLow; flat: hub.pad3dLow; implicitHeight: 32; text: hub.tr("Тени и сглаживание"); onClicked: hub.pad3dLow = false }
-        Btn { objectName: "pad3dLow"; visible: !hub.pad2d; highlight: hub.pad3dLow; flat: !hub.pad3dLow; implicitHeight: 32; text: hub.tr("Быстрая отрисовка"); onClicked: hub.pad3dLow = true }
-        LabelText {
-            height: 32; verticalAlignment: Text.AlignVCenter; font.pixelSize: 12; color: hub.dim
-            text: hub.tr("Рисует: ") + (GraphicsInfo.api === GraphicsInfo.Direct3D11 ? "DirectX 11" : GraphicsInfo.api === GraphicsInfo.Direct3D12 ? "DirectX 12" : GraphicsInfo.api === GraphicsInfo.Vulkan ? "Vulkan" : GraphicsInfo.api === GraphicsInfo.OpenGL ? "OpenGL" : GraphicsInfo.api === GraphicsInfo.Software ? hub.tr("программно") : "—") + (stage.blank ? hub.tr(" · 3D не нарисована") : stage.threeD && l3.item.renderChecked ? hub.tr(" · 3D нарисована") : "")
         }
     }
 }
