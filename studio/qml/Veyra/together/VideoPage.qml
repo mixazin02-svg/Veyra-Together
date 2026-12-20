@@ -9,9 +9,15 @@ import ".."
 ColumnLayout {
     spacing: 14
     SectionCard {
+        title: hub.en ? "Viewing" : "Просмотр"
+        Choice { label: hub.en ? "Decoder" : "Декодер"; enabled: !hub.guestLive; options: [{v:true,t:"GPU · AV1 / HEVC / AVC"},{v:false,t:"CPU · AVC"}]; current: hub.gpuPlayback; onPicked: v => hub.gpuPlayback = v }
+        Choice { label: hub.en ? "Controls" : "Панели"; options: [{v:false,t:hub.en ? "Full" : "Полные"},{v:true,t:hub.en ? "Compact" : "Компактные"}]; current: hub.compact; onPicked: v => { hub.compact = v; hub.barHidden = v } }
+        Choice { label: "F3"; options: [{v:true,t:hub.en ? "Show stats" : "Статистика"},{v:false,t:hub.en ? "Hide" : "Скрыть"}]; current: hub.gameHud; onPicked: v => hub.gameHud = v }
+    }
+    SectionCard {
         objectName: "videoOwner"
         title: hub.tr("Показ")
-        hint: hub.tr("Всё можно менять и во время показа: битрейт сразу, картинка и источник — с паузой около секунды.")
+        hint: hub.en ? "Choose a profile before starting or adjust bitrate during play." : "Выберите профиль до начала игры. Битрейт можно менять во время сеанса."
         OwnerControls { width: parent.width }
         LabelText {
             width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim

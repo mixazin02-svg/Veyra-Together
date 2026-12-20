@@ -197,7 +197,7 @@ func sessionBusy() bool {
 	o := hostNative.cancel != nil && !idle(hostNative.st.Phase)
 	hostNative.mu.Unlock()
 	guest.mu.Lock()
-	g := !idle(guest.st.Phase) // a finished guest run keeps its cancel func
+	g := !idle(guest.st.Phase)
 	guest.mu.Unlock()
 	return o || g
 }

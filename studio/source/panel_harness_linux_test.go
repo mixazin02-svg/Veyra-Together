@@ -45,7 +45,7 @@ func TestPanelHarness(t *testing.T) {
 	// so two native PCs reach a ready session on Linux.
 	if os.Getenv("VT_NG_RTP") != "" {
 		nativeRTPAvailable = true
-		receiveNativeRTP = func(ctx context.Context, b *bridge, sdp string, gpu bool, relay []rtc.ICEServer, emit func(any) bool) {
+		receiveNativeRTP = func(ctx context.Context, b *bridge, sdp string, gpu, lan bool, relay []rtc.ICEServer, emit func(any) bool) {
 			pc, err := rtpGuestPC(true)
 			if err != nil {
 				emit(map[string]any{"error": err.Error()})

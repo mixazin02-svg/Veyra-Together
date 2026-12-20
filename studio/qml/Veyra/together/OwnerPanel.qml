@@ -49,7 +49,7 @@ GridLayout {
                 visible: hub.ow.phase === "invite"
                 width: parent.width; spacing: 8
                 LabelText { text: hub.tr("Приглашение"); color: hub.dim; font.pixelSize: 13 }
-                CodeBox { id: inviteOut; objectName: "ownInvite"; text: hub.ow.invite || ""; readOnly: true }
+                CodeBox { id: inviteOut; onTextChanged: if (replyIn) replyIn.text = ""; objectName: "ownInvite"; text: hub.ow.invite || ""; readOnly: true }
                 Btn { objectName: "ownCopy"; glyph: "right"; text: inviteOut.copied ? hub.tr("Скопировано") : hub.tr("Скопировать приглашение"); onClicked: inviteOut.copyAll() }
                 LabelText { width: parent.width; wrapMode: Text.Wrap; text: hub.ow.code ? hub.tr("Если друг прислал ответ — вставьте его сюда") : hub.tr("Ответ от друга"); color: hub.dim; font.pixelSize: 13 }
                 CodeBox { id: replyIn; objectName: "ownReply"; placeholderText: "VR3.…"; height: hub.ow.code ? 48 : 76 }
@@ -90,15 +90,12 @@ GridLayout {
         Column {
             id: liveOwn
             anchors.fill: parent; anchors.margins: 20; spacing: 14
-            Row {
-                spacing: 8
-                Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: hub.ow.xbox === "ready" ? hub.mint : hub.hair }
-                LabelText { text: hub.ow.xbox === "ready" ? hub.tr("Xbox готов к вводу") : hub.tr("Xbox не подключён: включите Oberon или нажмите «Xbox V2»"); color: hub.ow.xbox === "ready" ? hub.mintInk : hub.dim; font.pixelSize: 13; font.weight: Font.DemiBold; width: liveOwn.width - 20; elide: Text.ElideRight }
-            }
-            Row {
+            Readiness { width: parent.width }
+            Flow {
+                width: parent.width
                 spacing: 18
                 Stat { label: hub.tr("Видео"); value: hub.ow.rate ? hub.ow.rate.toFixed(1) + hub.tr(" Мбит/с") + " · " + (hub.ow.vheight || hub.ow.height || 1080) + "p" + (hub.ow.vfps || "") : hub.tr("ещё не идёт") }
-                Stat { label: hub.tr("Звук"); value: hub.ow.audio ? hub.tr("звук Veyra") : hub.tr("без звука") }
+                Stat { label: hub.tr("Звук"); value: hub.ow.audioState === "signal" ? hub.tr("звук Veyra") : "—" }
                 Stat { label: hub.tr("Ввод"); value: !hub.ow.armed ? hub.tr("у вас") : (hub.ow.input === "native" ? hub.tr("напрямую") : hub.tr("через канал сеанса")) + (hub.ow.inputAgeMs >= 0 && hub.ow.inputAgeMs < 1500 ? " · " + hub.tr("идёт") : ""); tint: hub.ow.armed ? hub.mintInk : hub.ink }
             }
             LabelText { visible: !!hub.ow.video; width: parent.width; text: hub.ow.video || ""; color: hub.dim; font.pixelSize: 11; wrapMode: Text.Wrap; maximumLineCount: 3 }
@@ -111,7 +108,7 @@ GridLayout {
                 OwnerControls { width: parent.width }
                 LabelText {
                     width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
-                    text: (hub.ow.target ? hub.tr("Сейчас: ") + hub.ow.vheight + "p" + hub.ow.vfps + " · " + hub.ow.target + hub.tr(" Мбит/с") + (hub.ow.encoder ? " · " + hub.ow.encoder : "") + (hub.ow.vcodec ? " · " + (hub.ow.vcodec === "hevc" ? "H.265" : "H.264") : "") + ". " : "") + hub.tr("Битрейт меняется сразу, картинка и источник — с паузой около секунды.")
+                    text: (hub.ow.target ? hub.tr("Сейчас: ") + hub.ow.vheight + "p" + hub.ow.vfps + " · " + hub.ow.target + hub.tr(" Мбит/с") + (hub.ow.encoder ? " · " + hub.ow.encoder : "") + (hub.ow.vcodec ? " · " + (hub.ow.vcodec === "av1" ? "AV1" : hub.ow.vcodec === "hevc" ? "H.265" : "H.264") : "") + ". " : "") + hub.tr("Битрейт меняется сразу, картинка и источник — с паузой около секунды.")
                 }
                 LabelText { visible: !!hub.ow.note; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.mintInk; text: hub.trGo(hub.ow.note || "") }
             }

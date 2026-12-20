@@ -6,6 +6,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import ".."
+// The parent Veyra module exports a different SettingsPage.
+import "." as TogetherScreens
 
 Rectangle {
     property var vyTogether: null
@@ -33,7 +35,7 @@ Rectangle {
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "11.10.1 α"
+    readonly property string versionText: "12.0.2 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
@@ -166,7 +168,25 @@ Rectangle {
     property bool barHidden: false // 11.0: the guest hid the bar under the video
     readonly property bool watchable: guesting && gs.embed !== false && !!gs.video && guestLive
     readonly property bool watching: watchable && !details
-    onWatchingChanged: Qt.callLater(sendView)
+    onWatchingChanged: { if (watching && compact) barHidden = true; Qt.callLater(sendView) }
+    Shortcut { sequence: "F3"; enabled: hub.visible && hub.watching; onActivated: hub.gameHud = !hub.gameHud }
+    Window {
+        id: overlay
+        transientParent: hub.Window.window
+        flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus
+        color: "transparent"
+        visible: hub.gameHud && hub.watching && hub.visible && !!transientParent && transientParent.active
+        width: hudText.implicitWidth + 26; height: 38
+        x: transientParent ? transientParent.x + 22 : 0
+        y: transientParent ? transientParent.y + 44 : 0
+        Rectangle {
+            anchors.fill: parent; radius: 11; color: "#d0111719"
+            Text {
+                id: hudText; anchors.centerIn: parent; font.pixelSize: 13; color: "#a6f6cf"
+                text: Math.round(hub.gs.fps || 0) + " FPS    " + (hub.gs.rate || 0).toFixed(1) + " Mbps    RTT " + (hub.gs.rtt || "–") + " ms    " + (hub.en ? "Input RTT " : "RTT ввода ") + (hub.gs.inputRtt || "–") + " ms"
+            }
+        }
+    }
     onWatchableChanged: if (!watchable) details = false
     onVisibleChanged: Qt.callLater(sendView)
     function sendView() {
@@ -225,7 +245,15 @@ Rectangle {
         }
         return s
     }
+    property bool gpuPlayback: true
+    property bool compact: false
+    property bool gameHud: false
+    function studioAction(cmd) {
+        if (!nativeGuest) return ({})
+        try { return JSON.parse(vyView.guest(JSON.stringify(cmd))) || ({}) } catch(e) { return ({}) }
+    }
     function guestCall(cmd) {
+        if (cmd.op === "start" || cmd.op === "friend-join") cmd.gpu = gpuPlayback
         if (!nativeGuest) return
         try { gs = JSON.parse(vyView.guest(JSON.stringify(cmd))) } catch (e) {}
     }
@@ -241,9 +269,17 @@ Rectangle {
     function copyText(t) { clipShell.text = t; clipShell.selectAll(); clipShell.copy(); clipShell.text = "" }
     // 11.3: a new call or friend request flashes the taskbar button
     property int frAlertSeen: -1
+    Timer { id: pendingNotice; interval: 8000 }
+    Rectangle {
+        visible: pendingNotice.running && !hub.sessionUp && hub.section !== "friends"
+        z: 15; width: Math.min(hub.width - 30, 365); height: 66; radius: 18
+        anchors { right: parent.right; bottom: parent.bottom; margins: 15 }
+        color: hub.paper; border.color: hub.mint
+        Btn { anchors.centerIn: parent; text: hub.en ? "New invitation · Open friends" : "Новое приглашение · К друзьям"; onClicked: { pendingNotice.stop(); hub.go("friends") } }
+    }
     onFrChanged: {
         const a = fr.alert || 0
-        if (frAlertSeen >= 0 && a > frAlertSeen && Window.window && !sessionUp) Window.window.alert(0)
+        if (frAlertSeen >= 0 && a > frAlertSeen && Window.window && !sessionUp) { Window.window.alert(0); pendingNotice.restart() }
         frAlertSeen = a
     }
     readonly property bool sessionUp: (guesting && guestLive) || (owning && ownLive)
@@ -551,7 +587,7 @@ Rectangle {
                     objectName: "hero3d"
                     readonly property bool ready: status === Loader.Ready
                     // not while a stream runs: the GPU belongs to the video then
-                    active: hub.can3d && !hub.narrow && hub.hero !== "" && !hub.watching && !hub.ownLive && !hub.guestLive
+                    active: hub.visible && hub.can3d && !hub.narrow && hub.hero === "devices" && !hub.watching && !hub.ownLive && !hub.guestLive
                     width: Math.min(parent.width * 0.46, 500); height: parent.height
                     anchors.right: parent.right
                     source: "Pad3D.qml"
@@ -803,12 +839,14 @@ Rectangle {
                     id: checkCol
                     anchors.fill: parent; anchors.margins: 20; spacing: 10
                     PadCheck { id: padCheckLocal; width: parent.width }
+                    Timer { id: rumbleCheck; interval: 450; onTriggered: hub.guestCall({op:"state"}) }
+                    PadTuning { width: parent.width; visible: !!hub.localPad && hub.section === "pad" }
                     PadGraphs { width: parent.width; visible: !!hub.localPad }
                     Flow {
                         width: parent.width; spacing: 6
-                        Btn { flat: true; glyph: "gamepad"; text: hub.tr("Тест вибрации"); enabled: !!hub.localPad; onClicked: { hub.guestCall({ op: "rumble" }); padCheckLocal.shake() } }
+                        Btn { flat: true; glyph: "gamepad"; text: hub.tr("Тест вибрации"); enabled: !!hub.localPad; onClicked: { hub.guestCall({ op: "rumble" }); padCheckLocal.shake(); rumbleCheck.restart() } }
                         Btn {
-                            visible: (hub.padLocal.pads || []).length > 1; flat: true; glyph: "right"; text: hub.tr("Другой геймпад")
+                            visible: (hub.padLocal.pads || []).length > 1 || (!hub.localPad && (hub.padLocal.pads || []).length > 0); flat: true; glyph: "right"; text: hub.tr("Другой геймпад")
                             onClicked: {
                                 const pads = hub.padLocal.pads, cur = hub.localPad ? pads.findIndex(x => x.slot === hub.localPad.slot) : -1
                                 hub.guestCall({ op: "slot", slot: pads[(cur + 1) % pads.length].slot })
@@ -830,7 +868,7 @@ Rectangle {
             VideoPage { visible: hub.section === "video"; Layout.fillWidth: true }
             NetPage { visible: hub.section === "net"; Layout.fillWidth: true }
             DiagPage { visible: hub.section === "diag"; Layout.fillWidth: true }
-            SettingsPage { visible: hub.section === "settings"; Layout.fillWidth: true }
+            TogetherScreens.SettingsPage { visible: hub.section === "settings"; Layout.fillWidth: true }
             UpdatesPage { visible: hub.section === "updates"; Layout.fillWidth: true }
         }
     }
@@ -884,9 +922,10 @@ Rectangle {
                     Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 13; color: hub.sub
                     text: (hub.gs.armed ? hub.tr("Вы управляете") : hub.tr("Управление у владельца.")) + "  ·  " + (hub.gs.frames ? Math.round(hub.gs.fps) + hub.tr(" к/с · ") + (hub.gs.rate || 0).toFixed(1) + hub.tr(" Мбит/с") : hub.tr("ждём кадры")) + (hub.gs.rtt ? "  ·  RTT " + hub.gs.rtt + hub.tr(" мс") : "")
                 }
-                Btn { visible: !!hub.gs.audio; flat: true; implicitHeight: 36; glyph: "music"; text: hub.gs.muted ? hub.tr("Включить звук") : hub.tr("Выключить звук"); onClicked: hub.guestCall({ op: "audio", mute: !hub.gs.muted }) }
-                Btn { objectName: "stageDown"; flat: true; implicitHeight: 36; glyph: "sliders"; text: hub.tr("Качество ниже"); onClicked: hub.guestCall({ op: "quality", dir: "down" }) }
-                Btn { objectName: "stageUp"; flat: true; implicitHeight: 36; text: hub.tr("Выше"); onClicked: hub.guestCall({ op: "quality", dir: "up" }) }
+                Btn { visible: !!hub.gs.audio; flat: true; implicitHeight: 36; glyph: "music"; text: hub.width < 950 ? (hub.gs.muted ? "+" : "−") : hub.gs.muted ? hub.tr("Включить звук") : hub.tr("Выключить звук"); onClicked: hub.guestCall({ op: "audio", mute: !hub.gs.muted }) }
+                Btn { text: "F3"; implicitHeight: 36; highlight: hub.gameHud; Accessible.name: hub.en ? "Statistics" : "Статистика"; onClicked: hub.gameHud = !hub.gameHud }
+                Btn { objectName: "stageDown"; visible: hub.width >= 1100 && !hub.compact; flat: true; implicitHeight: 36; glyph: "sliders"; text: hub.tr("Качество ниже"); onClicked: hub.guestCall({ op: "quality", dir: "down" }) }
+                Btn { objectName: "stageUp"; visible: hub.width >= 1100 && !hub.compact; flat: true; implicitHeight: 36; text: hub.tr("Выше"); onClicked: hub.guestCall({ op: "quality", dir: "up" }) }
                 Btn { objectName: "stageFriend"; visible: !!hub.fr.incoming; highlight: true; implicitHeight: 36; glyph: "right"; text: hub.tr("Принять в друзья ") + "«" + (hub.fr.incoming || "") + "»"; onClicked: hub.frCall({ op: "friend-accept", on: true }) }
                 Btn { objectName: "stageHide"; flat: true; implicitHeight: 36; text: hub.barHidden ? hub.tr("Закрепить") : hub.tr("Скрыть"); Accessible.name: hub.barHidden ? hub.tr("Закрепить панель") : hub.tr("Скрыть панель"); onClicked: { hub.barHidden = !hub.barHidden; bar.peek = false } }
                 Btn { flat: true; implicitHeight: 36; glyph: "settings"; text: hub.tr("Подробности"); onClicked: hub.details = true }

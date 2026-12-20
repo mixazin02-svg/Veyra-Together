@@ -53,6 +53,26 @@ Column {
                    : pc.pressed ? hub.tr("Ввод обнаружен") : hub.tr("Нажмите любую кнопку"))
         }
     }
+    Column {
+        visible: !pc.remote && hub.section === "pad" && (!hub.can3d || stage.failed)
+        width: parent.width
+        spacing: 6
+        LabelText {
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: hub.sub
+            text: !hub.can3d
+                ? (hub.en ? "Software rendering is active. Check GPU settings for 3D models." : "Сейчас включена программная отрисовка. Для 3D-моделей проверьте настройки GPU.")
+                : (hub.en ? "Could not load the 3D viewer. See logs/veyra-qml.log." : "Не удалось загрузить 3D. Подробности в logs/veyra-qml.log.")
+        }
+        Btn {
+            objectName: "padOpenSettings"
+            visible: !hub.can3d || stage.failed
+            glyph: "settings"
+            text: hub.en ? "3D settings" : "Настройки 3D"
+            onClicked: hub.go("settings")
+        }
+    }
     // 11.2: the drawing shakes while the vibration test runs
     function shake() { if (hub.motion) shakeAnim.restart() }
     // 11.5: the gamepad in 3D (Pad3D); the flat drawing where Qt Quick 3D is missing
@@ -60,7 +80,9 @@ Column {
         id: stage
         width: parent.width
         height: !threeD ? padPic.implicitHeight : hub.pad3dBig && !pc.remote ? Math.max(440, pc.Window.height - 240) : Math.round(Math.min(440, Math.max(300, width * 0.58)))
-        readonly property bool threeD: l3.status === Loader.Ready
+        readonly property bool threeD: l3.status === Loader.Ready && !!l3.item && l3.item.modelReady
+        readonly property bool failed: l3.status === Loader.Error || (!!l3.item && l3.item.modelFailed)
+        onFailedChanged: if (failed && pc.visible) console.warn("Together 3D model unavailable, showing 2D", pc.model)
         Behavior on height { enabled: hub.motion && stage.threeD; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
         transform: Translate { id: jolt }
         SequentialAnimation {
@@ -72,9 +94,10 @@ Column {
         }
         Loader {
             id: l3
+            visible: stage.threeD
             objectName: pc.remote ? "pad3dRemote" : "pad3dLocal"
             anchors.fill: parent
-            active: hub.can3d
+            active: hub.can3d && pc.visible
             source: "Pad3D.qml"
             onLoaded: {
                 item.model = Qt.binding(() => pc.model)

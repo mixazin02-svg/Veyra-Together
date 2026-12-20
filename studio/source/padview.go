@@ -75,11 +75,14 @@ func reportView(r report) padView {
 }
 
 type padViewEntry struct {
-	Slot uint32 `json:"slot"`
-	Name string `json:"name"`
-	Kind int32  `json:"kind"` // SDL_GamepadType: picks the picture
-	VID  uint16 `json:"vid"`
-	PID  uint16 `json:"pid"`
+	Tuning  padTuning `json:"tuning"`
+	Battery int       `json:"battery"`
+	Power   int32     `json:"power"`
+	Slot    uint32    `json:"slot"`
+	Name    string    `json:"name"`
+	Kind    int32     `json:"kind"` // SDL_GamepadType: picks the picture
+	VID     uint16    `json:"vid"`
+	PID     uint16    `json:"pid"`
 	padView
 }
 
@@ -91,7 +94,8 @@ func (g *nativeGuest) padViewJSON() []byte {
 	g.mu.Lock()
 	list := make([]padViewEntry, 0, len(g.pads))
 	for _, p := range g.pads {
-		list = append(list, padViewEntry{Slot: p.Slot, Name: p.Name, Kind: p.Kind, VID: p.VID, PID: p.PID, padView: sdlView(p)})
+		tune, _ := tuningFor(p)
+		list = append(list, padViewEntry{Tuning: tune, Battery: p.Battery, Power: p.Power, Slot: p.Slot, Name: p.Name, Kind: p.Kind, VID: p.VID, PID: p.PID, padView: sdlView(p)})
 	}
 	g.mu.Unlock()
 	out, _ := json.Marshal(map[string]any{"focus": padFocused(), "pads": list})

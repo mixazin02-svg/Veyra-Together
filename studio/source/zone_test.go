@@ -103,7 +103,7 @@ func TestZoneTriggersAndGate(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"op":"gate","on":true,"slot":3,"rate":500,"zone":{"stick":0.2,"trigger":0.15,"shape":"radial"}}`), &m); err != nil {
 		t.Fatal(err)
 	}
-	s.setGate(m.On, m.Slot, m.Rate, m.Zone)
+	s.gateFor(nil, m.On, m.Slot, m.Rate, m.Zone)
 	if s.zone != z {
 		t.Fatal("gate zone", s.zone)
 	}
@@ -114,7 +114,7 @@ func TestZoneTriggersAndGate(t *testing.T) {
 	if len(sent) != 1 || axisOf(report(sent[0][4:16]), 0) != 0 {
 		t.Fatal("zone not applied on the native path", sent)
 	}
-	s.setGate(true, 3, 250, nil) // an old panel without zone settings
+	s.gateFor(nil, true, 3, 250, nil) // an old panel without zone settings
 	if s.zone != defaultZone {
 		t.Fatal("old panel must get 8.x zones", s.zone)
 	}
@@ -126,7 +126,7 @@ func TestFastLANHasNoServers(t *testing.T) {
 		lan  bool
 		want int
 	}{{true, 0}, {false, 1}} {
-		pc, err := fastPC(servers, c.lan)
+		pc, err := fastPC(servers, c.lan, false)
 		if err != nil {
 			t.Fatal(err)
 		}

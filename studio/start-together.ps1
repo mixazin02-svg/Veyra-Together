@@ -1,0 +1,29 @@
+$ErrorActionPreference='Stop'
+$PSNativeCommandUseErrorActionPreference=$true
+Add-Type -AssemblyName System.Drawing
+$icon=[System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path Veyra-Together/Veyra.exe).Path)
+$stream=[System.IO.File]::Create("$PWD/together.ico")
+try { $icon.Save($stream) } finally { $stream.Dispose(); $icon.Dispose() }
+'1 ICON "together.ico"' | Set-Content -Encoding ascii together.rc
+rc.exe /nologo together.rc
+cl.exe /nologo /std:c++20 /EHsc /O2 /MT /DUNICODE /D_UNICODE studio/StartTogether.cpp together.res user32.lib /Fe:StartTogether.exe /link /SUBSYSTEM:WINDOWS
+Move-Item Veyra-Together/Veyra.exe Veyra-Together/VeyraPortable.exe
+Copy-Item StartTogether.exe Veyra-Together/Veyra.exe
+
+# Verify propagation on Windows without writing to the runner account's profile.
+New-Item -ItemType Directory -Force backend-check/VeyraTogether | Out-Null
+Copy-Item StartTogether.exe backend-check/Veyra.exe
+cl.exe /nologo /EHsc /O2 /MT studio/CheckBackend.cpp /Fe:backend-check/VeyraPortable.exe
+$prior=$env:LOCALAPPDATA
+try {
+    $env:LOCALAPPDATA=(Resolve-Path backend-check).Path
+    foreach ($mode in @('default','d3d12','software','d3d11')) {
+        if ($mode -ne 'default') {
+            Set-Content -Path backend-check/VeyraTogether/ui-backend.txt -Value $mode -Encoding ascii -NoNewline
+        }
+        $wanted=if ($mode -eq 'default') { 'd3d11' } else { $mode }
+        $child=Start-Process -FilePath "$PWD/backend-check/Veyra.exe" -ArgumentList "$wanted `"argument with spaces`"" -Wait -PassThru
+        if ($child.ExitCode -ne 0) { throw "Renderer test failed for $mode" }
+        Write-Host "UI backend PASS $mode"
+    }
+} finally { $env:LOCALAPPDATA=$prior }

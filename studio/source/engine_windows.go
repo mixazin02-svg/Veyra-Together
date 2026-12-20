@@ -62,6 +62,7 @@ type engineStream struct {
 	pos       uint64
 	got       time.Time
 	remaining []byte
+	scratch   []byte // one reader, reused after Read drains remaining
 	stop      chan struct{}
 	once      sync.Once
 	done      sync.WaitGroup
@@ -168,6 +169,31 @@ func (e *engineStream) failed() error {
 	return errEngineStream
 }
 
+// streamFrames hands off each validated VT8 record synchronously. The reader
+// retains its private buffer until WriteSample returns. Never hand Pion a
+// reference to shared GPU output the producer might overwrite mid-packet.
+func (e *engineStream) streamFrames(elapsed *atomic.Uint64, write frameWriter, stamp func(uint32)) error {
+	for {
+		e.mu.RLock()
+		err := e.fill()
+		e.mu.RUnlock()
+		if err != nil {
+			return err
+		}
+		record := e.remaining
+		e.remaining = nil
+		if len(record) <= 12 || len(record) > 12+(16<<20) {
+			return errEngineStream
+		}
+		us := binary.LittleEndian.Uint32(record[4:8])
+		elapsed.Add(uint64(us))
+		stamp(us)
+		if err := write(record[12:]); err != nil {
+			return err
+		}
+	}
+}
+
 // Read returns VT8 records: size, encode time in µs, Mbit/s (u32 each), then the access unit.
 func (e *engineStream) Read(b []byte) (int, error) {
 	if len(e.remaining) == 0 {
@@ -223,7 +249,10 @@ func (e *engineStream) fill() error {
 			e.resync(written)
 			continue
 		}
-		out := make([]byte, 12+size)
+		if uint64(cap(e.scratch)) < 12+size {
+			e.scratch = make([]byte, 12+size)
+		}
+		out := e.scratch[:12+size]
 		copy(out[4:12], rec[4:12]) // encode µs, Mbit/s
 		binary.LittleEndian.PutUint32(out, uint32(size))
 		copy(out[12:], rec[24:24+size])

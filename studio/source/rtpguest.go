@@ -38,6 +38,7 @@ var hevcAUD = []byte{0, 0, 0, 1, 0x46, 0x01, 0x50}
 const (
 	codecH264 = "h264"
 	codecHEVC = "hevc"
+	codecAV1  = "av1"
 )
 
 // codecOfMime names the codec of a negotiated track ("" for anything else).
@@ -45,6 +46,8 @@ func codecOfMime(mime string) string {
 	switch strings.ToLower(mime) {
 	case strings.ToLower(rtc.MimeTypeH264):
 		return codecH264
+	case strings.ToLower(rtc.MimeTypeAV1):
+		return codecAV1
 	case strings.ToLower(rtc.MimeTypeH265):
 		return codecHEVC
 	}
@@ -64,6 +67,9 @@ func codecLabel(codec string) string {
 
 // rtpCapability is the RTP format of a Native RTP video track.
 func rtpCapability(codec string) rtc.RTPCodecCapability {
+	if codec == codecAV1 {
+		return rtc.RTPCodecCapability{MimeType: rtc.MimeTypeAV1, ClockRate: 90000, SDPFmtpLine: "profile=0", RTCPFeedback: []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}}}
+	}
 	if codec == codecHEVC {
 		return rtc.RTPCodecCapability{MimeType: rtc.MimeTypeH265, ClockRate: 90000, RTCPFeedback: []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}}}
 	}
@@ -108,8 +114,14 @@ func h264Capability() rtc.RTPCodecCapability {
 // one it encodes. NACKs go out every 20 ms so a lost packet usually returns
 // well inside rtpLossWait.
 func rtpGuestPC(local bool, relay ...rtc.ICEServer) (*rtc.PeerConnection, error) {
+	return rtpGuestWithConfig(local, mediaConfig(local, relay))
+}
+func rtpGuestWithConfig(local bool, cfg rtc.Configuration) (*rtc.PeerConnection, error) {
 	me := &rtc.MediaEngine{}
 	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: h264Capability(), PayloadType: 105}, rtc.RTPCodecTypeVideo); e != nil {
+		return nil, e
+	}
+	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: rtpCapability(codecAV1), PayloadType: 107}, rtc.RTPCodecTypeVideo); e != nil {
 		return nil, e
 	}
 	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: rtpCapability(codecHEVC), PayloadType: 106}, rtc.RTPCodecTypeVideo); e != nil {
@@ -127,7 +139,7 @@ func rtpGuestPC(local bool, relay ...rtc.ICEServer) (*rtc.PeerConnection, error)
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
-	return rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(mediaConfig(local, relay))
+	return rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(cfg)
 }
 
 // mediaConfig is the ICE setup of the Native RTP connection. 10.5: with TURN
@@ -146,7 +158,7 @@ func mediaConfig(local bool, relay []rtc.ICEServer) rtc.Configuration {
 // applyRTPOffer accepts only the owner's single video section, and since
 // 10.2 one data section for the FEC parity channel.
 func applyRTPOffer(pc *rtc.PeerConnection, sdp string) error {
-	if len(sdp) > 32768 || strings.Count(sdp, "m=video ") != 1 || strings.Contains(sdp, "m=audio ") || strings.Count(sdp, "m=application ") > 1 || !strings.Contains(strings.ToLower(sdp), "h264/90000") && !strings.Contains(strings.ToLower(sdp), "h265/90000") {
+	if len(sdp) > 32768 || strings.Count(sdp, "m=video ") != 1 || strings.Contains(sdp, "m=audio ") || strings.Count(sdp, "m=application ") > 1 || !strings.Contains(strings.ToLower(sdp), "h264/90000") && !strings.Contains(strings.ToLower(sdp), "h265/90000") && !strings.Contains(strings.ToLower(sdp), "av1/90000") {
 		return errors.New("Неверное приглашение RTP")
 	}
 	return pc.SetRemoteDescription(rtc.SessionDescription{Type: rtc.SDPTypeOffer, SDP: sdp})
@@ -335,6 +347,30 @@ func (a *frameAssembler) skip() bool {
 // reports whether it holds a keyframe: an IDR slice for H.264, since 11.9
 // an IRAP picture for H.265.
 func annexBCodec(frame []*rtp.Packet, codec string) ([]byte, bool, error) {
+	if codec == codecAV1 {
+		// AV1 RTP: Pion restores OBU size fields. N starts a new coded sequence.
+		if len(frame) == 0 || len(frame[0].Payload) < 2 || frame[0].Payload[0]&0x80 != 0 {
+			return nil, false, errors.New("AV1: incomplete start")
+		}
+		var d codecs.AV1Depacketizer
+		var data []byte
+		var fragmented bool
+		for _, p := range frame {
+			if len(p.Payload) < 2 || (p.Payload[0]&0x80 != 0) != fragmented {
+				return nil, false, errors.New("AV1: discontinuity")
+			}
+			fragmented = p.Payload[0]&0x40 != 0
+			b, err := d.Unmarshal(p.Payload)
+			if err != nil {
+				return nil, false, err
+			}
+			data = append(data, b...)
+		}
+		if fragmented {
+			return nil, false, errors.New("AV1: truncated frame")
+		}
+		return data, frame[0].Payload[0]&8 != 0, nil
+	}
 	var dep rtp.Depacketizer = &codecs.H264Packet{}
 	if codec == codecHEVC {
 		dep = &codecs.H265Depacketizer{}
@@ -443,6 +479,9 @@ func (s *h264Sink) frame(packets []*rtp.Packet, lost bool) (data []byte, need bo
 	s.waitKey = false
 	s.stats.waiting.Store(false)
 	s.stats.frames.Add(1)
+	if s.codec == codecAV1 {
+		return append([]byte{0x12, 0}, b...), false
+	} // temporal delimiter, low-overhead OBU stream
 	if s.codec == codecHEVC {
 		return append(b, hevcAUD...), false
 	}

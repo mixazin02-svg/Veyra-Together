@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -47,67 +45,90 @@ func veyraWindow() uintptr {
 // encodes it to Opus with ffmpeg and returns it as an RTP track. nil when the
 // system cannot capture one application (Windows 10) or anything fails.
 func ownerAudio(ctx context.Context) *rtc.TrackLocalStaticRTP {
-	apps, err := listApps()
-	if err != nil {
+	// The Qt process owns the audio. Never select an unrelated Veyra launcher.
+	token := ownAudioToken()
+	if token == "" {
 		return nil
 	}
-	token := ""
-	self := fmt.Sprint(os.Getpid()) + "-"
-	for _, a := range apps {
-		if strings.HasPrefix(strings.ToLower(a.Name), "veyra.exe") || strings.HasPrefix(a.ID, self) {
-			token = a.ID
-			break
-		}
-	}
-	if token == "" {
-		h, err := syscall.OpenProcess(0x1000, false, uint32(os.Getpid()))
-		if err != nil {
-			return nil
-		}
-		token = processID(h, uint32(os.Getpid()))
-		syscall.CloseHandle(h)
+	meter, _ := ctx.Value(meterKey{}).(*soundMeter)
+	if meter == nil {
+		meter = &soundMeter{}
 	}
 	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		return nil
 	}
 	port := udp.LocalAddr().(*net.UDPAddr).Port
-	cmd := nativeExe(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0",
-		"-c:a", "libopus", "-b:a", "128k", "-application", "lowdelay", "-frame_duration", "10",
-		"-f", "rtp", "-payload_type", "111", fmt.Sprintf("rtp://127.0.0.1:%d?pkt_size=1200", port))
-	stdin, err := cmd.StdinPipe()
-	if err != nil || cmd.Start() != nil {
-		udp.Close()
-		return nil
-	}
 	track, err := rtc.NewTrackLocalStaticRTP(rtc.RTPCodecCapability{MimeType: rtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "audio", "veyra")
 	if err != nil {
 		udp.Close()
-		stdin.Close()
 		return nil
 	}
 	done := make(chan struct{})
 	// 11.4: "Не слышать игру у себя": the tap gives Veyra's sound to the
 	// friend and silences the speakers; the process loopback below then
 	// hears silence and stays quiet. Without the tap the loopback goes on.
-	var wmu sync.Mutex
 	var fromTap atomic.Bool
+	// Retain a very short queue and just one RTP track across device or encoder restarts.
+	chunks := make(chan []byte, 6)
 	write := func(pcm []byte, tap bool) error {
-		if tap != fromTap.Load() {
+		if tap != fromTap.Load() || len(pcm) == 0 {
 			return nil
 		}
-		wmu.Lock()
-		defer wmu.Unlock()
-		_, err := stdin.Write(pcm)
-		return err
+		meter.sample(pcm, time.Now())
+		select {
+		case chunks <- append([]byte(nil), pcm...):
+		default:
+		}
+		return nil
 	}
+	go func() { <-ctx.Done(); close(done); udp.Close() }()
 	go func() {
-		<-ctx.Done()
-		close(done)
-		udp.Close()
-		wmu.Lock()
-		stdin.Close()
-		wmu.Unlock()
+		defer guard("owner-opus")
+		for ctx.Err() == nil {
+			func() {
+				procCtx, stop := context.WithCancel(ctx)
+				defer stop()
+				cmd := nativeExe(procCtx, "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0",
+					"-c:a", "libopus", "-b:a", "128k", "-application", "lowdelay", "-frame_duration", "10",
+					"-f", "rtp", "-payload_type", "111", fmt.Sprintf("rtp://127.0.0.1:%d?pkt_size=1200", port))
+
+				stdin, e := cmd.StdinPipe()
+				if e != nil {
+					return
+				}
+				defer stdin.Close()
+				if cmd.Start() != nil {
+					return
+				}
+				exited := make(chan struct{})
+				go func() { cmd.Wait(); close(exited) }()
+				for {
+					select {
+					case <-done:
+						return
+					case <-exited:
+						return
+					case pcm := <-chunks:
+						if _, e = stdin.Write(pcm); e != nil {
+							return
+						}
+					}
+				}
+			}()
+			if ctx.Err() != nil {
+				return
+			}
+			meter.attempts.Add(1)
+			select {
+			case <-done:
+				return
+			case <-time.After(time.Second):
+			}
+			for len(chunks) > 0 {
+				<-chunks
+			}
+		}
 	}()
 	if tapInstall() {
 		go func() {
@@ -162,18 +183,26 @@ func ownerAudio(ctx context.Context) *rtc.TrackLocalStaticRTP {
 	}
 	go func() {
 		defer guard("owner-audio-capture")
-		err := captureApp(token, done, func(pcm []byte) error {
-			if pcm == nil {
-				return nil
+		for ctx.Err() == nil {
+			err := captureApp(token, done, func(pcm []byte) error { return write(pcm, false) })
+			if ctx.Err() != nil {
+				return
 			}
-			return write(pcm, false)
-		})
-		if err != nil {
-			logEvent("owner: audio capture: %v", err)
+			if err != nil {
+				logEvent("owner: audio capture: %v", err)
+			}
+			meter.attempts.Add(1)
+			select {
+			case <-done:
+				return
+			case <-time.After(2 * time.Second):
+			}
 		}
 	}()
 	go func() {
 		defer guard("owner-audio-rtp")
+		var seq uint16
+		var stamp uint32
 		buf := make([]byte, 1500)
 		for {
 			n, _, err := udp.ReadFrom(buf)
@@ -182,9 +211,25 @@ func ownerAudio(ctx context.Context) *rtc.TrackLocalStaticRTP {
 			}
 			var p rtp.Packet
 			if p.Unmarshal(buf[:n]) == nil {
+				// 10 ms Opus at 48 kHz. Keep the sequence continuous across FFmpeg restarts.
+				seq++
+				stamp += 480
+				p.SequenceNumber = seq
+				p.Timestamp = stamp
 				track.WriteRTP(&p)
 			}
 		}
 	}()
 	return track
+}
+
+func init() {
+	ownAudioToken = func() string {
+		h, err := syscall.OpenProcess(0x1000, false, uint32(os.Getpid()))
+		if err != nil {
+			return ""
+		}
+		defer syscall.CloseHandle(h)
+		return processID(h, uint32(os.Getpid()))
+	}
 }

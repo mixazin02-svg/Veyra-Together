@@ -19,6 +19,8 @@ import (
 const gamepadSubsystem = 0x2000
 
 type padAPI struct {
+	GetGamepadPowerInfo        func(uintptr, *int32) int32
+	GetGamepadSerial           func(uintptr) string
 	RumbleGamepad              func(uintptr, uint16, uint16, uint32) bool
 	SetHint                    func(string, string) bool
 	Init                       func(uint32) bool
@@ -49,6 +51,11 @@ func loadPadAPI(handle uintptr) (s *padAPI, err error) {
 		}
 	}()
 	s = &padAPI{}
+	func() {
+		defer func() { recover() }()
+		purego.RegisterLibFunc(&s.GetGamepadPowerInfo, handle, "SDL_GetGamepadPowerInfo")
+		purego.RegisterLibFunc(&s.GetGamepadSerial, handle, "SDL_GetGamepadSerial")
+	}()
 	purego.RegisterLibFunc(&s.RumbleGamepad, handle, "SDL_RumbleGamepad")
 	purego.RegisterLibFunc(&s.SetHint, handle, "SDL_SetHint")
 	purego.RegisterLibFunc(&s.Init, handle, "SDL_Init")
@@ -73,6 +80,9 @@ func loadPadAPI(handle uintptr) (s *padAPI, err error) {
 }
 
 type sdlState struct {
+	Key     string   `json:"-"`
+	Battery int      `json:"battery"`
+	Power   int32    `json:"power"`
 	Slot    uint32   `json:"slot"`
 	Name    string   `json:"name"`
 	Raw     string   `json:"raw"`
@@ -96,7 +106,8 @@ func (reader *padReader) poll(now time.Time, active bool) []sdlState {
 	s := reader.s
 	s.PumpEvents()
 	s.FlushEvents(0, 0xffff)
-	if !now.Before(reader.nextList) {
+	refresh := !now.Before(reader.nextList)
+	if refresh {
 		reader.nextList = now.Add(350 * time.Millisecond)
 		var count int32
 		ids := s.GetGamepads(&count)
@@ -113,6 +124,12 @@ func (reader *padReader) poll(now time.Time, active bool) []sdlState {
 				if j := s.GetGamepadJoystick(ptr); j != 0 {
 					st.Raw = s.GetJoystickName(j)
 				}
+				serial := ""
+				if s.GetGamepadSerial != nil {
+					serial = s.GetGamepadSerial(ptr)
+				}
+				st.Key = padKey(st, serial)
+				st.Battery = -1
 				reader.open[id] = sdlPad{ptr, st}
 			}
 			s.Free(unsafe.Pointer(ids))
@@ -124,6 +141,15 @@ func (reader *padReader) poll(now time.Time, active bool) []sdlState {
 			s.CloseGamepad(p.ptr)
 			delete(reader.open, id)
 			continue
+		}
+		if refresh && s.GetGamepadPowerInfo != nil {
+			var pct int32 = -1
+			p.info.Power = s.GetGamepadPowerInfo(p.ptr, &pct)
+			p.info.Battery = -1
+			if p.info.Power > 0 && p.info.Power != 2 && pct >= 0 && pct <= 100 {
+				p.info.Battery = int(pct)
+			}
+			reader.open[id] = p
 		}
 		st := p.info
 		if active {
@@ -254,6 +280,16 @@ func runPads(done <-chan struct{}, effects <-chan [8]byte, publish func([]sdlSta
 				continue
 			}
 			pad, found := reader.open[slot]
+			if found {
+				if profile, ok := tuningFor(pad.info); ok {
+					data[4] = byte(int(data[4]) * profile.Vibration / 100)
+					data[5] = byte(int(data[5]) * profile.Vibration / 100)
+					if profile.Vibration == 0 {
+						halt()
+						continue
+					}
+				}
+			}
 			ok := found && s.GamepadConnected(pad.ptr) && s.RumbleGamepad(pad.ptr, uint16(data[4])*257, uint16(data[5])*257, ms)
 			if ok {
 				running = slot

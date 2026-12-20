@@ -327,7 +327,7 @@ int main(int argc,char **argv){
     const int vcam=!strncmp(argv[1],"vcam:",5);
     int h=atoi(argv[2]),fps=atoi(argv[3]),mb=atoi(argv[4]);
     const int kind=!strcmp(argv[5],"av1")?KAV1:!strcmp(argv[5],"hevc")?KHEVC:K264;
-    if((h!=1080&&h!=720)||(fps!=30&&fps!=60&&fps!=120)||mb<3||mb>150)return 2;
+    if((h!=1080&&h!=720&&h!=1440)||(fps!=30&&fps!=60&&fps!=120)||mb<3||mb>150)return 2;
     int w=h*16/9;
     _setmode(_fileno(stdout),_O_BINARY);
     if(!avcodec_find_encoder_by_name(encoderName(0,kind))||!avcodec_find_encoder_by_name("h264_nvenc"))return 3;

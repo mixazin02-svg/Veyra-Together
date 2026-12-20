@@ -38,10 +38,11 @@ type fastRequest struct {
 	Rate  int             `json:"rate"`
 	Reset bool            `json:"reset"`
 	Zone  *deadZone       `json:"zone"`
+	Relay bool            `json:"relay"`
 	LAN   bool            `json:"lan"` // LAN mode: host candidates only, no STUN
 }
 
-func fastPC(servers []rtc.ICEServer, lan bool) (*rtc.PeerConnection, error) {
+func fastPC(servers []rtc.ICEServer, lan, relay bool) (*rtc.PeerConnection, error) {
 	var ice []rtc.ICEServer
 	for _, s := range servers {
 		if len(ice) == 8 {
@@ -59,12 +60,16 @@ func fastPC(servers []rtc.ICEServer, lan bool) (*rtc.PeerConnection, error) {
 	}
 	if lan {
 		ice = nil
-	} else if len(ice) == 0 && !fastLoopback {
+	} else if len(ice) == 0 && !fastLoopback && !relay {
 		ice = []rtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(fastLoopback)
-	return rtc.NewAPI(rtc.WithSettingEngine(se)).NewPeerConnection(rtc.Configuration{ICEServers: ice})
+	cfg := rtc.Configuration{ICEServers: ice}
+	if relay {
+		cfg.ICETransportPolicy = rtc.ICETransportPolicyRelay
+	}
+	return rtc.NewAPI(rtc.WithSettingEngine(se)).NewPeerConnection(cfg)
 }
 
 var fastLoopback = false // tests only
@@ -174,8 +179,11 @@ func (b *bridge) fastLink(ctx context.Context, req fastRequest, emit func(any) b
 		return
 	}
 	defer fastBusy[role].Store(false)
+	// The keyboard ticker must end with this channel even when the main session survives.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	host := req.Op == "host"
-	pc, err := fastPC(req.ICE, req.LAN)
+	pc, err := fastPC(req.ICE, req.LAN, req.Relay)
 	if err != nil {
 		emit(map[string]string{"state": "failed"})
 		return
@@ -204,7 +212,9 @@ func (b *bridge) fastLink(ctx context.Context, req fastRequest, emit func(any) b
 			}
 			lastSeq.Store(binary.BigEndian.Uint32(m.Data))
 			b.Lock()
-			b.feed(srcNative, m.Data)
+			if ctx.Err() == nil {
+				b.feed(srcNative, m.Data)
+			}
 			b.Unlock()
 		})
 		go func() {
@@ -281,7 +291,7 @@ func (b *bridge) fastLink(ctx context.Context, req fastRequest, emit func(any) b
 			opened = nil
 			open = true
 			if !host {
-				sender.attach(dc)
+				sender.attachContext(ctx, dc)
 			}
 			emit(map[string]string{"state": "open"})
 		case m := <-in:
@@ -293,7 +303,7 @@ func (b *bridge) fastLink(ctx context.Context, req fastRequest, emit func(any) b
 				}
 				answered = true
 			case !host && m.Op == "gate":
-				sender.setGate(m.On, m.Slot, m.Rate, m.Zone)
+				sender.gateFor(dc, m.On, m.Slot, m.Rate, m.Zone)
 			case m.Op == "close":
 				return
 			}
@@ -336,16 +346,19 @@ type sentEdge struct {
 
 var sender = &padSender{slot: -1, interval: 4 * time.Millisecond, zone: defaultZone}
 
-func (s *padSender) attach(dc *rtc.DataChannel) {
+func (s *padSender) attachContext(ctx context.Context, dc *rtc.DataChannel) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
 	s.dc, s.gate, s.last, s.edges, s.lastSent = dc, false, report{}, nil, time.Time{}
 }
 func (s *padSender) detach(dc *rtc.DataChannel) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.dc == dc {
-		s.dc, s.gate = nil, false
+		s.dc, s.gate, s.overlay = nil, false, report{}
 	}
 }
 func (s *padSender) active() bool {
@@ -353,9 +366,14 @@ func (s *padSender) active() bool {
 	defer s.mu.Unlock()
 	return s.dc != nil
 }
-func (s *padSender) setGate(on bool, slot int64, rate int, zone *deadZone) {
+
+// Gate commands can still be queued while switching between the two data channels.
+func (s *padSender) gateFor(dc *rtc.DataChannel, on bool, slot int64, rate int, zone *deadZone) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if dc != s.dc {
+		return
+	}
 	s.gate, s.slot, s.zone = on, slot, zone.config()
 	switch rate {
 	case 1000:
@@ -458,7 +476,11 @@ func (s *padSender) build(states []sdlState, active bool, now time.Time, send fu
 	if s.gate && active {
 		for _, st := range states {
 			if int64(st.Slot) == s.slot {
-				r = sdlReport(st, s.zone)
+				z := s.zone
+				if p, ok := tuningFor(st); ok {
+					st, z = p.apply(st)
+				}
+				r = sdlReport(st, z)
 			}
 		}
 		r = merge(r, s.overlay)

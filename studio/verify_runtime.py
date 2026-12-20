@@ -27,6 +27,67 @@ probe=b'''
             console.warn("Together probe remote " + root.studioView.guest(JSON.stringify({ op: "owner-pad" })).slice(0, 40))
             var c3 = Qt.createComponent(Qt.resolvedUrl("together/pad3d/Pad_ps5.qml"))
             console.warn("Together probe 3d " + c3.status + " " + (c3.status === Component.Error ? c3.errorString() : "ok"))
+            var viewer = Qt.createComponent(Qt.resolvedUrl("together/Pad3D.qml"))
+            console.warn("Together probe viewer " + viewer.status + " " + (viewer.status === Component.Error ? viewer.errorString() : "ok"))
+            settingsProbe.start()
+        }
+    }
+    // Both Veyra and Together define SettingsPage. Exercise the packaged UI,
+    // where a wrong import used to leave only the section title visible.
+    Timer {
+        id: settingsProbe
+        interval: 230
+        property int step: -1
+        readonly property var checks: [
+            ["home","chooseHost","chooseGuest"], ["play","chooseHost"],
+            ["owner","ownStart","readiness"], ["guest","guestConnect","guestCode"],
+            ["friends","friendsCard"], ["devices","devPads"], ["pad","padCheckCard"],
+            ["video","videoOwner","videoGuest"], ["net","netRoute","backupServer"],
+            ["diag","diagNone"], ["updates","updInfo"], ["settings","setLook","setLang","setRenderer","setVeyra"]
+        ]
+        repeat: true
+        function findItem(item, name) {
+            if (item.objectName === name) return item
+            const kids = item.children
+            for (let i = 0; i < kids.length; i++) {
+                const child = findItem(kids[i], name)
+                if (child) return child
+            }
+            return null
+        }
+        onTriggered: {
+            const shell = findItem(homePage, "togetherShell")
+            if (!shell) return
+            if (step >= 0) {
+                for (const name of checks[step].slice(1)) {
+                    const control = findItem(shell, name)
+                    if (!control || !control.visible || control.width <= 0 || control.height <= 0) {
+                        console.warn("Together probe pending " + name)
+                        return
+                    }
+                }
+                console.warn("Together probe " + checks[step][0] + " ready")
+            }
+            if (step === -1) {
+                const mode = root.studioView.uiBackend()
+                if (["d3d11","d3d12","software"].indexOf(mode) < 0) return
+                console.warn("Together probe backend " + mode)
+            }
+            step++
+            if (step < checks.length) {
+                const k = checks[step][0]
+                if (k === "owner") shell.startOwner()
+                else if (k === "guest") shell.startGuest()
+                else {
+                    shell.guesting = false
+                    shell.owning = false
+                    shell.choosing = true
+                    shell.go(k)
+                }
+                return
+            }
+            stop()
+            shell.go("home")
             root.studioAction.trigger()
             console.warn("Together probe done")
         }
@@ -39,7 +100,7 @@ try:
     qml=root/'logs/veyra-qml.log'
     offset=qml.stat().st_size if qml.exists() else 0
     env=dict(os.environ,QT_QUICK_BACKEND='software')
-    proc=subprocess.run([str(root/'Veyra.exe'),'--exit-after','12000'],cwd=root,env=env,timeout=85)
+    proc=subprocess.run([str(root/'Veyra.exe'),'--exit-after','18000'],cwd=root,env=env,timeout=85)
     text=qml.read_bytes()[offset:].decode('utf8','replace') if qml.exists() else ''
     for line in text.splitlines():
         if any(s in line for s in ['Together probe','Main.qml:','StudioEntry','StudioLocal','TogetherHome','TopDock','together/','[ERROR]']):
@@ -47,6 +108,10 @@ try:
     assert proc.returncode==0,proc.returncode
     assert 'Together probe guest {"phase":"idle"' in text, 'guest state missing'
     assert 'Together probe owner {"phase":"idle"' in text, 'owner state missing'
+    for tab in 'home play owner guest friends devices pad video net diag updates settings'.split():
+        assert 'Together probe '+tab+' ready' in text, 'Empty or invisible screen: '+tab
+    assert 'Together probe viewer 1 ok' in text, 'Pad3D viewer cannot load'
+    assert 'Together probe backend d3d11' in text
     assert 'Together probe done' in text
     # 11.0: the screen is together/Shell.qml and one file per part, loaded by URL
     assert 'Together shell failed' not in text, 'together/Shell.qml did not load'

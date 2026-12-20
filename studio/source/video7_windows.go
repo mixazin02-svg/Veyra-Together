@@ -21,14 +21,14 @@ import (
 // Keep only a single primary codec in the offer. Pion default interceptors
 // handle NACK retransmission. Audio and input stay on the paired session.
 func mediaPC(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, error) {
-	pc, track, sender, _, e := mediaPCStamped(local, codec, nil, newPacer())
+	pc, track, sender, _, e := mediaPCStamped(local, local, codec, nil, newPacer())
 	return pc, track, sender, e
 }
 
 // mediaPCStamped also returns the 10.1 owner-time stamper (hostext.go).
 // With fec, video packets are also protected by parity (fec.go); with pace
 // (11.1, pacer.go) they leave at an even rate.
-func mediaPCStamped(local bool, codec string, fec *fecEncoder, pace *pacer, relay ...rtc.ICEServer) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
+func mediaPCStamped(local, lan bool, codec string, fec *fecEncoder, pace *pacer, relay ...rtc.ICEServer) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
 	cap := rtpCapability(codec) // 11.9: H.264 or H.265
 	if codec == "av1" {
 		cap.MimeType = rtc.MimeTypeAV1
@@ -65,7 +65,7 @@ func mediaPCStamped(local bool, codec string, fec *fecEncoder, pace *pacer, rela
 	ir.Add(stamp)
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
-	config := mediaConfig(local, relay)
+	config := mediaConfig(lan, relay)
 	pc, e := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(config)
 	if e != nil {
 		return nil, nil, nil, nil, e
@@ -220,11 +220,16 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	// Sync or x264 (encoder.go); VTEncode is NVENC only.
 	// 11.9: H.265 only from VTEncode, on a GPU whose NVENC has it; otherwise
 	// H.264, which every guest takes.
-	if r.Codec == codecH264 || r.Codec == codecHEVC {
+	if r.Codec == codecH264 || r.Codec == codecHEVC || r.Codec == codecAV1 {
 		if r.Encoder = pickEncoder(); r.Encoder != encNVENC {
 			r.Codec = codecH264
 			r.Live = false
 			r.Height = startHeight(r.Encoder, r.Height)
+		} else if r.Codec == codecAV1 && r.Live && !av1Encoder(ctx) {
+			r.Codec = codecH264
+			if hevcEncoder() {
+				r.Codec = codecHEVC
+			}
 		} else if r.Codec == codecHEVC && (!r.Live || !hevcEncoder()) {
 			r.Codec = codecH264
 		}
@@ -235,11 +240,11 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		return
 	}
 	var fec *fecEncoder
-	if r.FEC && r.Codec != "av1" {
+	if r.FEC {
 		fec = newFECEncoder()
 	}
 	pace := newPacer()
-	pc, track, sender, stamp, e := mediaPCStamped(false, r.Codec, fec, pace, r.Relay...)
+	pc, track, sender, stamp, e := mediaPCStamped(false, r.LAN, r.Codec, fec, pace, r.Relay...)
 	if e != nil {
 		fail("Ошибка RTP")
 		return
@@ -327,7 +332,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		// 11.0 Zero Copy: a Veyra with the Together stream encodes the frame
 		// on the GPU itself (engine_windows.go); no camera, no VTEncode.
 		// 11.9.1: H.265 too, from an engine that lists it.
-		if vcam && (r.Codec == codecH264 || r.Codec == codecHEVC) {
+		if vcam && r.Height <= 1080 && (r.Codec == codecH264 || r.Codec == codecHEVC) {
 			sub, kill := context.WithCancel(ctx)
 			es, e := openEngineStream(sub, r.Height, r.FPS, rate.limit, r.Codec)
 			if e == nil {
@@ -339,7 +344,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				done = make(chan error, 1)
 				go func() {
 					last := time.Now()
-					err := readLive(es, &encodeTime, func(data []byte) error {
+					err := es.streamFrames(&encodeTime, func(data []byte) error {
 						now := time.Now()
 						d := now.Sub(last)
 						last = now
@@ -462,11 +467,11 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		return m
 	}
 	restart := func() error {
+		halt()
 		r.Height, r.FPS, r.Render = ls.height, ls.fps, ls.render
 		vcam = live && r.Render
 		source = srcLabel()
 		logEvent("rtp: %dp%d %s at %d Mbit/s", r.Height, r.FPS, source, rate.rate)
-		halt()
 		if e := launch(); e != nil {
 			return e
 		}
@@ -526,8 +531,12 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			sample := netSample{loss: loss, rtt: roundTrip(time.Now(), rr.LastSenderReport, rr.Delay), jitter: time.Duration(rr.Jitter) * time.Second / 90000}
 			if !r.Adaptive || stop == nil || time.Since(changed) <= 5*time.Second {
 				rate.note(sample, time.Now())
-			} else if rate.feedback(sample, time.Now()) {
-				if ls.tier.step(rate.rate, time.Now()) {
+			} else {
+				rateChanged, tierChanged := ls.tier.adapt(&rate, sample, time.Now())
+				if !rateChanged && !tierChanged {
+					continue
+				}
+				if tierChanged {
 					// 10.4: a new size or frame rate needs a new encoder.
 					cur := ls.tier.current()
 					ls.height, ls.fps = cur.height, cur.fps
@@ -609,7 +618,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 // browser's video element. Errors marked retry ask the owner to restart RTP.
 func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bool, fail func(string)) {
 	retry := func(s string) { emit(map[string]any{"error": s, "retry": true}) }
-	pc, e := rtpGuestPC(false, r.Relay...)
+	pc, e := rtpGuestWithConfig(false, mediaConfig(r.LAN, r.Relay))
 	if e != nil {
 		fail("Ошибка RTP")
 		return
@@ -711,8 +720,12 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 				go adoptPlayer(ctx, parent, pid)
 			}
 			go func() {
-				cmd.Wait()
+				err := cmd.Wait()
 				nativeViewer.CompareAndSwap(pid, 0)
+				if err != nil && ctx.Err() == nil {
+					abort(lost, "Сбой видеодекодера.")
+					return
+				}
 				abort(gone, "Проигрыватель закрыт. При ошибке отключи GPU-вывод.")
 			}()
 			stats.hostID.Store(extID.Load())
@@ -723,7 +736,7 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 					if errors.Is(err, io.EOF) {
 						abort(lost, "Поток RTP завершён.")
 					} else {
-						abort(gone, "Ошибка видеодекодера.")
+						abort(lost, "Ошибка видеодекодера.")
 					}
 				}
 			}()

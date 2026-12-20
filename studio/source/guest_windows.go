@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"io"
+	"time"
 
 	rtc "github.com/pion/webrtc/v4"
 	"strconv"
@@ -11,6 +12,14 @@ import (
 )
 
 const nativeRTPAvailable = true
+
+func init() {
+	canDecodeAV1 = func(ctx context.Context) bool {
+		ctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+		defer cancel()
+		return nativeExe(ctx, "VTPlay", "probe-av1").Run() == nil
+	}
+}
 
 // openVideoFeed starts VTPlay for raw H.264 from the owner's browser track.
 func openVideoFeed(ctx context.Context, gpu bool) (*videoFeed, error) {
@@ -66,6 +75,6 @@ func openAudioSink(ctx context.Context, volume int) (io.WriteCloser, error) {
 }
 
 // receiveNativeRTP answers the owner's Native RTP offer with the shared receiver (VTPlay).
-func receiveNativeRTP(ctx context.Context, b *bridge, sdp string, gpu bool, relay []rtc.ICEServer, emit func(any) bool) {
-	b.receiveRTP(ctx, vidRequest{Op: "guest", RTP: true, SDP: sdp, GPU9: gpu, Embed: true, Relay: relay}, emit, func(s string) { emit(map[string]any{"error": s}) })
+func receiveNativeRTP(ctx context.Context, b *bridge, sdp string, gpu, lan bool, relay []rtc.ICEServer, emit func(any) bool) {
+	b.receiveRTP(ctx, vidRequest{Op: "guest", RTP: true, SDP: sdp, GPU9: gpu, Embed: true, LAN: lan, Relay: relay}, emit, func(s string) { emit(map[string]any{"error": s}) })
 }

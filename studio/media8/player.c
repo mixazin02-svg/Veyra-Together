@@ -255,15 +255,18 @@ static DWORD WINAPI decode(void *unused){
     int stream=-1;
     uint8_t *back=NULL;
     int64_t lastReport=micros();
+    unsigned noOutput=0;
     while(av_read_frame(fmt,pkt)>=0){
+        /* Return failure if packets keep arriving but no frames decode. */
+        if(++noOutput>120)return 15;
         if(!c){
             AVCodecParameters *par=fmt->streams[pkt->stream_index]->codecpar;
             if(par->codec_id!=AV_CODEC_ID_H264&&par->codec_id!=AV_CODEC_ID_HEVC&&par->codec_id!=AV_CODEC_ID_AV1){av_packet_unref(pkt);continue;}
-            const AVCodec *codec=avcodec_find_decoder(par->codec_id);
+            const AVCodec *codec=par->codec_id==AV_CODEC_ID_AV1&&gpu?avcodec_find_decoder_by_name("av1"):avcodec_find_decoder(par->codec_id);
             if(!codec)return 3;
             c=avcodec_alloc_context3(codec);
             if(!c||avcodec_parameters_to_context(c,par)<0)return 4;
-            c->max_pixels=2048*1152;c->thread_count=4;c->thread_type=FF_THREAD_SLICE;c->flags|=AV_CODEC_FLAG_LOW_DELAY;
+            c->max_pixels=2560*1440;c->thread_count=4;c->thread_type=FF_THREAD_SLICE;c->flags|=AV_CODEC_FLAG_LOW_DELAY;
             if(hw){
                 if(device)c->hw_device_ctx=av_buffer_ref(device);
                 else av_hwdevice_ctx_create(&c->hw_device_ctx,AV_HWDEVICE_TYPE_D3D11VA,NULL,NULL,0);
@@ -276,9 +279,10 @@ static DWORD WINAPI decode(void *unused){
         av_packet_unref(pkt);
         if(sent<0)continue;
         while(avcodec_receive_frame(c,f)==0){
+            noOutput=0;
             InterlockedIncrement(&received);
             if(micros()-lastReport>=1000000){report("stat");lastReport=micros();}
-            if(f->width<2||f->height<2||f->width>2048||f->height>1152)return 7;
+            if(f->width<2||f->height<2||f->width>2560||f->height>1440)return 7;
             if(gpu&&!gpuDead&&f->format==AV_PIX_FMT_D3D11){
                 handOver(f);
                 av_frame_unref(f);
@@ -292,9 +296,9 @@ static DWORD WINAPI decode(void *unused){
             }
             const int64_t start=micros();
             int w=v->width,h=v->height;
-            if(w>1920||h>1080)return 7;
+            if(w>2560||h>1440)return 7;
             scale=sws_getCachedContext(scale,w,h,v->format,w,h,AV_PIX_FMT_BGRA,SWS_FAST_BILINEAR,NULL,NULL,NULL);
-            if(!back)back=av_malloc(1920*1080*4+64);
+            if(!back)back=av_malloc(2560*1440*4+64);
             if(!scale||!back)return 8;
             uint8_t *planes[4]={back};
             int stride[4]={w*4};
@@ -396,6 +400,20 @@ static LRESULT CALLBACK windowProc(HWND w,UINT m,WPARAM key,LPARAM lp){
     static RECT prev;
     static int full;
     switch(m){
+    case WM_MOUSEMOVE:
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+        SetCursor(LoadCursor(NULL, IDC_ARROW));
+        SetTimer(w, 12, 1850, NULL);
+        return 0;
+    case WM_TIMER:
+        if(key==12){
+            POINT pt;
+            KillTimer(w,12);
+            if(GetCursorPos(&pt) && WindowFromPoint(pt)==w)SetCursor(NULL);
+            return 0;
+        }
+        break;
     case WM_MOUSEACTIVATE:
         if(parentWin)return MA_NOACTIVATE;
         break;
@@ -473,7 +491,21 @@ static int startGPU(void){
     if(!fresh||!quit||!CreateThread(NULL,0,render,NULL,0,NULL)){av_buffer_unref(&device);dx=NULL;return 0;}
     return 1;
 }
+/* Only advertise AV1 with a D3D11 Main profile that accepts NV12. */
+static int av1Probe(void){
+    static const GUID main0={0xb8be4ccb,0xcf53,0x46ba,{0x8d,0x59,0xd6,0xb8,0xa6,0xda,0x5d,0x2a}};
+    if(!av_find_input_format("obu")||!avcodec_find_decoder_by_name("av1"))return 1;
+    AVBufferRef *dev=NULL;
+    if(av_hwdevice_ctx_create(&dev,AV_HWDEVICE_TYPE_D3D11VA,NULL,NULL,0)<0)return 1;
+    AVD3D11VADeviceContext *d=((AVHWDeviceContext*)dev->data)->hwctx;
+    BOOL ok=FALSE;
+    if(d->video_device && FAILED(ID3D11VideoDevice_CheckVideoDecoderFormat(d->video_device,&main0,DXGI_FORMAT_NV12,&ok)))ok=FALSE;
+    av_buffer_unref(&dev);
+    return ok?0:1;
+}
 int main(int argc,char **argv){
+    if(argc==2&&!strcmp(argv[1],"probe-av1"))return av1Probe();
+    if(argc>2&&!strcmp(argv[2],"av1"))container="obu";
     const char *mode=argc>1?argv[1]:"cpu";
     if(argc>2&&!strcmp(argv[2],"h264"))container="h264";
     if(argc>2&&!strcmp(argv[2],"hevc"))container="hevc"; /* 11.9: raw H.265 from Native RTP */

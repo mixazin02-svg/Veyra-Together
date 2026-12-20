@@ -99,7 +99,7 @@ func TestOwnerHear(t *testing.T) {
 // 11.9: H.265 goes out only when the owner allows it and the guest lists it;
 // an older guest (no "codecs") gets H.264.
 func TestOwnerCodec(t *testing.T) {
-	for _, c := range []struct{ in, want string }{{"", "auto"}, {"auto", "auto"}, {"h264", "h264"}, {"hevc", "hevc"}, {"av1", "auto"}} {
+	for _, c := range []struct{ in, want string }{{"", "auto"}, {"auto", "auto"}, {"h264", "h264"}, {"hevc", "hevc"}, {"av1", "av1"}} {
 		if got := validCodec(c.in); got != c.want {
 			t.Errorf("validCodec(%q) = %q", c.in, got)
 		}
@@ -119,6 +119,8 @@ func TestOwnerCodec(t *testing.T) {
 	for _, c := range []struct {
 		accept, choice, want string
 	}{
+		{`{"fec":true,"codecs":["av1","hevc","h264"]}`, "auto", codecAV1},
+		{`{"fec":true,"codecs":["av1","hevc","h264"]}`, "hevc", codecHEVC},
 		{`{"fec":true,"codecs":["hevc","h264"]}`, "auto", codecHEVC},
 		{`{"fec":true,"codecs":["hevc","h264"]}`, "h264", codecH264},
 		{`{"fec":true}`, "auto", codecH264},
