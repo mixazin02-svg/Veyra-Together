@@ -69,7 +69,7 @@ func (e *fecEncoder) NewInterceptor(string) (interceptor.Interceptor, error) { r
 func (e *fecEncoder) BindLocalStream(_ *interceptor.StreamInfo, writer interceptor.RTPWriter) interceptor.RTPWriter {
 	return interceptor.RTPWriterFunc(func(h *rtp.Header, payload []byte, a interceptor.Attributes) (int, error) {
 		n, err := writer.Write(h, payload, a)
-		if err == nil {
+		if err == nil && len(payload) > 0 { // 13.1: probe padding is not protected
 			e.add(h.SequenceNumber, h.Timestamp, h.Marker, payload)
 		}
 		return n, err

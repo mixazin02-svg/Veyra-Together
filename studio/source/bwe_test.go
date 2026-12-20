@@ -3,12 +3,15 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"testing"
 	"time"
 
 	"github.com/pion/interceptor"
 	"github.com/pion/logging"
 	"github.com/pion/rtcp"
+	"github.com/pion/rtp"
 	"github.com/pion/transport/v5/vnet"
 	rtc "github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
@@ -207,13 +210,98 @@ func TestBWECleanLink(t *testing.T) {
 	}
 }
 
+// TestBWEProbe: the start probe through a virtual 8 Mbit/s link finds the
+// path and starts below it; through a wide path it keeps the chosen rate.
+func TestBWEProbe(t *testing.T) {
+	if testing.Short() {
+		t.Skip("virtual network")
+	}
+	for _, c := range []struct {
+		link     int
+		min, max int
+	}{{8_000_000, 4, 8}, {0, 20, 20}} {
+		bwe, track, done := bweLink(t, c.link)
+		if !bwe.on() {
+			done()
+			t.Fatal("TWCC not negotiated")
+		}
+		got, lost := bwe.probe(context.Background(), track.GeneratePadding, 25)
+		start := probeStart(20, got, lost)
+		done()
+		t.Logf("link %d: probe %.1f Mbit/s arrived, %.0f%% lost, start %d", c.link, got, lost*100, start)
+		if start < c.min || start > c.max {
+			t.Fatalf("link %d: start %d, want %d..%d", c.link, start, c.min, c.max)
+		}
+	}
+}
+
+func TestProbeStart(t *testing.T) {
+	for _, c := range []struct {
+		want      int
+		got, lost float64
+		start     int
+	}{
+		{20, 0, 0, 20},    // no answer: keep
+		{20, 24.5, 0, 20}, // carried the probe
+		{20, 8, 0, 6},     // an 8 Mbit/s path
+		{20, 8, 0.55, 6},  // the probe's own overflow
+		{20, 2, 0, 3},     // never below 3
+		{80, 58, 0, 80},   // the probe tops out at 60
+	} {
+		if got := probeStart(c.want, c.got, c.lost); got != c.start {
+			t.Errorf("probeStart(%d, %v, %v) = %d, want %d", c.want, c.got, c.lost, got, c.start)
+		}
+	}
+}
+
 // bweVnet streams 20 Mbit/s for up to d through a virtual path with 15 ms
 // delay and, when linkBits > 0, a bottleneck of linkBits with a 120 KB
 // buffer. It returns the first estimate at or below stop (0 if none), the
 // last estimate and the time it took.
 func bweVnet(t *testing.T, linkBits int, d time.Duration, stop int) (int, int, time.Duration) {
+	bwe, track, done := bweLink(t, linkBits)
+	defer done()
+	// 20 Mbit/s at 60 frames a second: about 41 KB a frame.
+	frame := make([]byte, 41_000)
+	copy(frame, []byte{0, 0, 0, 1, 0x41})
+	for i := 5; i < len(frame); i++ {
+		frame[i] = byte(i%250 + 1)
+	}
+	start := time.Now()
+	tick := time.NewTicker(time.Second / 60)
+	defer tick.Stop()
+	low := 0
+	for time.Since(start) < d && low == 0 {
+		<-tick.C
+		if err := track.WriteSample(media.Sample{Data: frame, Duration: time.Second / 60}); err != nil {
+			t.Fatal(err)
+		}
+		if b, _, _ := bwe.take(time.Now()); b > 0 && b <= stop {
+			low = b
+		}
+	}
+	b, _, _ := bwe.take(time.Now())
+	return low, b, time.Since(start).Round(100 * time.Millisecond)
+}
+
+// bweLink connects an owner and a 13.1 guest over a virtual path with 15 ms
+// delay and, when linkBits > 0, a bottleneck of linkBits with a 120 KB
+// buffer. It returns the owner's estimator and track and a cleanup.
+func bweLink(t *testing.T, linkBits int) (*bweWatch, *rtc.TrackLocalStaticSample, func()) {
+	var cleanup []func()
+	done := func() {
+		for i := len(cleanup) - 1; i >= 0; i-- {
+			cleanup[i]()
+		}
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			done()
+		}
+	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	cleanup = append(cleanup, func() { cancel() })
 	wan, err := vnet.NewRouter(&vnet.RouterConfig{CIDR: "10.0.0.0/24", MinDelay: 15 * time.Millisecond, LoggerFactory: logging.NewDefaultLoggerFactory()})
 	if err != nil {
 		t.Fatal(err)
@@ -235,7 +323,7 @@ func bweVnet(t *testing.T, linkBits int, d time.Duration, stop int) (int, int, t
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer link.Close()
+		cleanup = append(cleanup, func() { link.Close() })
 		if err := wan.AddNet(link); err != nil {
 			t.Fatal(err)
 		}
@@ -245,13 +333,14 @@ func bweVnet(t *testing.T, linkBits int, d time.Duration, stop int) (int, int, t
 	if err := wan.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer wan.Stop()
+	cleanup = append(cleanup, func() { wan.Stop() })
 
 	me := &rtc.MediaEngine{}
 	if err := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: rtpCapability(codecH264), PayloadType: 105}, rtc.RTPCodecTypeVideo); err != nil {
 		t.Fatal(err)
 	}
 	ir := &interceptor.Registry{}
+	ir.Add(&padFilter{})
 	if err := rtc.ConfigureNack(me, ir); err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +361,7 @@ func bweVnet(t *testing.T, linkBits int, d time.Duration, stop int) (int, int, t
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer owner.Close()
+	cleanup = append(cleanup, func() { owner.Close() })
 	track, err := rtc.NewTrackLocalStaticSample(rtpCapability(codecH264), "render", "veyra")
 	if err != nil {
 		t.Fatal(err)
@@ -299,12 +388,12 @@ func bweVnet(t *testing.T, linkBits int, d time.Duration, stop int) (int, int, t
 		se.SetNet(guestNet)
 		se.SetNetworkTypes([]rtc.NetworkType{rtc.NetworkTypeUDP4})
 	}
-	defer func() { rtpGuestSettings = nil }()
+	cleanup = append(cleanup, func() { rtpGuestSettings = nil })
 	guest, err := rtpGuestWithConfig(false, rtc.Configuration{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer guest.Close()
+	cleanup = append(cleanup, func() { guest.Close() })
 	guest.OnTrack(func(tr *rtc.TrackRemote, _ *rtc.RTPReceiver) {
 		buf := make([]byte, 1500)
 		for {
@@ -334,25 +423,84 @@ func bweVnet(t *testing.T, linkBits int, d time.Duration, stop int) (int, int, t
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	// 20 Mbit/s at 60 frames a second: about 41 KB a frame.
-	frame := make([]byte, 41_000)
-	copy(frame, []byte{0, 0, 0, 1, 0x41})
-	for i := 5; i < len(frame); i++ {
-		frame[i] = byte(i%250 + 1)
+	ok = true
+	return bwe, track, done
+}
+
+// TestPadFilter: NACKs for probe padding are dropped, media NACKs and other
+// RTCP pass.
+func TestPadFilter(t *testing.T) {
+	f := &padFilter{}
+	w := f.BindLocalStream(nil, interceptor.RTPWriterFunc(func(*rtp.Header, []byte, interceptor.Attributes) (int, error) { return 0, nil }))
+	for seq := uint16(5); seq < 25; seq++ {
+		h := &rtp.Header{SequenceNumber: seq}
+		var payload []byte
+		if seq >= 10 && seq < 20 {
+			h.Padding, h.PaddingSize = true, 255
+		} else {
+			payload = []byte{1, 2, 3}
+		}
+		w.Write(h, payload, nil)
 	}
-	start := time.Now()
-	tick := time.NewTicker(time.Second / 60)
-	defer tick.Stop()
-	low := 0
-	for time.Since(start) < d && low == 0 {
-		<-tick.C
-		if err := track.WriteSample(media.Sample{Data: frame, Duration: time.Second / 60}); err != nil {
+	rr := &rtcp.ReceiverReport{SSRC: 1}
+	nack := &rtcp.TransportLayerNack{MediaSSRC: 7, Nacks: rtcp.NackPairsFromSequenceNumbers([]uint16{8, 9, 12, 15, 20})}
+	raw, _ := rtcp.Marshal([]rtcp.Packet{rr, nack})
+	read := func(raw []byte) []rtcp.Packet {
+		src := [][]byte{raw, raw}
+		r := f.BindRTCPReader(interceptor.RTCPReaderFunc(func(b []byte, a interceptor.Attributes) (int, interceptor.Attributes, error) {
+			if len(src) == 0 {
+				return 0, nil, io.EOF
+			}
+			n := copy(b, src[0])
+			src = src[1:]
+			return n, a, nil
+		}))
+		b := make([]byte, 1500)
+		n, _, err := r.Read(b, nil)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if b, _, _ := bwe.take(time.Now()); b > 0 && b <= stop {
-			low = b
+		pkts, err := rtcp.Unmarshal(b[:n])
+		if err != nil {
+			t.Fatal(err)
 		}
+		return pkts
 	}
-	b, _, _ := bwe.take(time.Now())
-	return low, b, time.Since(start).Round(100 * time.Millisecond)
+	pkts := read(raw)
+	if len(pkts) != 2 {
+		t.Fatal("packets", pkts)
+	}
+	var seqs []uint16
+	for _, p := range pkts[1].(*rtcp.TransportLayerNack).Nacks {
+		seqs = append(seqs, p.PacketList()...)
+	}
+	if fmt.Sprint(seqs) != "[8 9 20]" {
+		t.Fatal("kept", seqs)
+	}
+	// A NACK only for padding disappears; the receiver report stays.
+	raw, _ = rtcp.Marshal([]rtcp.Packet{rr, &rtcp.TransportLayerNack{MediaSSRC: 7, Nacks: rtcp.NackPairsFromSequenceNumbers([]uint16{11, 13})}})
+	if pkts := read(raw); len(pkts) != 1 {
+		t.Fatal("padding NACK kept", pkts)
+	}
+	// A lone NACK for padding: the reader moves on to the next packet.
+	raw, _ = rtcp.Marshal([]rtcp.Packet{&rtcp.TransportLayerNack{MediaSSRC: 7, Nacks: rtcp.NackPairsFromSequenceNumbers([]uint16{11})}})
+	f2 := f.BindRTCPReader(interceptor.RTCPReaderFunc(func() func([]byte, interceptor.Attributes) (int, interceptor.Attributes, error) {
+		calls := 0
+		rrRaw, _ := rtcp.Marshal([]rtcp.Packet{rr})
+		return func(b []byte, a interceptor.Attributes) (int, interceptor.Attributes, error) {
+			calls++
+			if calls == 1 {
+				return copy(b, raw), a, nil
+			}
+			return copy(b, rrRaw), a, nil
+		}
+	}()))
+	b := make([]byte, 1500)
+	n, _, err := f2.Read(b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := rtcp.Unmarshal(b[:n]); err != nil || len(p) != 1 {
+		t.Fatal("next packet", p, err)
+	}
 }

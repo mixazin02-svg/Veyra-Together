@@ -309,6 +309,10 @@ func rtpLoopback(t *testing.T, codec string, units [][]byte) {
 	// The guest starts after the first marker, so the IDR comes twice: the
 	// first may be cut, the second must arrive whole.
 	send := append([][]byte{units[0]}, units...)
+	// 13.1: a start probe (bwe.go) goes first: padding the guest skips.
+	if err := track.GeneratePadding(40); err != nil {
+		t.Fatal(err)
+	}
 	stamp.set(4500)
 	for _, u := range send {
 		if err := track.WriteSample(media.Sample{Data: u, Duration: time.Second / 60}); err != nil {

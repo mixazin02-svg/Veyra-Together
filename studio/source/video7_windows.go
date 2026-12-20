@@ -43,6 +43,11 @@ func mediaPCStamped(local, lan bool, codec string, fec *fecEncoder, pace *pacer,
 	// sends neither: a lost packet then costs a keyframe, and the receiver
 	// reports carry no round trip.
 	ir := &interceptor.Registry{}
+	if bwe != nil {
+		// 13.1: nearest the network, so NACKs for probe padding are
+		// dropped before the responder resends them (bwe.go).
+		ir.Add(&padFilter{})
+	}
 	if e := rtc.ConfigureNack(me, ir); e != nil {
 		return nil, nil, nil, nil, e
 	}
@@ -494,6 +499,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	}
 	var sent, num uint64
 	var silent int
+	probed := false   // 13.1: the start probe ran (bwe.go)
 	var warned string // 11.3: the small-source advice already shown
 	var loss uint8
 	for {
@@ -610,10 +616,35 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				return
 			}
 			if pc.ConnectionState() == rtc.PeerConnectionStateConnected && stop == nil {
+				// 13.1: before the first frame, a short probe tells what the
+				// path carries (bwe.go); the picture starts at that rate.
+				probedNow := false
+				if !probed && r.Adaptive && bwe.on() {
+					probed, probedNow = true, true
+					want := rate.rate
+					got, lost := bwe.probe(ctx, track.GeneratePadding, want+want/4)
+					start := probeStart(want, got, lost)
+					logEvent("rtp: probe %.1f Mbit/s arrived (%.0f%% lost), start at %d of %d", got, lost*100, start, want)
+					if start < want {
+						rate.rate = start
+						if ls.tier.step(rate.rate, time.Now()) {
+							cur := ls.tier.current()
+							ls.height, ls.fps = cur.height, cur.fps
+							r.Height, r.FPS = cur.height, cur.fps
+						}
+					}
+					if got > 0 {
+						rate.bwe = int(got)
+					}
+				}
 				if e := launch(); e != nil {
 					fail(e.Error())
 					return
 				}
+				if probedNow && live && controls != nil && rate.rate < rate.limit {
+					controls.Write([]byte{byte(rate.rate)}) // VTEncode starts at the limit
+				}
+				changed = time.Now()
 			}
 			n, f := total.Load(), frames.Load()
 			if now.Sub(last) < time.Second {

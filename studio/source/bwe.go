@@ -23,8 +23,10 @@ package main
 // transport sequence number: no allocation per packet.
 
 import (
+	"context"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/interceptor"
@@ -50,8 +52,9 @@ const (
 )
 
 type bweSent struct {
-	at   int64 // unix nanoseconds; 0 = never sent
-	size uint32
+	at    int64 // unix nanoseconds; 0 = never sent
+	size  uint32
+	probe bool // padding of the start probe
 }
 
 type bweGroup struct {
@@ -68,6 +71,12 @@ type bweWatch struct {
 	interceptor.NoOp
 	mu   sync.Mutex
 	sent [1 << 16]bweSent // by transport sequence number
+	twcc atomic.Bool      // the friend asked for TWCC (13.1 or newer)
+
+	// the start probe (probe): what arrived of the padding
+	probeBytes            uint64
+	probeFirst, probeLast int64 // arrival, µs
+	probeGot, probeLost   int
 
 	// feedback
 	feedbackAt time.Time
@@ -134,11 +143,16 @@ func (w *bweWatch) BindLocalStream(info *interceptor.StreamInfo, writer intercep
 	if id == 0 {
 		return writer // a friend before 13.1: no TWCC
 	}
+	w.twcc.Store(true)
 	return interceptor.RTPWriterFunc(func(h *rtp.Header, payload []byte, a interceptor.Attributes) (int, error) {
 		if raw := h.GetExtension(id); len(raw) >= 2 {
 			seq := uint16(raw[0])<<8 | uint16(raw[1])
+			size := h.MarshalSize() + len(payload)
+			if h.Padding {
+				size += int(h.PaddingSize)
+			}
 			w.mu.Lock()
-			w.sent[seq] = bweSent{at: time.Now().UnixNano(), size: uint32(h.MarshalSize() + len(payload))}
+			w.sent[seq] = bweSent{at: time.Now().UnixNano(), size: uint32(size), probe: h.Padding && len(payload) == 0}
 			w.mu.Unlock()
 		}
 		return writer.Write(h, payload, a)
@@ -180,9 +194,15 @@ func (w *bweWatch) feedback(fb *rtcp.TransportLayerCC, now time.Time) {
 			if fresh {
 				w.got++
 				w.received(p, arrival)
+				if p.probe {
+					w.probeArrived(p, arrival)
+				}
 			}
 		} else if fresh {
 			w.lost++
+			if p.probe {
+				w.probeLost++
+			}
 		}
 	}
 	for _, c := range fb.PacketChunks {
@@ -360,4 +380,199 @@ func (w *bweWatch) take(now time.Time) (mbps int, fell, tight bool) {
 		since = bweTight
 	}
 	return max(1, int(w.est/1e6)), since < bweFell, since < bweTight
+}
+
+// 13.1: the start probe. Before the first frame the owner sends padding-only
+// RTP packets at the rate it wants to start with; the friend's TWCC tells
+// how fast they arrived. A path that cannot carry the rate shows it here, so
+// the picture starts at what the path holds instead of stuttering until the
+// receiver reports catch up. Padding carries no picture: a 13.1 friend skips
+// it, and only a friend that asked for TWCC gets a probe.
+
+const (
+	bweProbeTime = 300 * time.Millisecond
+	bweProbeWait = 600 * time.Millisecond // for the last feedback
+	bweProbeMax  = 60                     // Mbit/s: padding is small, mind the packet rate
+	bwePadding   = 255
+)
+
+func (w *bweWatch) probeArrived(p bweSent, arrival int64) {
+	if w.probeGot == 0 || arrival < w.probeFirst {
+		w.probeFirst = arrival
+	} else {
+		w.probeBytes += uint64(p.size) // the first packet only starts the clock
+	}
+	w.probeLast = max(w.probeLast, arrival)
+	w.probeGot++
+}
+
+// on: the friend asked for TWCC, so feedback and probes work.
+func (w *bweWatch) on() bool { return w != nil && w.twcc.Load() }
+
+// probe sends padding at mbps for bweProbeTime through pad (a track's
+// GeneratePadding) and returns the rate that arrived, Mbit/s, and the share
+// lost; 0 when no feedback came back.
+func (w *bweWatch) probe(ctx context.Context, pad func(uint32) error, mbps int) (float64, float64) {
+	mbps = min(max(mbps, 1), bweProbeMax)
+	w.mu.Lock()
+	w.probeBytes, w.probeFirst, w.probeLast, w.probeGot, w.probeLost = 0, 0, 0, 0, 0
+	w.mu.Unlock()
+	const step = 5 * time.Millisecond
+	perStep := float64(mbps) * 1e6 / 8 / (bwePadding + 20) * step.Seconds()
+	sent, owed := 0, 0.0
+	tick := time.NewTicker(step)
+	defer tick.Stop()
+	end := time.Now().Add(bweProbeTime)
+	for time.Now().Before(end) {
+		owed += perStep
+		if n := int(owed); n > 0 {
+			owed -= float64(n)
+			if pad(uint32(n)) != nil {
+				return 0, 0
+			}
+			sent += n
+		}
+		select {
+		case <-ctx.Done():
+			return 0, 0
+		case <-tick.C:
+		}
+	}
+	wait := time.Now().Add(bweProbeWait)
+	for time.Now().Before(wait) {
+		w.mu.Lock()
+		seen := w.probeGot + w.probeLost
+		w.mu.Unlock()
+		if seen*10 >= sent*9 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return 0, 0
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	span := w.probeLast - w.probeFirst
+	if w.probeGot < 20 || span < 20_000 {
+		return 0, 0
+	}
+	return float64(w.probeBytes*8) / float64(span), float64(w.probeLost) / float64(w.probeGot+w.probeLost)
+}
+
+// probeStart picks the starting rate from a probe at want Mbit/s: the path
+// carried less than 90% of it (or lost more than 10%) → 85% of what arrived,
+// never below 3; otherwise want. got 0 (no answer) keeps want. The share
+// lost does not lower it further: a probe above the path overflows the
+// bottleneck's buffer, so its loss says how far above, not that the path is
+// lossy (the receiver reports judge that).
+func probeStart(want int, got, lost float64) int {
+	if got <= 0 {
+		return want
+	}
+	probe := float64(min(max(want+want/4, 1), bweProbeMax))
+	if got >= 0.9*probe && lost <= 0.1 {
+		return want
+	}
+	return min(want, max(3, int(got*0.85)))
+}
+
+// padFilter keeps the start probe from coming back as retransmissions: a
+// probe above the path loses padding at the bottleneck, the friend asks for
+// it again (NACK), and resending it would queue on that same path just as
+// the picture starts. Registered before NACK, it sees packets last on the
+// way out and the friend's RTCP first on the way in.
+type padFilter struct {
+	interceptor.NoOp
+	mu  sync.Mutex
+	pad [1 << 16]bool // by RTP sequence number: padding only
+	any atomic.Bool
+}
+
+func (f *padFilter) NewInterceptor(string) (interceptor.Interceptor, error) { return f, nil }
+
+func (f *padFilter) BindLocalStream(_ *interceptor.StreamInfo, writer interceptor.RTPWriter) interceptor.RTPWriter {
+	return interceptor.RTPWriterFunc(func(h *rtp.Header, payload []byte, a interceptor.Attributes) (int, error) {
+		pad := h.Padding && len(payload) == 0
+		f.mu.Lock()
+		f.pad[h.SequenceNumber] = pad
+		f.mu.Unlock()
+		if pad {
+			f.any.Store(true)
+		}
+		return writer.Write(h, payload, a)
+	})
+}
+
+func (f *padFilter) BindRTCPReader(reader interceptor.RTCPReader) interceptor.RTCPReader {
+	return interceptor.RTCPReaderFunc(func(b []byte, a interceptor.Attributes) (int, interceptor.Attributes, error) {
+		for {
+			n, got, err := reader.Read(b, a)
+			if err != nil || !f.any.Load() {
+				return n, got, err
+			}
+			m := f.filter(b, n)
+			if m == n {
+				return n, got, nil
+			}
+			if m > 0 {
+				// changed: no parse of the old bytes may be cached
+				return m, interceptor.Attributes{}, nil
+			}
+			// only padding was asked for: nothing to pass on, read the next
+		}
+	})
+}
+
+// filter drops padding from the NACKs in b[:n] and returns the new length;
+// a compound packet without NACKs, or one that does not parse, is left as is.
+func (f *padFilter) filter(b []byte, n int) int {
+	pkts, err := rtcp.Unmarshal(b[:n])
+	if err != nil {
+		return n
+	}
+	changed := false
+	out := pkts[:0]
+	f.mu.Lock()
+	for _, p := range pkts {
+		nack, ok := p.(*rtcp.TransportLayerNack)
+		if !ok {
+			out = append(out, p)
+			continue
+		}
+		var keep []rtcp.NackPair
+		for _, pair := range nack.Nacks {
+			var media []uint16
+			for _, seq := range pair.PacketList() {
+				if !f.pad[seq] {
+					media = append(media, seq)
+				}
+			}
+			if len(media) == len(pair.PacketList()) {
+				keep = append(keep, pair)
+				continue
+			}
+			changed = true
+			keep = append(keep, rtcp.NackPairsFromSequenceNumbers(media)...)
+		}
+		if len(keep) > 0 {
+			nack.Nacks = keep
+			out = append(out, nack)
+		} else {
+			changed = true
+		}
+	}
+	f.mu.Unlock()
+	if !changed {
+		return n
+	}
+	if len(out) == 0 {
+		return 0
+	}
+	raw, err := rtcp.Marshal(out)
+	if err != nil || len(raw) > len(b) {
+		return n
+	}
+	return copy(b, raw)
 }

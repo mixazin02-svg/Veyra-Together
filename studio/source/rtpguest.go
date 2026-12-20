@@ -574,6 +574,11 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 		case p = <-rebuilt:
 			real = false
 		}
+		if len(p.Payload) == 0 && p.Padding {
+			// 13.1: the owner's start probe (bwe.go): padding before the
+			// first frame, there only to be timed by TWCC.
+			continue
+		}
 		now := time.Now()
 		asm.wait = currentLossWait()
 		stats.waitMs.Store(asm.wait.Milliseconds())

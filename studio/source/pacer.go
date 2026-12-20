@@ -109,7 +109,12 @@ func (p *pacer) BindLocalStream(_ *interceptor.StreamInfo, writer interceptor.RT
 		p.running.Add(1)
 		go p.run()
 	})
-	return interceptor.RTPWriterFunc(func(h *rtp.Header, payload []byte, _ interceptor.Attributes) (int, error) {
+	return interceptor.RTPWriterFunc(func(h *rtp.Header, payload []byte, a interceptor.Attributes) (int, error) {
+		if h.Padding && len(payload) == 0 {
+			// 13.1: the start probe (bwe.go) measures the path at its own
+			// rate, before any picture: it is not paced.
+			return writer.Write(h, payload, a)
+		}
 		pkt := pacedPacket{h: h.Clone(), p: append([]byte(nil), payload...), w: writer, at: p.now()}
 		p.mu.Lock()
 		if p.closed {
