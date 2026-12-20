@@ -46,10 +46,11 @@ type guestPad struct {
 }
 
 type guestState struct {
-	Phase     string `json:"phase"`     // idle, connecting, check, waiting, playing, resuming, ended
-	AudioFlow bool   `json:"audioFlow"` // 12.1: packets arrive, muted or not
-	AudioPlay bool   `json:"audioPlay"` // and reach the speakers
-	Rumble    int    `json:"rumbleState"`
+	Phase     string      `json:"phase"`          // idle, connecting, check, waiting, playing, resuming, ended
+	AudioFlow bool        `json:"audioFlow"`      // 12.1: packets arrive, muted or not
+	AudioPlay bool        `json:"audioPlay"`      // and reach the speakers
+	View      *viewReport `json:"view,omitempty"` // 13.0: what VTPlay really shows
+	Rumble    int         `json:"rumbleState"`
 
 	Meeting string `json:"meeting"`
 
@@ -292,7 +293,7 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		g.mu.Unlock()
 		out, _ := json.MarshalIndent(map[string]any{
 			"version": togetherVersion, "at": time.Now().Format(time.RFC3339), "role": "guest-native",
-			"route": st.Route, "sessionRttMs": st.RTT, "video": map[string]any{"path": st.Video, "fps": st.FPS, "mbps": st.Rate, "frames": st.Frames, "skipped": st.Skipped, "player": st.Player, "ownerMs": st.OwnerMs, "frameArrivalSpreadMs": st.SpreadMs},
+			"route": st.Route, "sessionRttMs": st.RTT, "video": map[string]any{"path": st.Video, "fps": st.FPS, "mbps": st.Rate, "frames": st.Frames, "skipped": st.Skipped, "player": st.Player, "ownerMs": st.OwnerMs, "frameArrivalSpreadMs": st.SpreadMs, "shown": st.View},
 			"input": stats.snapshot(), "inputPath": st.Input, "audio": st.Audio,
 			// 11.0: profile, input rate, the selected ICE pair and the receiver's numbers
 			"profile": st.Profile, "inputRateHz": st.InRate, "path": st.Path, "rtp": st.Diag,
@@ -1047,6 +1048,8 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 type guestSession struct {
 	lastAudioCount uint64
 	lastAudioRx    uint64
+	lastPlayer     *playerNums // 13.0: the VT9 sample the rates were taken from
+	lastView       *viewReport
 	g              *nativeGuest
 	run            uint64
 	cfg            guestConfig
@@ -1744,7 +1747,8 @@ type deviceReport struct {
 	// 12.1: the guest turned the sound off itself; Played is nil from older
 	// guests, else whether the packets reach the speakers.
 	Muted  bool
-	Played *bool `json:",omitempty"`
+	Played *bool       `json:",omitempty"`
+	View   *viewReport `json:",omitempty"` // 13.0
 }
 
 func (d deviceReport) label() string {
@@ -1774,6 +1778,7 @@ func (s *guestSession) second() {
 		d.Muted = s.g.st.Muted
 		played := s.g.st.AudioPlay
 		d.Played = &played
+		d.View = s.g.st.View
 		d.Rumble = s.g.st.Rumble
 		for _, p := range s.g.pads {
 			if int64(p.Slot) == slot {
@@ -1824,10 +1829,31 @@ func (s *guestSession) second() {
 		x.AudioFlow = rx > s.lastAudioRx
 		s.lastAudioCount, s.lastAudioRx = count, rx
 		x.InRTT, x.PollHz = inRTT, pollHz
+		x.View = s.playerView()
 		if s.video != nil {
 			x.Rate, x.FPS, x.Frames, x.Skipped, x.Player, x.SpreadMs = rate, fps, frames, skipped, player, spread
 		}
 	})
+}
+
+// playerView (13.0): the newest per-second view of VTPlay, nil without one.
+func (s *guestSession) playerView() *viewReport {
+	n := playerNow.Load()
+	if n == nil {
+		return nil
+	}
+	if n != s.lastPlayer {
+		prev := s.lastPlayer
+		s.lastPlayer = n
+		if v, ok := n.view(prev); ok {
+			s.lastView = &v
+		} else {
+			s.lastView = nil
+		}
+	} else if time.Since(n.At) > 3*time.Second {
+		s.lastView = nil
+	}
+	return s.lastView
 }
 
 // ---- media sinks ----------------------------------------------------------------

@@ -31,18 +31,19 @@ import (
 // other windows, the quality lab).
 
 type ownerState struct {
-	Phase        string `json:"phase"` // idle, opening, waiting, check, starting, live, resuming, ended
-	TestAudio    string `json:"testAudio"`
-	AudioState   string `json:"audioState"`
-	Level        int32  `json:"level"`
-	Recoveries   int32  `json:"audioRetries"`
-	GuestPad     string `json:"guestPad"`
-	GuestFocus   bool   `json:"guestFocus"`
-	GuestAudio   bool   `json:"guestAudio"`
-	GuestMuted   bool   `json:"guestMuted"`  // 12.1: the guest turned its sound off
-	GuestSilent  bool   `json:"guestSilent"` // 12.1: packets arrive but are not played
-	GuestRumble  int    `json:"guestRumble"`
-	MediaRetries int    `json:"mediaRetries"`
+	Phase        string      `json:"phase"` // idle, opening, waiting, check, starting, live, resuming, ended
+	TestAudio    string      `json:"testAudio"`
+	AudioState   string      `json:"audioState"`
+	Level        int32       `json:"level"`
+	Recoveries   int32       `json:"audioRetries"`
+	GuestPad     string      `json:"guestPad"`
+	GuestFocus   bool        `json:"guestFocus"`
+	GuestAudio   bool        `json:"guestAudio"`
+	GuestMuted   bool        `json:"guestMuted"`          // 12.1: the guest turned its sound off
+	GuestSilent  bool        `json:"guestSilent"`         // 12.1: packets arrive but are not played
+	GuestView    *viewReport `json:"guestView,omitempty"` // 13.0: what the friend's screen shows
+	GuestRumble  int         `json:"guestRumble"`
+	MediaRetries int         `json:"mediaRetries"`
 
 	Meeting string `json:"meeting"`
 
@@ -1096,6 +1097,7 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 				x.GuestAudio = msg.Audio
 				x.GuestMuted = msg.Muted
 				x.GuestSilent = msg.Audio && !msg.Muted && msg.Played != nil && !*msg.Played
+				x.GuestView = msg.View
 				x.GuestRumble = msg.Rumble
 			})
 		}
@@ -1627,7 +1629,7 @@ func (s *ownerSession) second() {
 		if time.Since(s.guestSeen) > 4*time.Second {
 			x.GuestPad = ""
 			x.GuestFocus = false
-			x.GuestAudio, x.GuestMuted, x.GuestSilent = false, false, false
+			x.GuestAudio, x.GuestMuted, x.GuestSilent, x.GuestView = false, false, false, nil
 			x.GuestRumble = 0
 		}
 		x.MediaRetries = s.mediaRetries

@@ -139,3 +139,26 @@ func TestPlayerStatus(t *testing.T) {
 		t.Fatal("other lines are ignored")
 	}
 }
+
+// 13.0: the counters of VTPlay become per-second rates for F3 and the owner
+func TestPlayerView(t *testing.T) {
+	a, ok := parsePlayerNums("VT9 stat path=gpu decoded=100 shown=90 superseded=10 fallbacks=0 p50=0.4 p95=2.5 p99=3 dec50=1.20 dec95=3.40 gap50=16.70 gap95=33.10")
+	if !ok || a.Shown != 90 || a.Dec50 != 1.2 || a.Gap95 != 33.1 || a.Present95 != 2.5 {
+		t.Fatal(a)
+	}
+	b := a
+	b.At = a.At.Add(time.Second)
+	b.Shown, b.Superseded = 148, 12
+	v, ok := b.view(&a)
+	if !ok || v.Shown != 58 || v.Dropped != 2 || v.DecodeMs != 1.2 || v.Gap50 != 16.7 {
+		t.Fatal(v)
+	}
+	if _, ok := parsePlayerNums("VT9 end path=gpu"); ok {
+		t.Fatal("only stat lines")
+	}
+	// an older VTPlay without the new fields still gives the counts
+	c, ok := parsePlayerNums("VT9 stat path=cpu decoded=5 shown=5 superseded=0 fallbacks=0 p50=1 p95=2 p99=3")
+	if !ok || c.Shown != 5 || c.Dec50 != 0 {
+		t.Fatal(c)
+	}
+}

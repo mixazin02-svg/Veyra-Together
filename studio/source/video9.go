@@ -22,8 +22,84 @@ func watchPlayer(r io.Reader, latest *atomic.Value) {
 		}
 		if line, ok := playerStatus(s.Text()); ok {
 			latest.Store(line)
+			if n, ok := parsePlayerNums(s.Text()); ok {
+				playerNow.Store(&n)
+			}
 		}
 	}
+}
+
+// playerNums (13.0): the counters of the newest "VT9 stat" line of VTPlay,
+// cumulative frame counts and per-second percentiles in ms.
+type playerNums struct {
+	At                         time.Time
+	Decoded, Shown, Superseded uint64
+	Present95, Dec50, Dec95    float64
+	Gap50, Gap95               float64
+}
+
+// playerNow: one VTPlay plays at a time on a guest
+var playerNow atomic.Pointer[playerNums]
+
+func parsePlayerNums(line string) (playerNums, bool) {
+	if !strings.HasPrefix(line, "VT9 stat ") {
+		return playerNums{}, false
+	}
+	n := playerNums{At: time.Now()}
+	for _, f := range strings.Fields(line[9:]) {
+		k, x, ok := strings.Cut(f, "=")
+		if !ok {
+			continue
+		}
+		var u uint64
+		var v float64
+		fmt.Sscan(x, &v)
+		fmt.Sscan(x, &u)
+		switch k {
+		case "decoded":
+			n.Decoded = u
+		case "shown":
+			n.Shown = u
+		case "superseded":
+			n.Superseded = u
+		case "p95":
+			n.Present95 = v
+		case "dec50":
+			n.Dec50 = v
+		case "dec95":
+			n.Dec95 = v
+		case "gap50":
+			n.Gap50 = v
+		case "gap95":
+			n.Gap95 = v
+		}
+	}
+	return n, true
+}
+
+// viewReport (13.0): what the guest's screen really shows, once a second,
+// for the guest's F3 and the owner's diagnostics.
+type viewReport struct {
+	Shown    float64 `json:"shown"`    // frames shown in the last second
+	Dropped  float64 `json:"dropped"`  // decoded but replaced by a newer one
+	DecodeMs float64 `json:"decodeMs"` // packet in -> frame out, median
+	ShowMs   float64 `json:"showMs"`   // decoded -> on screen, 95th percentile
+	Gap50    float64 `json:"gap50"`    // time between two shown frames
+	Gap95    float64 `json:"gap95"`
+}
+
+// view turns two samples a second apart into per-second rates.
+func (n playerNums) view(prev *playerNums) (viewReport, bool) {
+	if time.Since(n.At) > 3*time.Second {
+		return viewReport{}, false
+	}
+	v := viewReport{DecodeMs: n.Dec50, ShowMs: n.Present95, Gap50: n.Gap50, Gap95: n.Gap95}
+	if prev != nil && n.At.After(prev.At) && n.Shown >= prev.Shown && n.Superseded >= prev.Superseded {
+		sec := n.At.Sub(prev.At).Seconds()
+		v.Shown = float64(n.Shown-prev.Shown) / sec
+		v.Dropped = float64(n.Superseded-prev.Superseded) / sec
+	}
+	return v, true
 }
 
 func playerStatus(line string) (string, bool) {

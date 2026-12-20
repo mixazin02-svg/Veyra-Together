@@ -46,6 +46,17 @@ ColumnLayout {
             Stat { label: hub.tr("Разрывы (NACK)"); value: g.diag ? g.diag.gaps + " / " + g.diag.gapSkips : "—" }
             Stat { label: hub.tr("FEC восстановил"); value: hub.num(g.diag ? g.diag.fec : undefined) }
             Stat { label: hub.tr("Запросы ключевого кадра"); value: hub.num(g.diag ? g.diag.plis : undefined) }
+            // 13.0: what the screen really shows (VTPlay)
+            Stat { label: hub.tr("Показано, к/с"); value: hub.num(g.view ? g.view.shown : undefined); grade: g.view ? hub.grade(-g.view.shown, -55, -30) : "" }
+            Stat { label: hub.tr("Вытеснено, к/с"); value: hub.num(g.view ? g.view.dropped : undefined); grade: g.view ? hub.grade(g.view.dropped, 1, 5) : "" }
+            Stat { label: hub.tr("Декодирование"); value: hub.num(g.view && g.view.decodeMs ? g.view.decodeMs : undefined, " мс", 1); grade: g.view && g.view.decodeMs ? hub.grade(g.view.decodeMs, 8, 16) : "" }
+            Stat { label: hub.tr("До экрана P95"); value: hub.num(g.view ? g.view.showMs : undefined, " мс", 1) }
+            Stat { label: hub.tr("Интервал кадров"); value: g.view && g.view.gap50 ? hub.num(g.view.gap50, "", 1) + " / " + hub.num(g.view.gap95, hub.tr(" мс"), 1) : "—"; grade: g.view && g.view.gap50 ? hub.grade(g.view.gap95 / g.view.gap50, 1.6, 2.5) : "" }
+        }
+        LabelText {
+            visible: !!g.view
+            width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
+            text: hub.tr("Интервал кадров: обычный / 95-й процентиль. При 60 к/с ровная картинка — около 16,7 / 17 мс; если второе число вдвое больше, кадры приходят рывками. «Вытеснено» — кадры, которые не успели показать, потому что пришёл более новый.")
         }
         LabelText {
             visible: !!g.diag
@@ -72,6 +83,11 @@ ColumnLayout {
             Stat { label: "Xbox"; value: o.xbox || "—" }
             Stat { label: hub.tr("Ввод"); value: o.armed ? hub.tr("у друга") : hub.tr("у вас") }
             Stat { label: hub.tr("Последний ввод"); value: o.armed && o.inputAgeMs >= 0 ? hub.num(o.inputAgeMs, hub.tr(" мс назад")) : "—" }
+            // 13.0: what the friend's screen shows, reported by the friend's Together
+            Stat { label: hub.tr("У друга показано, к/с"); value: hub.num(o.guestView ? o.guestView.shown : undefined); grade: o.guestView ? hub.grade(-o.guestView.shown, -55, -30) : "" }
+            Stat { label: hub.tr("У друга вытеснено, к/с"); value: hub.num(o.guestView ? o.guestView.dropped : undefined); grade: o.guestView ? hub.grade(o.guestView.dropped, 1, 5) : "" }
+            Stat { label: hub.tr("У друга декодирование"); value: hub.num(o.guestView && o.guestView.decodeMs ? o.guestView.decodeMs : undefined, " мс", 1) }
+            Stat { label: hub.tr("У друга интервал кадров"); value: o.guestView && o.guestView.gap50 ? hub.num(o.guestView.gap50, "", 1) + " / " + hub.num(o.guestView.gap95, hub.tr(" мс"), 1) : "—"; grade: o.guestView && o.guestView.gap50 ? hub.grade(o.guestView.gap95 / o.guestView.gap50, 1.6, 2.5) : "" }
         }
         LabelText { visible: !!o.note; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim; text: hub.trGo(o.note || "") }
     }

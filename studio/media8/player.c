@@ -59,6 +59,28 @@ static void sample(int64_t us){
     ReleaseSRWLockExclusive(&sampleLock);
 }
 static int cmp64(const void *a,const void *b){int64_t x=*(const int64_t*)a,y=*(const int64_t*)b;return x<y?-1:x>y;}
+/* 13.0: decode time (packet in -> frame out) and the gap between two shown
+   frames, each kept like the latency samples for one second */
+typedef struct{int64_t v[SAMPLES];LONG n;SRWLOCK lock;}samples_t;
+static samples_t decodeUs={.lock=SRWLOCK_INIT},gapUs={.lock=SRWLOCK_INIT};
+static void keep(samples_t *s,int64_t us){
+    AcquireSRWLockExclusive(&s->lock);
+    if(s->n<SAMPLES)s->v[s->n++]=us;
+    ReleaseSRWLockExclusive(&s->lock);
+}
+static void pct(samples_t *s,double *p50,double *p95){
+    int64_t copy[SAMPLES];int n;
+    AcquireSRWLockExclusive(&s->lock);
+    n=s->n;memcpy(copy,s->v,n*sizeof(int64_t));s->n=0;
+    ReleaseSRWLockExclusive(&s->lock);
+    *p50=*p95=0;
+    if(n){qsort(copy,n,sizeof(int64_t),cmp64);*p50=copy[n*50/100]/1000.0;*p95=copy[n*95/100]/1000.0;}
+}
+static volatile LONG64 lastShownAt;
+static void shownNow(void){
+    const int64_t now=micros(),prev=InterlockedExchange64(&lastShownAt,now);
+    if(prev&&now-prev<1000000)keep(&gapUs,now-prev);
+}
 /* title bar: shown frames per second and median latency, set on the window thread */
 static volatile LONG titleFps,titleP50x10;
 static LONG lastShown;
@@ -78,8 +100,10 @@ static void report(const char *tag){
         InterlockedExchange(&titleP50x10,(LONG)(p50*10+.5));
         if(win)PostMessageW(win,WM_APP+2,0,0);
     }
-    fprintf(stderr,"VT9 %s path=%s decoded=%ld shown=%ld superseded=%ld fallbacks=%ld p50=%.2f p95=%.2f p99=%.2f\n",
-        tag,gpu&&!gpuDead?"gpu":"cpu",received,gpu&&!gpuDead?presented:painted,skipped,fallbacks,p50,p95,p99);
+    double d50,d95,g50,g95;
+    pct(&decodeUs,&d50,&d95);pct(&gapUs,&g50,&g95);
+    fprintf(stderr,"VT9 %s path=%s decoded=%ld shown=%ld superseded=%ld fallbacks=%ld p50=%.2f p95=%.2f p99=%.2f dec50=%.2f dec95=%.2f gap50=%.2f gap95=%.2f\n",
+        tag,gpu&&!gpuDead?"gpu":"cpu",received,gpu&&!gpuDead?presented:painted,skipped,fallbacks,p50,p95,p99,d50,d95,g50,g95);
     fflush(stderr);
 }
 
@@ -211,7 +235,7 @@ static DWORD WINAPI render(void *unused){
         AVFrame *f=latest;latest=NULL;int64_t at=latestAt;
         ReleaseSRWLockExclusive(&latestLock);
         if(!f)continue;
-        if(present(f)){InterlockedIncrement(&presented);sample(micros()-at);}
+        if(present(f)){InterlockedIncrement(&presented);sample(micros()-at);shownNow();}
         else{
             fprintf(stderr,"GPU presentation failed, continuing with CPU copy\n");
             InterlockedIncrement(&fallbacks);
@@ -275,11 +299,13 @@ static DWORD WINAPI decode(void *unused){
             if(avcodec_open2(c,codec,NULL)<0)return 5;
             stream=pkt->stream_index;
         }
+        const int64_t sentAt=micros();
         int sent=pkt->stream_index==stream?avcodec_send_packet(c,pkt):-1;
         av_packet_unref(pkt);
         if(sent<0)continue;
         while(avcodec_receive_frame(c,f)==0){
             noOutput=0;
+            keep(&decodeUs,micros()-sentAt); /* low delay: one packet in, its frame out */
             InterlockedIncrement(&received);
             if(micros()-lastReport>=1000000){report("stat");lastReport=micros();}
             if(f->width<2||f->height<2||f->width>2560||f->height>1440)return 7;
@@ -468,7 +494,7 @@ static LRESULT CALLBACK windowProc(HWND w,UINT m,WPARAM key,LPARAM lp){
             BITMAPINFO b={0};b.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
             b.bmiHeader.biWidth=width;b.bmiHeader.biHeight=-height;b.bmiHeader.biPlanes=1;b.bmiHeader.biBitCount=32;
             int left=(r.right-x)/2,top=(r.bottom-y)/2;
-            if(StretchDIBits(dc,left,top,x,y,0,0,width,height,front,&b,DIB_RGB_COLORS,SRCCOPY)>0)painted++;
+            if(StretchDIBits(dc,left,top,x,y,0,0,width,height,front,&b,DIB_RGB_COLORS,SRCCOPY)>0){painted++;shownNow();}
             ExcludeClipRect(dc,left,top,left+x,top+y);
         }
         InterlockedExchange(&pending,0);
