@@ -1,4 +1,4 @@
-Veyra Together 11.10.0 Alpha · Windows x64 · Veyra 2.2.6 NVIDIA
+Veyra Together 11.10.1 Alpha · Windows x64 · Veyra 2.2.6 NVIDIA
 
 С версии 10.5 Together не использует WebView2: всё — на экранах самой Veyra.
 Распакуйте весь ZIP на локальный диск, например в C:\Games\VT106.

@@ -262,6 +262,48 @@ func TestFriendCode(t *testing.T) {
 	}
 }
 
+// 11.10.1: a knocker that came up under a temporary id (the old
+// connection still held the inbox) takes the inbox back once it is free,
+// and friend requests to its code arrive again.
+func TestFriendInboxReclaim(t *testing.T) {
+	fakePeerJS(t)
+	old := reclaimEvery
+	reclaimEvery = 200 * time.Millisecond
+	t.Cleanup(func() { reclaimEvery = old })
+	stale, err := dialPeerJS(context.Background(), inboxID("K7QM4XHT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &testFriends{me: "Миша", code: "K7QM4XHT"}
+	b := &testFriends{me: "Петя", code: "BBBBBBBB"}
+	ha, hb := testHub(a), testHub(b)
+	ha.start()
+	hb.start()
+	defer ha.stop()
+	defer hb.stop()
+	state := func(h *callHub) (bool, bool) { h.mu.Lock(); defer h.mu.Unlock(); return h.online, h.inbox }
+	waitFor(t, "online without the inbox", 3*time.Second, func() bool { on, _ := state(ha); on2, _ := state(hb); return on && on2 })
+	if _, in := state(ha); in {
+		t.Fatal("the inbox is still held")
+	}
+	time.Sleep(500 * time.Millisecond)
+	if on, in := state(ha); !on || in {
+		t.Fatal("reclaimed a held inbox", on, in)
+	}
+	stale.close()
+	waitFor(t, "the inbox is reclaimed", 3*time.Second, func() bool { on, in := state(ha); return on && in })
+	hb.request("K7QM-4XHT")
+	waitFor(t, "the request arrives", 3*time.Second, func() bool { ha.mu.Lock(); defer ha.mu.Unlock(); return len(ha.requests) == 1 })
+	ha.answer(ha.requests[0].Conn, true)
+	waitFor(t, "both are friends", 3*time.Second, func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return len(a.list) == 1 && len(b.list) == 1
+	})
+}
+
 type viewMap map[string]any
 
 func (v viewMap) get(k string) string { s, _ := v[k].(string); return s }

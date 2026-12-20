@@ -259,7 +259,7 @@ func (h *callHub) loop(ctx context.Context) {
 		h.mu.Lock()
 		h.pj, h.online, h.inbox, h.lastErr = pj, true, inbox, ""
 		h.mu.Unlock()
-		h.serve(ctx, pj)
+		pj = h.serve(ctx, pj)
 		pj.close()
 		h.mu.Lock()
 		h.pj, h.online = nil, false
@@ -268,23 +268,60 @@ func (h *callHub) loop(ctx context.Context) {
 	}
 }
 
-// serve knocks and reads answers until the connection ends.
-func (h *callHub) serve(ctx context.Context, pj *peerJS) {
+// reclaimEvery: how often a knocker without its inbox asks for it again.
+// 11.10.1: after a restart or an update the server still holds the old
+// connection for a while, so the new one came up under a temporary id and
+// friend requests to this code went nowhere until Together was restarted.
+var reclaimEvery = 30 * time.Second
+
+// serve knocks and reads answers until the connection ends; the
+// connection it returns is the one in use at the end (a reclaimed inbox
+// replaces the temporary one).
+func (h *callHub) serve(ctx context.Context, pj *peerJS) *peerJS {
 	tick := time.NewTicker(knockEvery)
 	defer tick.Stop()
+	reclaim := time.NewTicker(reclaimEvery)
+	defer reclaim.Stop()
 	h.knock(pj)
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return pj
 		case <-pj.done:
-			return
+			return pj
 		case <-tick.C:
 			h.knock(pj)
 		case m := <-pj.in:
 			h.handle(pj, m)
+		case <-reclaim.C:
+			if np := h.reclaimInbox(ctx); np != nil {
+				old := pj
+				pj = np
+				old.close()
+				h.knock(pj)
+			}
 		}
 	}
+}
+
+// reclaimInbox takes the inbox id once its old holder is gone.
+func (h *callHub) reclaimInbox(ctx context.Context) *peerJS {
+	h.mu.Lock()
+	has := h.inbox
+	h.mu.Unlock()
+	if has {
+		return nil
+	}
+	_, _, code := h.friendsFn()
+	np, err := dialPeerJS(ctx, inboxID(code))
+	if err != nil {
+		return nil
+	}
+	logEvent("friends: inbox reclaimed")
+	h.mu.Lock()
+	h.pj, h.inbox = np, true
+	h.mu.Unlock()
+	return np
 }
 
 // knock asks each friend's rooms whether someone is there.
