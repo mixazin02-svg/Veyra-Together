@@ -59,6 +59,9 @@ func TestOwnerLiveQuality(t *testing.T) {
 	if len(in) != 0 {
 		t.Fatal("unknown requests are dropped")
 	}
+	if v := videoChoice(ownerCommand{Height: 1080, FPS: 120, Rate: 40}); v.FPS != 120 { // 13.0
+		t.Fatal(v)
+	}
 	if v := videoChoice(ownerCommand{Height: 900, FPS: 45, Rate: 500, Source: "x"}); v.Height != 1080 || v.FPS != 60 || v.Rate != 20 || v.Source != "frame" || v.Manual {
 		t.Fatal("defaults for bad values", v)
 	}

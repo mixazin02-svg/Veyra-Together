@@ -101,7 +101,7 @@ type ownerCommand struct {
 	On     *bool  `json:"on"`
 	Invite bool   `json:"invite"` // owner-start: VC3 instead of a PeerJS room
 	Code   string `json:"code"`   // owner-reply: the guest's VR3 answer
-	FPS    int    `json:"fps"`    // 10.5: 30 or 60
+	FPS    int    `json:"fps"`    // 10.5: 30 or 60; 13.0: or 120
 	Auto   *bool  `json:"auto"`   // 10.5: automatic quality (default on)
 	Slot   *int   `json:"slot"`   // owner-oberon: the friend's player number
 	// 11.0: the quality profile; the guest's wait for lost packets follows it
@@ -265,7 +265,7 @@ func (o *nativeOwner) command(raw []byte) []byte {
 type ownerConfig struct {
 	Route  string
 	Height int
-	FPS    int // 10.5: 30 or 60 (0 = 60)
+	FPS    int // 10.5: 30, 60 or (13.0) 120 (0 = 60)
 	Rate   int
 	Source string
 	Manual bool            // 10.5: automatic quality off
@@ -287,8 +287,8 @@ func videoChoice(c ownerCommand) ownerConfig {
 	if c.Height == 720 || c.Height == 1440 {
 		v.Height = c.Height
 	}
-	if c.FPS == 30 {
-		v.FPS = 30
+	if c.FPS == 30 || c.FPS == 120 { // 13.0: 120 for Veyra with frame generation
+		v.FPS = c.FPS
 	}
 	if c.Rate >= 3 && c.Rate <= 150 {
 		v.Rate = c.Rate
