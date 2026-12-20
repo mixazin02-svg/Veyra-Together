@@ -181,10 +181,7 @@ func (o *nativeOwner) command(raw []byte) []byte {
 	case "owner-pad":
 		return ownerPadJSON() // 10.6: what reached this PC from the friend (padview.go)
 	case "owner-start":
-		route := "auto"
-		if c.Route == "lan" || c.Route == "turn" {
-			route = c.Route
-		}
+		route := validRoute(c.Route)
 		v := videoChoice(c)
 		o.start(ownerConfig{Route: route, Height: v.Height, FPS: v.FPS, Rate: v.Rate, Source: v.Source, Manual: v.Manual, Profile: v.Profile, Codec: v.Codec, Invite: c.Invite})
 	case "owner-set":
@@ -235,10 +232,7 @@ func (o *nativeOwner) command(raw []byte) []byte {
 			})
 			break
 		}
-		route := "auto"
-		if c.Route == "lan" || c.Route == "turn" {
-			route = c.Route
-		}
+		route := validRoute(c.Route)
 		v := videoChoice(c)
 		o.start(ownerConfig{Route: route, Height: v.Height, FPS: v.FPS, Rate: v.Rate, Source: v.Source, Manual: v.Manual, Profile: v.Profile, Codec: v.Codec, Code: friendRoom(f.Key), Secret: f.Key, Friend: f.Name, Since: time.Now()})
 	case "owner-stop":
@@ -359,6 +353,11 @@ func (o *nativeOwner) startRun(cfg ownerConfig, previous *uint64) {
 		o.update(func(s *ownerState) { s.Error = "VeyraLink не запущен." })
 		return
 	}
+	if cfg.Route == "tailscale" && !tailscaleHere() {
+		o.update(func(s *ownerState) { s.Error = noTailscale })
+		return
+	}
+	tailscaleOnly.Store(cfg.Route == "tailscale") // 13.1 (tailscale.go)
 	o.mu.Lock()
 	if previous != nil && o.run != *previous {
 		o.mu.Unlock()
@@ -549,6 +548,7 @@ func ownerPC(cfg ownerConfig) (*rtc.PeerConnection, error) {
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(fastLoopback)
+	applyRoute(&se) // 13.1: the «Tailscale» choice (tailscale.go)
 	c := rtc.Configuration{ICEServers: ownerICE(cfg)}
 	if cfg.Route == "turn" {
 		c.ICETransportPolicy = rtc.ICETransportPolicyRelay // 10.5: as the guest's TURN
@@ -1336,7 +1336,7 @@ func (s *ownerSession) startVideo() {
 	if fps == 0 {
 		fps = 60
 	}
-	req := vidRequest{Op: "host", LAN: s.cfg.Route == "lan", Codec: sendCodec(s.cfg.Codec, s.hevc), HWND: veyraWindow(), Rate: s.cfg.Rate, Height: s.cfg.Height, FPS: fps, RTP: true, Live: true, Render: s.cfg.Source == "frame", Adaptive: !s.cfg.Manual, FEC: s.fec}
+	req := vidRequest{Op: "host", LAN: hostOnly(s.cfg.Route), Codec: sendCodec(s.cfg.Codec, s.hevc), HWND: veyraWindow(), Rate: s.cfg.Rate, Height: s.cfg.Height, FPS: fps, RTP: true, Live: true, Render: s.cfg.Source == "frame", Adaptive: !s.cfg.Manual, FEC: s.fec}
 	if s.av1 && (s.cfg.Codec == "auto" || s.cfg.Codec == codecAV1) && s.mediaRetries == 0 {
 		req.Codec = codecAV1
 	}
@@ -1535,7 +1535,7 @@ func (s *ownerSession) startFast() {
 		return true
 	}
 	b := current
-	req := fastRequest{Op: "host", ICE: ownerICE(s.cfg), LAN: s.cfg.Route == "lan", Relay: s.cfg.Route == "turn"}
+	req := fastRequest{Op: "host", ICE: ownerICE(s.cfg), LAN: hostOnly(s.cfg.Route), Relay: s.cfg.Route == "turn"}
 	go func() {
 		defer guard("owner-fast")
 		b.fastLink(ctx, req, emit, in)

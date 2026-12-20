@@ -460,6 +460,9 @@ func TestJitterAndPath(t *testing.T) {
 		{relay, "203.0.113.7", srflx, "198.51.100.2", "turn"},
 		{srflx, "198.51.100.1", srflx, "198.51.100.2", "p2p"},
 		{host, "192.168.1.5", host, "198.51.100.2", "p2p"},
+		{host, "100.101.7.3", host, "100.88.12.40", "tailscale"},
+		{rtc.ICECandidateTypePrflx, "fd7a:115c:a1e0::12", host, "fd7a:115c:a1e0::9", "tailscale"},
+		{host, "100.101.7.3", srflx, "198.51.100.2", "p2p"},
 	}
 	for _, c := range cases {
 		if got := pathOf(c.lt, c.la, c.rt, c.ra); got != c.want {

@@ -188,10 +188,7 @@ func (g *nativeGuest) command(raw []byte) []byte {
 			})
 			break
 		}
-		route := "auto"
-		if c.Route == "lan" || c.Route == "turn" {
-			route = c.Route
-		}
+		route := validRoute(c.Route)
 		friendCalls.want(f.Key) // 11.3: the friend's app shows "хочет поиграть"
 		g.start(guestConfig{Code: friendRoom(f.Key), Route: route, GPU: c.GPU, Secret: f.Key, Friend: f.Name, Since: time.Now()})
 	case "start":
@@ -200,10 +197,7 @@ func (g *nativeGuest) command(raw []byte) []byte {
 			g.update(func(s *guestState) { s.Error = err.Error() })
 			break
 		}
-		route := "auto"
-		if c.Route == "lan" || c.Route == "turn" {
-			route = c.Route
-		}
+		route := validRoute(c.Route)
 		g.start(guestConfig{Code: code, Invite: vc3, Route: route, GPU: c.GPU})
 	case "stop":
 		g.stop("Сеанс завершён.")
@@ -456,6 +450,11 @@ func (g *nativeGuest) updateRun(run uint64, f func(*guestState)) {
 
 func (g *nativeGuest) start(cfg guestConfig) { g.startRun(cfg, nil) }
 func (g *nativeGuest) startRun(cfg guestConfig, previous *uint64) {
+	if cfg.Route == "tailscale" && !tailscaleHere() {
+		g.update(func(s *guestState) { s.Error = noTailscale })
+		return
+	}
+	tailscaleOnly.Store(cfg.Route == "tailscale") // 13.1 (tailscale.go)
 	g.watchPads()
 	g.mu.Lock()
 	if previous != nil && g.run != *previous {
@@ -591,7 +590,7 @@ func resumeProofHex(secret, who, prints string) string {
 }
 
 func guestICE(cfg guestConfig) []rtc.ICEServer {
-	if cfg.Route == "lan" {
+	if hostOnly(cfg.Route) {
 		return nil
 	}
 	if cfg.Route == "turn" {
@@ -626,6 +625,7 @@ func guestPC(cfg guestConfig) (*rtc.PeerConnection, error) {
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(fastLoopback)
+	applyRoute(&se) // 13.1: the «Tailscale» choice (tailscale.go)
 	if cfg.Code == "" && cfg.Invite != "" {
 		// VC3: ICE starts with the answer, while the owner may still be
 		// pasting it; Pion would give up after 30 s of checks. A lost link
@@ -1587,7 +1587,7 @@ func (s *guestSession) startFast(offer string) {
 	}
 	go func() {
 		defer guard("guest-fast")
-		current.fastLink(ctx, fastRequest{Op: "guest", SDP: offer, ICE: guestICE(s.cfg), LAN: s.cfg.Route == "lan", Relay: s.cfg.Route == "turn"}, emit, in)
+		current.fastLink(ctx, fastRequest{Op: "guest", SDP: offer, ICE: guestICE(s.cfg), LAN: hostOnly(s.cfg.Route), Relay: s.cfg.Route == "turn"}, emit, in)
 		s.post(func() {
 			if s.fastIn == in {
 				s.fastIn, s.fastOpen = nil, false
@@ -1734,7 +1734,7 @@ func (s *guestSession) startRTP(sdp string) {
 		if s.cfg.Route == "turn" {
 			relay = s.cfg.ICE // 10.5: the video stays on the relay too
 		}
-		receiveNativeRTP(ctx, current, sdp, s.cfg.GPU, s.cfg.Route == "lan", relay, emit)
+		receiveNativeRTP(ctx, current, sdp, s.cfg.GPU, hostOnly(s.cfg.Route), relay, emit)
 	}()
 }
 

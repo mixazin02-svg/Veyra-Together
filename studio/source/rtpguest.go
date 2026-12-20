@@ -144,6 +144,7 @@ func rtpGuestWithConfig(local bool, cfg rtc.Configuration) (*rtc.PeerConnection,
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
+	applyRoute(&se) // 13.1: the «Tailscale» choice (tailscale.go)
 	if rtpGuestSettings != nil {
 		rtpGuestSettings(&se)
 	}
@@ -685,6 +686,9 @@ func icePath(pc *rtc.PeerConnection) string {
 func pathOf(lt rtc.ICECandidateType, la string, rt rtc.ICECandidateType, ra string) string {
 	if lt == rtc.ICECandidateTypeRelay || rt == rtc.ICECandidateTypeRelay {
 		return "turn"
+	}
+	if isTailscaleAddr(la) && isTailscaleAddr(ra) {
+		return "tailscale" // 13.1: through the tailnet (tailscale.go)
 	}
 	private := func(a string) bool {
 		ip := net.ParseIP(a)

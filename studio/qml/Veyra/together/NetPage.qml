@@ -11,10 +11,10 @@ ColumnLayout {
     SectionCard {
         objectName: "netRoute"
         title: hub.tr("Маршрут")
-        hint: hub.tr("Интернет: прямое соединение (P2P), встреча через сервер PeerJS. Локальная сеть: оба ПК в одной сети. TURN: через ретранслятор, когда прямое соединение не проходит.")
+        hint: hub.tr("Интернет: прямое соединение (P2P), встреча через сервер PeerJS. Локальная сеть: оба ПК в одной сети. TURN: через ретранслятор, когда прямое соединение не проходит. Tailscale: только через вашу сеть Tailscale, когда он включён на обоих ПК; при «Интернете» Tailscale тоже выбирается сам, если доступен.")
         Choice {
             label: hub.tr("Сеть")
-            options: [{ v: "auto", t: hub.tr("Интернет") }, { v: "lan", t: hub.tr("Локальная сеть") }, { v: "turn", t: "TURN" }]
+            options: [{ v: "auto", t: hub.tr("Интернет") }, { v: "lan", t: hub.tr("Локальная сеть") }, { v: "turn", t: "TURN" }, { v: "tailscale", t: "Tailscale" }]
             current: hub.owning ? hub.ownRoute : hub.guestRoute
             onPicked: v => { hub.ownRoute = v; hub.guestRoute = v }
         }

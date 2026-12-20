@@ -71,11 +71,12 @@ GridLayout {
                 leftPadding: 16
                 onAccepted: connectBtn.clicked()
             }
-            Row {
+            Flow {
+                width: parent.width
                 spacing: 6
-                LabelText { text: hub.tr("Сеть"); color: hub.dim; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter; rightPadding: 6 }
+                LabelText { text: hub.tr("Сеть"); color: hub.dim; font.pixelSize: 13; height: 32; verticalAlignment: Text.AlignVCenter; rightPadding: 6 }
                 Repeater {
-                    model: [{ v: "auto", t: hub.tr("Интернет") }, { v: "lan", t: hub.tr("Локальная сеть") }, { v: "turn", t: "TURN" }]
+                    model: [{ v: "auto", t: hub.tr("Интернет") }, { v: "lan", t: hub.tr("Локальная сеть") }, { v: "turn", t: "TURN" }, { v: "tailscale", t: "Tailscale" }]
                     Btn { flat: hub.guestRoute !== modelData.v; text: modelData.t; implicitHeight: 32; onClicked: hub.guestRoute = modelData.v }
                 }
             }

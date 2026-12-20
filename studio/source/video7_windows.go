@@ -76,6 +76,7 @@ func mediaPCStamped(local, lan bool, codec string, fec *fecEncoder, pace *pacer,
 	ir.Add(stamp)
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
+	applyRoute(&se) // 13.1: the «Tailscale» choice (tailscale.go)
 	config := mediaConfig(lan, relay)
 	pc, e := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(config)
 	if e != nil {

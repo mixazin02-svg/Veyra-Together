@@ -18,7 +18,7 @@ GridLayout {
             visible: !hub.ownLive
             anchors.fill: parent; anchors.margins: 20; spacing: 10
             LabelText { text: hub.tr("Перед комнатой"); color: hub.dim; font.pixelSize: 13 }
-            Choice { label: hub.tr("Сеть"); options: [{ v: "auto", t: hub.tr("Интернет") }, { v: "lan", t: hub.tr("Локальная сеть") }, { v: "turn", t: "TURN" }]; current: hub.ownRoute; onPicked: v => hub.ownRoute = v }
+            Choice { label: hub.tr("Сеть"); options: [{ v: "auto", t: hub.tr("Интернет") }, { v: "lan", t: hub.tr("Локальная сеть") }, { v: "turn", t: "TURN" }, { v: "tailscale", t: "Tailscale" }]; current: hub.ownRoute; onPicked: v => hub.ownRoute = v }
             TurnSetup { visible: hub.ownRoute === "turn"; width: parent.width; label: hub.ow.turn || "" }
             OwnerControls { width: parent.width }
             Btn {

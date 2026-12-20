@@ -65,6 +65,7 @@ func fastPC(servers []rtc.ICEServer, lan, relay bool) (*rtc.PeerConnection, erro
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(fastLoopback)
+	applyRoute(&se) // 13.1: the «Tailscale» choice (tailscale.go)
 	cfg := rtc.Configuration{ICEServers: ice}
 	if relay {
 		cfg.ICETransportPolicy = rtc.ICETransportPolicyRelay

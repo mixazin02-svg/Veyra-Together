@@ -179,6 +179,7 @@ func nativePC(local bool) (*rtc.PeerConnection, error) {
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
+	applyRoute(&se) // 13.1: the «Tailscale» choice (tailscale.go)
 	se.SetNetworkTypes([]rtc.NetworkType{rtc.NetworkTypeUDP4, rtc.NetworkTypeUDP6})
 	return rtc.NewAPI(rtc.WithSettingEngine(se)).NewPeerConnection(config)
 }
