@@ -36,6 +36,7 @@ type playerNums struct {
 	Decoded, Shown, Superseded uint64
 	Present95, Dec50, Dec95    float64
 	Gap50, Gap95               float64
+	Paced                      bool // 13.0: VTPlay shows one frame per refresh
 }
 
 // playerNow: one VTPlay plays at a time on a guest
@@ -72,6 +73,8 @@ func parsePlayerNums(line string) (playerNums, bool) {
 			n.Gap50 = v
 		case "gap95":
 			n.Gap95 = v
+		case "pace":
+			n.Paced = u == 1
 		}
 	}
 	return n, true
@@ -86,6 +89,33 @@ type viewReport struct {
 	ShowMs   float64 `json:"showMs"`   // decoded -> on screen, 95th percentile
 	Gap50    float64 `json:"gap50"`    // time between two shown frames
 	Gap95    float64 `json:"gap95"`
+	Paced    bool    `json:"paced,omitempty"` // 13.0: «Плавный показ» is on
+}
+
+// slowDecoder (13.0) reads the friend's reports: a median decode time that
+// stays above most of a frame's time means the friend's decoder, not the
+// network, holds the picture back. A smaller picture helps there; a lower
+// bitrate would not. At most one step a minute.
+type slowDecoder struct {
+	run  int
+	last time.Time
+}
+
+func (d *slowDecoder) report(v *viewReport, now time.Time) bool {
+	if v == nil || v.DecodeMs <= 0 || v.Shown+v.Dropped < 20 {
+		d.run = 0
+		return false
+	}
+	if v.DecodeMs < 0.85*1000/(v.Shown+v.Dropped) {
+		d.run = 0
+		return false
+	}
+	d.run++
+	if d.run < 5 || (!d.last.IsZero() && now.Sub(d.last) < time.Minute) {
+		return false
+	}
+	d.run, d.last = 0, now
+	return true
 }
 
 // view turns two samples a second apart into per-second rates.
@@ -93,7 +123,7 @@ func (n playerNums) view(prev *playerNums) (viewReport, bool) {
 	if time.Since(n.At) > 3*time.Second {
 		return viewReport{}, false
 	}
-	v := viewReport{DecodeMs: n.Dec50, ShowMs: n.Present95, Gap50: n.Gap50, Gap95: n.Gap95}
+	v := viewReport{DecodeMs: n.Dec50, ShowMs: n.Present95, Gap50: n.Gap50, Gap95: n.Gap95, Paced: n.Paced}
 	if prev != nil && n.At.After(prev.At) && n.Shown >= prev.Shown && n.Superseded >= prev.Superseded {
 		sec := n.At.Sub(prev.At).Seconds()
 		v.Shown = float64(n.Shown-prev.Shown) / sec
@@ -393,6 +423,15 @@ func (l *liveState) apply(u vidRequest, now time.Time) liveAction {
 			return liveRestart
 		}
 		return l.rateAction()
+	case "slow":
+		// 13.0: the friend's decoder is behind (slowDecoder): a smaller
+		// picture at the same limit, with automatic quality only.
+		if l.auto && l.tier.force(1, now) {
+			cur := l.tier.current()
+			l.height, l.fps = cur.height, cur.fps
+			return liveRestart
+		}
+		return liveNone
 	case "up":
 		lim := min(l.cap, l.rate.limit*10/6+1)
 		l.rate.limit, l.rate.rate = lim, lim

@@ -69,6 +69,19 @@ func TestTierLive(t *testing.T) {
 	if a := l.apply(vidRequest{Op: "set", Height: 900, FPS: 60, Rate: 20}, now); a != liveNone || l.height != 720 {
 		t.Fatal("a bad request changes nothing")
 	}
+	// 13.0: the friend's decoder is behind: one tier smaller with automatic
+	// quality, the limit unchanged; nothing in manual mode.
+	{
+		r := netControl{rate: 20, limit: 20}
+		m := &liveState{height: 1080, fps: 60, auto: true, cap: 20, rate: &r, tier: newTierControl(1080, 60, codecH264, now)}
+		if a := m.apply(vidRequest{Op: "slow"}, now); a != liveRestart || m.height != 720 || m.fps != 60 || r.limit != 20 {
+			t.Fatalf("slow: %v %dp%d limit %d", a, m.height, m.fps, r.limit)
+		}
+		m.auto = false
+		if a := m.apply(vidRequest{Op: "slow"}, now); a != liveNone || m.height != 720 {
+			t.Fatalf("slow in manual mode: %v %dp", a, m.height)
+		}
+	}
 	l.apply(vidRequest{Op: "set", Height: 1080, FPS: 60, Rate: 35, Adaptive: true}, now)
 	if a := l.apply(vidRequest{Op: "down"}, now); a != liveRestart || l.height != 720 || l.fps != 60 || rate.limit != 21 {
 		t.Fatal("down: a smaller picture and 60% of the limit", a, l.height, rate.limit)

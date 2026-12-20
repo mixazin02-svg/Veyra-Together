@@ -158,7 +158,50 @@ func TestPlayerView(t *testing.T) {
 	}
 	// an older VTPlay without the new fields still gives the counts
 	c, ok := parsePlayerNums("VT9 stat path=cpu decoded=5 shown=5 superseded=0 fallbacks=0 p50=1 p95=2 p99=3")
-	if !ok || c.Shown != 5 || c.Dec50 != 0 {
+	if !ok || c.Shown != 5 || c.Dec50 != 0 || c.Paced {
 		t.Fatal(c)
+	}
+	// 13.0: «Плавный показ» reaches the report.
+	p, _ := parsePlayerNums("VT9 stat path=gpu pace=1 decoded=5 shown=5 superseded=0")
+	if pv, ok := p.view(nil); !p.Paced || !ok || !pv.Paced {
+		t.Fatal(p, pv)
+	}
+}
+
+func TestSlowDecoder(t *testing.T) {
+	now := time.Now()
+	var d slowDecoder
+	slow := &viewReport{Shown: 55, Dropped: 5, DecodeMs: 15} // 60 frames: 16.7 ms each
+	fine := &viewReport{Shown: 60, DecodeMs: 4}
+	for i := 0; i < 4; i++ {
+		if d.report(slow, now) {
+			t.Fatalf("stepped after %d reports", i+1)
+		}
+	}
+	if d.report(fine, now) || d.run != 0 {
+		t.Fatal("a fast second must restart the count")
+	}
+	for i := 0; i < 4; i++ {
+		d.report(slow, now)
+	}
+	if !d.report(slow, now) {
+		t.Fatal("five slow seconds in a row must step down")
+	}
+	for i := 0; i < 5; i++ {
+		if d.report(slow, now.Add(30*time.Second)) {
+			t.Fatal("a second step within a minute")
+		}
+	}
+	// Still slow all along: the next step comes as soon as the minute is up.
+	if !d.report(slow, now.Add(61*time.Second)) {
+		t.Fatal("no step after a minute")
+	}
+	// No report, a stalled stream or no decode time: never a step.
+	for _, v := range []*viewReport{nil, {Shown: 5, DecodeMs: 80}, {Shown: 60}} {
+		for i := 0; i < 6; i++ {
+			if d.report(v, now.Add(5*time.Minute)) {
+				t.Fatalf("stepped on %+v", v)
+			}
+		}
 	}
 }

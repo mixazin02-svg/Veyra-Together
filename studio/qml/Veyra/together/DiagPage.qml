@@ -59,6 +59,15 @@ ColumnLayout {
             text: hub.tr("Интервал кадров: обычный / 95-й процентиль. При 60 к/с ровная картинка — около 16,7 / 17 мс; если второе число вдвое больше, кадры приходят рывками. «Вытеснено» — кадры, которые не успели показать, потому что пришёл более новый.")
         }
         LabelText {
+            // 13.0: jerky frames with the fast mode: suggest «Кадры: Плавнее»; say when it is on.
+            objectName: "diagSmooth"
+            visible: !!g.view && (g.view.paced || (g.view.gap50 > 0 && g.view.gap95 / g.view.gap50 >= 1.6 && g.view.dropped >= 1))
+            width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12
+            color: g.view && g.view.paced ? hub.dim : (hub.light ? "#9a6a00" : "#e8b64c")
+            text: g.view && g.view.paced ? hub.tr("Включён плавный показ: кадры выходят по одному на обновление экрана.")
+                                         : hub.tr("Кадры приходят рывками и вытесняют друг друга. Попробуйте «Видео и звук» → «Кадры: Плавнее» и подключитесь снова.")
+        }
+        LabelText {
             visible: !!g.diag
             width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
             text: hub.tr("Разрывы: сколько раз ждали повтор потерянного пакета / сколько так и не дождались (тогда просим ключевой кадр).")

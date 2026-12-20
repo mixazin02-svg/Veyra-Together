@@ -161,7 +161,7 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		return friends.command(raw) // 10.7 (friends.go)
 	}
 	switch c.Op {
-	case "pad-tune", "pad-reset", "server-save", "studio-read":
+	case "pad-tune", "pad-reset", "server-save", "smooth-save", "studio-read":
 		return g.configure(raw)
 	case "input-rate":
 		if c.Rate != nil {

@@ -11,6 +11,23 @@ ColumnLayout {
     SectionCard {
         title: hub.en ? "Viewing" : "Просмотр"
         Choice { label: hub.en ? "Decoder" : "Декодер"; enabled: !hub.guestLive; options: [{v:true,t:"GPU · AV1 / HEVC / AVC"},{v:false,t:"CPU · AVC"}]; current: hub.gpuPlayback; onPicked: v => hub.gpuPlayback = v }
+        // 13.0: VTPlay shows one frame per screen refresh instead of the newest at once.
+        Choice {
+            id: smoothShow
+            objectName: "smoothShow"
+            property bool on: hub.nativeGuest && !!hub.studioAction({op:"studio-read"}).smooth
+            label: hub.en ? "Frames" : "Кадры"
+            enabled: hub.gpuPlayback && hub.nativeGuest
+            options: [{v:false,t:hub.en ? "Fastest" : "Быстрее"},{v:true,t:hub.en ? "Smooth" : "Плавнее"}]
+            current: on
+            onPicked: v => { if (hub.studioAction({op:"smooth-save",smooth:v}).ok) on = v }
+        }
+        LabelText {
+            width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
+            visible: smoothShow.on || hub.guestLive
+            text: (smoothShow.on ? (hub.en ? "Smooth: up to two frames wait and leave one per screen refresh, so a network burst no longer skips frames. About one frame more delay. GPU decoder only." : "Плавнее: до двух кадров ждут и выходят по одному на обновление экрана, рывки сети не съедают кадры. Задержка — примерно на кадр больше. Только с декодером GPU.") + " " : "")
+                + (hub.guestLive ? (hub.en ? "Takes effect from the next connection." : "Действует со следующего подключения.") : "")
+        }
         Choice { label: hub.en ? "Controls" : "Панели"; options: [{v:false,t:hub.en ? "Full" : "Полные"},{v:true,t:hub.en ? "Compact" : "Компактные"}]; current: hub.compact; onPicked: v => { hub.compact = v; hub.barHidden = v } }
         Choice { label: "F3"; options: [{v:true,t:hub.en ? "Show stats" : "Статистика"},{v:false,t:hub.en ? "Hide" : "Скрыть"}]; current: hub.gameHud; onPicked: v => hub.gameHud = v }
     }

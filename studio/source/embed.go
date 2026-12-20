@@ -52,5 +52,9 @@ func playerArgs8(mode string, parent uintptr, codec string) []string {
 	if parent != 0 {
 		args = append(args, "parent="+strconv.FormatUint(uint64(parent), 10))
 	}
+	// 13.0: «Плавный показ» (GPU output only; VTPlay ignores it otherwise).
+	if mode == "gpu" && loadStudio().Smooth {
+		args = append(args, "pace")
+	}
 	return args
 }

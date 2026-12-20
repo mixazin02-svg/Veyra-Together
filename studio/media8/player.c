@@ -7,6 +7,9 @@
 // one queued frame, the newest decoded frame wins); "gdi" D3D11VA decode with
 // the earlier CPU copy and GDI painting; "check"/"checkgpu" are self-tests.
 // Any GPU presentation failure falls back to the CPU copy and GDI painting.
+// 13.0 "pace" (GPU path): smooth showing. Up to two decoded frames wait and
+// leave one per screen refresh, so a network burst no longer replaces frames
+// unseen; a queue that stays full for half a second drops one to catch up.
 // Once a second a line "VT9 ..." with counters and decode->present latency
 // percentiles is written to stderr.
 #define COBJMACROS
@@ -41,8 +44,9 @@ static ID3D11VideoProcessorEnumerator *procEnum;
 static int procW,procH,procFmt,outW,outH;
 static volatile LONG resized,gpuDead;
 static SRWLOCK latestLock=SRWLOCK_INIT;
-static AVFrame *latest;                /* newest decoded D3D11 frame not yet presented */
-static int64_t latestAt;
+static AVFrame *queue[2];              /* decoded D3D11 frames not yet presented, oldest first */
+static int64_t queueAt[2];
+static int queued,pace,fullFor;        /* pace: two frames wait (13.0); else the newest wins */
 
 static int64_t micros(void){
     LARGE_INTEGER t,f;QueryPerformanceCounter(&t);QueryPerformanceFrequency(&f);
@@ -102,8 +106,8 @@ static void report(const char *tag){
     }
     double d50,d95,g50,g95;
     pct(&decodeUs,&d50,&d95);pct(&gapUs,&g50,&g95);
-    fprintf(stderr,"VT9 %s path=%s decoded=%ld shown=%ld superseded=%ld fallbacks=%ld p50=%.2f p95=%.2f p99=%.2f dec50=%.2f dec95=%.2f gap50=%.2f gap95=%.2f\n",
-        tag,gpu&&!gpuDead?"gpu":"cpu",received,gpu&&!gpuDead?presented:painted,skipped,fallbacks,p50,p95,p99,d50,d95,g50,g95);
+    fprintf(stderr,"VT9 %s path=%s pace=%d decoded=%ld shown=%ld superseded=%ld fallbacks=%ld p50=%.2f p95=%.2f p99=%.2f dec50=%.2f dec95=%.2f gap50=%.2f gap95=%.2f\n",
+        tag,gpu&&!gpuDead?"gpu":"cpu",pace&&gpu&&!gpuDead,received,gpu&&!gpuDead?presented:painted,skipped,fallbacks,p50,p95,p99,d50,d95,g50,g95);
     fflush(stderr);
 }
 
@@ -213,7 +217,7 @@ static int present(AVFrame *f){
     D3D11_VIDEO_PROCESSOR_STREAM stream={0};
     stream.Enable=TRUE;stream.pInputSurface=iv;
     if(FAILED(ID3D11VideoContext_VideoProcessorBlt(vc,proc,ov,0,1,&stream)))goto done;
-    HRESULT r=IDXGISwapChain1_Present(chain,0,0);
+    HRESULT r=IDXGISwapChain1_Present(chain,pace?1:0,0); /* pace: one frame per refresh */
     ok=SUCCEEDED(r)||r==DXGI_STATUS_OCCLUDED;
 done:
     if(ov)ID3D11VideoProcessorOutputView_Release(ov);
@@ -232,10 +236,18 @@ static DWORD WINAPI render(void *unused){
         if(!chain&&!createChain()){InterlockedExchange(&gpuDead,1);InterlockedIncrement(&fallbacks);continue;}
         if(waitable)WaitForSingleObject(waitable,100);
         AcquireSRWLockExclusive(&latestLock);
-        AVFrame *f=latest;latest=NULL;int64_t at=latestAt;
+        AVFrame *f=queue[0],*late=NULL;int64_t at=queueAt[0];
+        queue[0]=queue[1];queueAt[0]=queueAt[1];queue[1]=NULL;
+        if(queued)queued--;
+        /* 13.0: a frame still waiting after each refresh for half a second
+           is a steady extra frame of delay, not a burst: drop it. */
+        fullFor=queued?fullFor+1:0;
+        if(fullFor>=30){late=queue[0];queue[0]=NULL;queued=0;fullFor=0;}
+        const int more=queued>0;
         ReleaseSRWLockExclusive(&latestLock);
+        if(late){av_frame_free(&late);InterlockedIncrement(&skipped);}
         if(!f)continue;
-        if(present(f)){InterlockedIncrement(&presented);sample(micros()-at);shownNow();}
+        if(present(f)){InterlockedIncrement(&presented);sample(micros()-at);shownNow();if(more)SetEvent(fresh);}
         else{
             fprintf(stderr,"GPU presentation failed, continuing with CPU copy\n");
             InterlockedIncrement(&fallbacks);
@@ -250,7 +262,9 @@ static void handOver(AVFrame *f){
     AVFrame *ref=av_frame_alloc();
     if(!ref||av_frame_ref(ref,f)<0){av_frame_free(&ref);return;}
     AcquireSRWLockExclusive(&latestLock);
-    AVFrame *old=latest;latest=ref;latestAt=micros();
+    AVFrame *old=NULL;
+    if(queued>=(pace?2:1)){old=queue[0];queue[0]=queue[1];queueAt[0]=queueAt[1];queue[1]=NULL;queued--;}
+    queue[queued]=ref;queueAt[queued]=micros();queued++;
     ReleaseSRWLockExclusive(&latestLock);
     if(old){av_frame_free(&old);InterlockedIncrement(&skipped);}
     SetEvent(fresh);
@@ -548,6 +562,7 @@ int main(int argc,char **argv){
     if(!RegisterClassW(&wc))return 11;
     for(int i=3;i<argc;i++)
         if(!strncmp(argv[i],"parent=",7))parentWin=(HWND)(uintptr_t)_strtoui64(argv[i]+7,NULL,10);
+        else if(!strcmp(argv[i],"pace"))pace=1;
     if(parentWin&&!IsWindow(parentWin))parentWin=NULL;
     if(parentWin){
         /* hidden until Veyra gives it a place */

@@ -56,6 +56,7 @@ func (p padTuning) apply(st sdlState) (sdlState, zoneConfig) {
 type studioPrefs struct {
 	Pads   map[string]padTuning `json:"pads"`
 	Backup string               `json:"backup"`
+	Smooth bool                 `json:"smooth"` // 13.0: VTPlay paces frames to the screen
 }
 
 var prefs12 atomic.Pointer[studioPrefs]
@@ -97,6 +98,7 @@ func (g *nativeGuest) configure(raw []byte) []byte {
 	var c struct {
 		Op, Backup string
 		Slot       uint32
+		Smooth     bool
 		Tuning     padTuning
 	}
 	bad := []byte(`{"ok":false}`)
@@ -105,10 +107,10 @@ func (g *nativeGuest) configure(raw []byte) []byte {
 	}
 	prev := loadStudio()
 	if c.Op == "studio-read" {
-		b, _ := json.Marshal(map[string]any{"backup": prev.Backup})
+		b, _ := json.Marshal(map[string]any{"backup": prev.Backup, "smooth": prev.Smooth})
 		return b
 	}
-	next := &studioPrefs{Backup: prev.Backup, Pads: map[string]padTuning{}}
+	next := &studioPrefs{Backup: prev.Backup, Smooth: prev.Smooth, Pads: map[string]padTuning{}}
 	for k, v := range prev.Pads {
 		next.Pads[k] = v
 	}
@@ -119,6 +121,8 @@ func (g *nativeGuest) configure(raw []byte) []byte {
 			return bad
 		}
 		next.Backup = s
+	case "smooth-save":
+		next.Smooth = c.Smooth
 	case "pad-tune", "pad-reset":
 		g.mu.Lock()
 		key := ""

@@ -109,6 +109,25 @@ func TestStudio12Settings(t *testing.T) {
 	if _, ok := tuningFor(st); ok {
 		t.Fatal("reset")
 	}
+	// 13.0: «Плавный показ» is kept and reaches VTPlay with GPU output only.
+	if hasArg(playerArgs8("gpu", 0, codecH264), "pace") {
+		t.Fatal("pace before it was asked for")
+	}
+	if string(g.command([]byte(`{"op":"smooth-save","smooth":true}`))) != `{"ok":true}` {
+		t.Fatal("smooth-save")
+	}
+	prefs12.Store(nil)
+	if !loadStudio().Smooth || !hasArg(playerArgs8("gpu", 0, codecH264), "pace") || hasArg(playerArgs8("cpu", 0, codecH264), "pace") {
+		t.Fatal("smooth not kept", playerArgs8("gpu", 0, codecH264))
+	}
+	var read struct{ Smooth bool }
+	if json.Unmarshal(g.command([]byte(`{"op":"studio-read"}`)), &read) != nil || !read.Smooth {
+		t.Fatal("studio-read smooth")
+	}
+	g.command([]byte(`{"op":"smooth-save","smooth":false}`))
+	if loadStudio().Smooth {
+		t.Fatal("smooth off")
+	}
 	if !validServer("wss://host:123/a/") || validServer("ws://host/") || validServer("wss://user@host/") || validServer("wss://host/?x") {
 		t.Fatal("server validation")
 	}
@@ -155,4 +174,13 @@ func TestStudio12TierAtCeiling(t *testing.T) {
 	if c.current().height != 1440 {
 		t.Fatal("stuck at lower resolution")
 	}
+}
+
+func hasArg(args []string, a string) bool {
+	for _, x := range args {
+		if x == a {
+			return true
+		}
+	}
+	return false
 }

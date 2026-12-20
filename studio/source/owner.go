@@ -474,6 +474,7 @@ func clearOwnerInput() {
 type ownerSession struct {
 	meter     soundMeter
 	guestSeen time.Time
+	slow      slowDecoder // 13.0: the friend's decoder falls behind
 	o         *nativeOwner
 	run       uint64
 	cfg       ownerConfig
@@ -1103,6 +1104,15 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 				x.GuestView = msg.View
 				x.GuestRumble = msg.Rumble
 			})
+			if s.vt6 == "playing" && !s.cfg.Manual && s.videoIn != nil && s.slow.report(msg.View, time.Now()) {
+				s.o.updateRun(s.run, func(x *ownerState) {
+					x.Note = "У друга не успевает декодер — уменьшаем картинку."
+				})
+				select {
+				case s.videoIn <- vidRequest{Op: "slow"}:
+				default:
+				}
+			}
 		}
 		return
 	}
