@@ -39,6 +39,8 @@ type ownerState struct {
 	GuestPad     string `json:"guestPad"`
 	GuestFocus   bool   `json:"guestFocus"`
 	GuestAudio   bool   `json:"guestAudio"`
+	GuestMuted   bool   `json:"guestMuted"`  // 12.1: the guest turned its sound off
+	GuestSilent  bool   `json:"guestSilent"` // 12.1: packets arrive but are not played
 	GuestRumble  int    `json:"guestRumble"`
 	MediaRetries int    `json:"mediaRetries"`
 
@@ -1092,6 +1094,8 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 				x.GuestPad = msg.label()
 				x.GuestFocus = msg.Focus
 				x.GuestAudio = msg.Audio
+				x.GuestMuted = msg.Muted
+				x.GuestSilent = msg.Audio && !msg.Muted && msg.Played != nil && !*msg.Played
 				x.GuestRumble = msg.Rumble
 			})
 		}
@@ -1623,7 +1627,7 @@ func (s *ownerSession) second() {
 		if time.Since(s.guestSeen) > 4*time.Second {
 			x.GuestPad = ""
 			x.GuestFocus = false
-			x.GuestAudio = false
+			x.GuestAudio, x.GuestMuted, x.GuestSilent = false, false, false
 			x.GuestRumble = 0
 		}
 		x.MediaRetries = s.mediaRetries

@@ -85,6 +85,21 @@ Column {
             }
         }
     }
+    // 12.1: whether friend requests to this code can arrive right now
+    Row {
+        objectName: "friendInbox"
+        visible: hub.frLoaded
+        width: parent.width; spacing: 8
+        readonly property int st: !hub.fr.online ? 0 : hub.fr.inbox ? 2 : 1
+        Rectangle { width: 8; height: 8; radius: 4; y: 5; color: parent.st === 2 ? hub.mint : parent.st === 1 ? "#e0a33a" : hub.dim }
+        LabelText {
+            width: parent.width - 16; wrapMode: Text.Wrap; font.pixelSize: 12
+            color: parent.st === 2 ? hub.mintInk : hub.sub
+            text: parent.st === 2 ? hub.tr("В сети: запросы в друзья по вашему коду доходят")
+                : parent.st === 1 ? hub.tr("Восстанавливаю код у сервера встреч: запросы по нему пока не доходят, обычно это до минуты. Если открыта вторая копия Together, закройте её")
+                : hub.tr("Не в сети: нет связи с сервером встреч, запросы в друзья не доходят")
+        }
+    }
     LabelText {
         visible: !!hub.fr.callNote
         width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.mintInk

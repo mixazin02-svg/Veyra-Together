@@ -12,6 +12,53 @@ Item {
     id: p3
     readonly property bool modelReady: pad.status === Loader3D.Ready && !!pad.item && !!pad.item.pad && !!pad.item.pad.parts && pad.item.pad.parts.length > 0
     readonly property bool modelFailed: pad.status === Loader3D.Error || (pad.status === Loader3D.Ready && !modelReady)
+    // 12.1: the model loaded, but did the GPU draw it? A grab of the scene
+    // with no opaque pixel means a driver that renders nothing without an error.
+    property bool renderBlank: false
+    property bool renderChecked: false
+    property int probes: 0
+    property int lastProbe: -1
+    onModelChanged: { renderChecked = false; renderBlank = false; probes = 0 }
+    // counted in frames, not by a timer: it looks once 1.5 s of frames were drawn
+    FrameAnimation {
+        id: probeClock
+        property real since: 0
+        running: p3.modelReady && p3.visible && !p3.renderChecked && p3.width > 64 && p3.height > 40
+        onRunningChanged: since = 0
+        onTriggered: {
+            since += frameTime
+            if (since < 1.5) return
+            since = 0
+            v3.grabToImage(r => { probeImg.source = ""; probeImg.source = r.url }, Qt.size(96, 60))
+        }
+    }
+    Image {
+        id: probeImg
+        width: 96; height: 60; visible: false; cache: false; asynchronous: false
+        onStatusChanged: if (status === Image.Ready) probe.requestPaint()
+    }
+    Canvas {
+        id: probe
+        // painted only while it is drawn: nearly invisible, under the scene
+        width: 96; height: 60; opacity: 0.01; z: -1; enabled: false
+        onPaint: {
+            if (probeImg.status !== Image.Ready) return
+            const c = getContext("2d")
+            c.clearRect(0, 0, width, height)
+            c.drawImage(probeImg, 0, 0, width, height)
+            const d = c.getImageData(0, 0, width, height).data
+            let n = 0
+            for (let i = 3; i < d.length; i += 4) if (d[i] > 16) n++
+            probeImg.source = ""
+            p3.probes++
+            p3.lastProbe = n
+            // a pad covers hundreds of these pixels; two blank grabs in a row are the verdict
+            if (n >= 40) { p3.renderBlank = false; p3.renderChecked = true }
+            else if (p3.probes >= 2) { p3.renderBlank = true; p3.renderChecked = true; console.warn("Together 3D drew nothing on", GraphicsInfo.api, "- showing 2D") }
+        }
+    }
+    // 12.1: «Качество 3D» in the pad check: the low one has no shadows and less smoothing
+    readonly property bool lowQuality: hub.pad3dLow
     objectName: "pad3d"
     property string model: "series"  // PadView's names: series one x360 ps5 ps4 ps3 switch
     property var st: null             // padview.go: { b, ax, lt, rt }
@@ -168,13 +215,13 @@ Item {
         camera: cam
         environment: SceneEnvironment {
             backgroundMode: SceneEnvironment.Transparent
-            antialiasingMode: SceneEnvironment.MSAA
+            antialiasingMode: p3.lowQuality ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.High
             lightProbe: Texture { source: "pad3d/studio.hdr" }
             probeExposure: hub.light ? 0.9 : 0.7
         }
         PerspectiveCamera { id: cam; z: (p3.bare ? 300 : 330) / p3.zoom; fieldOfView: 30; clipNear: 5; clipFar: 2000 }
-        DirectionalLight { eulerRotation: Qt.vector3d(-42, -28, 0); brightness: 0.85; castsShadow: true; shadowMapQuality: Light.ShadowMapQualityHigh; shadowFactor: 30 }
+        DirectionalLight { eulerRotation: Qt.vector3d(-42, -28, 0); brightness: 0.85; castsShadow: !p3.lowQuality; shadowMapQuality: Light.ShadowMapQualityHigh; shadowFactor: 30 }
         DirectionalLight { eulerRotation: Qt.vector3d(-8, 145, 0); brightness: 0.28 }
         Node {
             id: turn

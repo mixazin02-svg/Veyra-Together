@@ -276,12 +276,24 @@ var reclaimEvery = 30 * time.Second
 
 // serve knocks and reads answers until the connection ends; the
 // connection it returns is the one in use at the end (a reclaimed inbox
-// replaces the temporary one).
+// replaces the temporary one). 12.1: the inbox is dialled in the
+// background, so knocks and answers are not held up meanwhile.
 func (h *callHub) serve(ctx context.Context, pj *peerJS) *peerJS {
 	tick := time.NewTicker(knockEvery)
 	defer tick.Stop()
 	reclaim := time.NewTicker(reclaimEvery)
 	defer reclaim.Stop()
+	got := make(chan *peerJS, 1)
+	trying := false
+	defer func() {
+		if trying { // a late reclaim is closed, not leaked
+			go func() {
+				if np := <-got; np != nil {
+					np.close()
+				}
+			}()
+		}
+	}()
 	h.knock(pj)
 	for {
 		select {
@@ -294,34 +306,35 @@ func (h *callHub) serve(ctx context.Context, pj *peerJS) *peerJS {
 		case m := <-pj.in:
 			h.handle(pj, m)
 		case <-reclaim.C:
-			if np := h.reclaimInbox(ctx); np != nil {
-				old := pj
-				pj = np
-				old.close()
-				h.knock(pj)
+			h.mu.Lock()
+			has := h.inbox
+			h.mu.Unlock()
+			if !has && !trying {
+				trying = true
+				_, _, code := h.friendsFn()
+				go func() {
+					np, err := dialPeerJS(ctx, inboxID(code))
+					if err != nil {
+						np = nil
+					}
+					got <- np
+				}()
 			}
+		case np := <-got:
+			trying = false
+			if np == nil {
+				continue
+			}
+			logEvent("friends: inbox reclaimed")
+			h.mu.Lock()
+			h.pj, h.inbox = np, true
+			h.mu.Unlock()
+			old := pj
+			pj = np
+			old.close()
+			h.knock(pj)
 		}
 	}
-}
-
-// reclaimInbox takes the inbox id once its old holder is gone.
-func (h *callHub) reclaimInbox(ctx context.Context) *peerJS {
-	h.mu.Lock()
-	has := h.inbox
-	h.mu.Unlock()
-	if has {
-		return nil
-	}
-	_, _, code := h.friendsFn()
-	np, err := dialPeerJS(ctx, inboxID(code))
-	if err != nil {
-		return nil
-	}
-	logEvent("friends: inbox reclaimed")
-	h.mu.Lock()
-	h.pj, h.inbox = np, true
-	h.mu.Unlock()
-	return np
 }
 
 // knock asks each friend's rooms whether someone is there.

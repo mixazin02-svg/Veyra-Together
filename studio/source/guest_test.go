@@ -135,10 +135,14 @@ func TestGuestAudio(t *testing.T) {
 	}
 	g.muted.Store(true)
 	time.Sleep(100 * time.Millisecond)
-	before := len(sinks[0].bytes())
+	before, rx, played := len(sinks[0].bytes()), s.audioRx.Load(), s.audioPkts.Load()
 	sendFor(400 * time.Millisecond)
 	if after := len(sinks[0].bytes()); after != before {
 		t.Fatalf("mute still writes: %d → %d", before, after)
+	}
+	// 12.1: muted packets still count as received, not as played
+	if s.audioRx.Load() <= rx || s.audioPkts.Load() != played {
+		t.Fatalf("muted: received %d → %d, played %d → %d", rx, s.audioRx.Load(), played, s.audioPkts.Load())
 	}
 	g.muted.Store(false)
 	g.volume.Store(35)

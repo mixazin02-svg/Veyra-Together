@@ -46,8 +46,9 @@ type guestPad struct {
 }
 
 type guestState struct {
-	Phase     string `json:"phase"` // idle, connecting, check, waiting, playing, resuming, ended
-	AudioFlow bool   `json:"audioFlow"`
+	Phase     string `json:"phase"`     // idle, connecting, check, waiting, playing, resuming, ended
+	AudioFlow bool   `json:"audioFlow"` // 12.1: packets arrive, muted or not
+	AudioPlay bool   `json:"audioPlay"` // and reach the speakers
 	Rumble    int    `json:"rumbleState"`
 
 	Meeting string `json:"meeting"`
@@ -1047,6 +1048,7 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 // guestSession is the protocol state of one connection.
 type guestSession struct {
 	lastAudioCount uint64
+	lastAudioRx    uint64
 	g              *nativeGuest
 	run            uint64
 	cfg            guestConfig
@@ -1079,7 +1081,8 @@ type guestSession struct {
 	rtpCancel  context.CancelFunc
 	video      *videoFeed
 	audio      context.CancelFunc
-	audioPkts  atomic.Uint64
+	audioPkts  atomic.Uint64 // written to the speakers
+	audioRx    atomic.Uint64 // 12.1: received, muted or not
 	lastBytes  uint64
 	lastFrames uint64
 	vt6        string    // invite phase: accepted, connecting, playing
@@ -1452,6 +1455,7 @@ func (s *guestSession) playAudio(ctx context.Context, t *rtc.TrackRemote) {
 			if err != nil {
 				return
 			}
+			s.audioRx.Add(1)
 			select {
 			case packets <- p:
 			default: // the sink is behind: drop rather than add delay
@@ -1736,9 +1740,13 @@ func (s *guestSession) startRTP(sdp string) {
 // second refreshes the numbers shown in Qt and keeps the bridge alive for
 // the shared Native RTP receiver, which stops when the panel heartbeat ends.
 type deviceReport struct {
-	Present, Focus, Audio bool
+	Present, Focus, Audio bool // Audio: Opus packets arrive (12.1; before: were played)
 	Kind                  int32
 	Rumble                int
+	// 12.1: the guest turned the sound off itself; Played is nil from older
+	// guests, else whether the packets reach the speakers.
+	Muted  bool
+	Played *bool `json:",omitempty"`
 }
 
 func (d deviceReport) label() string {
@@ -1765,6 +1773,9 @@ func (s *guestSession) second() {
 		d := deviceReport{Focus: padFocused()}
 		s.g.mu.Lock()
 		d.Audio = s.g.st.AudioFlow
+		d.Muted = s.g.st.Muted
+		played := s.g.st.AudioPlay
+		d.Played = &played
 		d.Rumble = s.g.st.Rumble
 		for _, p := range s.g.pads {
 			if int64(p.Slot) == slot {
@@ -1810,9 +1821,10 @@ func (s *guestSession) second() {
 		}
 	}
 	s.g.updateRun(s.run, func(x *guestState) {
-		count := s.audioPkts.Load()
-		x.AudioFlow = count > s.lastAudioCount
-		s.lastAudioCount = count
+		count, rx := s.audioPkts.Load(), s.audioRx.Load()
+		x.AudioPlay = count > s.lastAudioCount
+		x.AudioFlow = rx > s.lastAudioRx
+		s.lastAudioCount, s.lastAudioRx = count, rx
 		x.InRTT, x.PollHz = inRTT, pollHz
 		if s.video != nil {
 			x.Rate, x.FPS, x.Frames, x.Skipped, x.Player, x.SpreadMs = rate, fps, frames, skipped, player, spread
