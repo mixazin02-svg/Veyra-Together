@@ -425,8 +425,11 @@ func (l *liveState) apply(u vidRequest, now time.Time) liveAction {
 		return l.rateAction()
 	case "slow":
 		// 13.0: the friend's decoder is behind (slowDecoder): a smaller
-		// picture at the same limit, with automatic quality only.
+		// picture at the same limit, with automatic quality only, and no
+		// automatic step back up for ten minutes: the same decoder would
+		// fall behind again.
 		if l.auto && l.tier.force(1, now) {
+			l.tier.hold = now.Add(10 * time.Minute)
 			cur := l.tier.current()
 			l.height, l.fps = cur.height, cur.fps
 			return liveRestart

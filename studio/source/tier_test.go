@@ -77,6 +77,10 @@ func TestTierLive(t *testing.T) {
 		if a := m.apply(vidRequest{Op: "slow"}, now); a != liveRestart || m.height != 720 || m.fps != 60 || r.limit != 20 {
 			t.Fatalf("slow: %v %dp%d limit %d", a, m.height, m.fps, r.limit)
 		}
+		if m.tier.step(40, now.Add(5*time.Minute)) || !m.tier.step(40, now.Add(11*time.Minute)) {
+			t.Fatal("after a slow decoder: no step up for ten minutes, then one")
+		}
+		m.tier.force(1, now)
 		m.auto = false
 		if a := m.apply(vidRequest{Op: "slow"}, now); a != liveNone || m.height != 720 {
 			t.Fatalf("slow in manual mode: %v %dp", a, m.height)
