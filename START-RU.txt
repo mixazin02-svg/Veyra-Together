@@ -1,4 +1,4 @@
-Veyra Together 13.0.0 Alpha · Windows x64 · Veyra 2.2.6 NVIDIA
+Veyra Together 13.1.0 Alpha · Windows x64 · Veyra 2.2.6 NVIDIA
 
 Запускайте Veyra.exe. В разделе «Настройки» → «Отрисовка интерфейса» можно выбрать DirectX 11 (по умолчанию), DirectX 12 или 2D. После смены перезапустите Veyra. Файл VeyraPortable.exe должен остаться рядом.
 
