@@ -21,14 +21,15 @@ import (
 // Keep only a single primary codec in the offer. Pion default interceptors
 // handle NACK retransmission. Audio and input stay on the paired session.
 func mediaPC(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, error) {
-	pc, track, sender, _, e := mediaPCStamped(local, local, codec, nil, newPacer())
+	pc, track, sender, _, e := mediaPCStamped(local, local, codec, nil, newPacer(), nil)
 	return pc, track, sender, e
 }
 
 // mediaPCStamped also returns the 10.1 owner-time stamper (hostext.go).
 // With fec, video packets are also protected by parity (fec.go); with pace
 // (11.1, pacer.go) they leave at an even rate.
-func mediaPCStamped(local, lan bool, codec string, fec *fecEncoder, pace *pacer, relay ...rtc.ICEServer) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
+// 13.1: with bwe, TWCC feedback and our delay-based estimate (bwe.go).
+func mediaPCStamped(local, lan bool, codec string, fec *fecEncoder, pace *pacer, bwe *bweWatch, relay ...rtc.ICEServer) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, *hostStamper, error) {
 	cap := rtpCapability(codec) // 11.9: H.264 or H.265
 	if codec == "av1" {
 		cap.MimeType = rtc.MimeTypeAV1
@@ -51,6 +52,11 @@ func mediaPCStamped(local, lan bool, codec string, fec *fecEncoder, pace *pacer,
 	stamp := &hostStamper{}
 	if e := registerHostExt(me); e != nil {
 		return nil, nil, nil, nil, e
+	}
+	if bwe != nil {
+		if e := bwe.register(me, ir); e != nil {
+			return nil, nil, nil, nil, e
+		}
 	}
 	// The first interceptor added is the one nearest the network. A write
 	// from the track passes the stamper, then the pacer, then FEC and NACK.
@@ -244,7 +250,8 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		fec = newFECEncoder()
 	}
 	pace := newPacer()
-	pc, track, sender, stamp, e := mediaPCStamped(false, r.LAN, r.Codec, fec, pace, r.Relay...)
+	bwe := newBWE(r.Rate) // 13.1: TWCC from a 13.1 friend (bwe.go)
+	pc, track, sender, stamp, e := mediaPCStamped(false, r.LAN, r.Codec, fec, pace, bwe, r.Relay...)
 	if e != nil {
 		fail("Ошибка RTP")
 		return
@@ -296,6 +303,9 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 					case refresh <- struct{}{}:
 					default:
 					}
+				}
+				if fb, ok := pkt.(*rtcp.TransportLayerCC); ok {
+					bwe.feedback(fb, time.Now())
 				}
 				if rr, ok := pkt.(*rtcp.ReceiverReport); ok && len(rr.Reports) > 0 {
 					select {
@@ -465,6 +475,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	// 10.5: what the owner's screen shows next to its quality controls.
 	status := func(m map[string]any) map[string]any {
 		m["height"], m["fps"], m["target"], m["limit"], m["auto"], m["encoder"], m["source"] = ls.height, ls.fps, rate.rate, rate.limit, r.Adaptive, encoderLabel(r.Encoder), map[bool]string{true: "frame", false: "window"}[r.Render]
+		m["bwe"] = rate.bwe // 13.1: the path's estimate, 0 without TWCC
 		return m
 	}
 	restart := func() error {
@@ -530,6 +541,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				fec.adapt(loss)
 			}
 			sample := netSample{loss: loss, rtt: roundTrip(time.Now(), rr.LastSenderReport, rr.Delay), jitter: time.Duration(rr.Jitter) * time.Second / 90000}
+			sample.bwe, sample.fell, sample.tight = bwe.take(time.Now())
 			if !r.Adaptive || stop == nil || time.Since(changed) <= 5*time.Second {
 				rate.note(sample, time.Now())
 			} else {
@@ -560,6 +572,34 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				changed = time.Now()
 			}
 		case now := <-tick.C:
+			// 13.1: a sharp fall of the path estimate acts before the next
+			// receiver report (netControl.fast).
+			if est, fell, _ := bwe.take(now); r.Adaptive && stop != nil && now.Sub(changed) > 2*time.Second && rate.fast(est, fell, now) {
+				logEvent("rtp: path estimate %d Mbit/s, rate now %d", est, rate.rate)
+				tierChanged := ls.tier.step(rate.rate, now)
+				if tierChanged {
+					cur := ls.tier.current()
+					ls.height, ls.fps = cur.height, cur.fps
+				}
+				if tierChanged {
+					if e := restart(); e != nil {
+						fail(e.Error())
+						return
+					}
+				} else if live {
+					if _, err := controls.Write([]byte{byte(rate.rate)}); err != nil {
+						fail("Ошибка настройки NVENC")
+						return
+					}
+				} else {
+					halt()
+					if e := launch(); e != nil {
+						fail(e.Error())
+						return
+					}
+				}
+				changed = now
+			}
 			repace(loss >= 5) // 2% or more lost
 			b.Lock()
 			ended := b.ended || now.Sub(b.beat) > 10*time.Second

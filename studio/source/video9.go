@@ -157,6 +157,10 @@ type netSample struct {
 	loss   uint8         // fraction lost, 1/256
 	rtt    time.Duration // 0 when the report carries no sender report reference
 	jitter time.Duration
+	// 13.1: the GCC estimate from TWCC (bwe.go), Mbit/s, 0 without one, and
+	// whether it just fell, and whether it fell within 30 seconds.
+	bwe         int
+	fell, tight bool
 }
 
 // netControl adapts the target bitrate to loss and to queueing delay: a round
@@ -169,6 +173,8 @@ type netControl struct {
 	base, rtt, jitter time.Duration
 	curMin, prevMin   time.Duration
 	baseAt            time.Time
+	bwe               int       // 13.1: the last GCC estimate, Mbit/s
+	fastAt            time.Time // 13.1: the last drop between receiver reports
 }
 
 const (
@@ -200,6 +206,11 @@ func (n *netControl) note(s netSample, now time.Time) {
 
 func (n *netControl) feedback(s netSample, now time.Time) bool {
 	n.note(s, now)
+	n.bwe = s.bwe
+	// 13.1: the path's estimate fell below the rate: a queue is filling.
+	squeezed := s.bwe > 0 && s.fell && s.bwe*10 < n.rate*9
+	// and no climb past what the estimate allows once the path showed its limit
+	roomy := s.bwe == 0 || !s.tight || s.bwe*5 >= n.rate*6
 	margin := max(queueMargin, n.base/2)
 	if s.rtt > 0 && s.rtt > n.base+margin {
 		n.queued++
@@ -210,7 +221,7 @@ func (n *netControl) feedback(s netSample, now time.Time) bool {
 	case s.loss >= 5:
 		n.bad++
 		n.good = 0
-	case s.loss <= 1 && n.queued == 0 && s.jitter < jitterQuiet:
+	case s.loss <= 1 && n.queued == 0 && s.jitter < jitterQuiet && !squeezed && roomy:
 		n.good++
 		n.bad = 0
 	default:
@@ -221,15 +232,34 @@ func (n *netControl) feedback(s netSample, now time.Time) bool {
 	switch {
 	case n.bad >= 2:
 		next = max(3, n.rate*3/4)
+	case squeezed:
+		next = max(3, min(n.rate*85/100, s.bwe))
 	case n.queued >= 2 || n.queued == 1 && s.rtt > n.base+3*margin:
 		next = max(3, n.rate*85/100)
 	case n.good >= n.climbAfter():
 		next = min(n.limit, n.rate+max(1, n.rate/5))
 	}
+	if squeezed && next > s.bwe {
+		next = max(3, s.bwe) // never above an estimate that is falling
+	}
 	if next == n.rate {
 		return false
 	}
 	n.rate = next
+	n.good, n.bad, n.queued = 0, 0, 0
+	return true
+}
+
+// fast (13.1): between receiver reports, a sharp fall of the estimate
+// (below 70% of the rate) lowers the rate at once, at most once a second,
+// instead of waiting up to a second for the next report.
+func (n *netControl) fast(bwe int, fell bool, now time.Time) bool {
+	if bwe <= 0 || !fell || bwe*10 >= n.rate*7 || now.Sub(n.fastAt) < time.Second {
+		return false
+	}
+	n.fastAt = now
+	n.bwe = bwe
+	n.rate = max(3, bwe*9/10)
 	n.good, n.bad, n.queued = 0, 0, 0
 	return true
 }
@@ -270,6 +300,9 @@ func (n *netControl) summary() string {
 	}
 	if n.jitter > 0 {
 		out += " · джиттер " + millis(n.jitter)
+	}
+	if n.bwe > 0 {
+		out += fmt.Sprintf(" · канал ~%d Мбит/с", n.bwe)
 	}
 	if n.queued > 0 {
 		out += " · очередь в сети"

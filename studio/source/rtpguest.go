@@ -137,10 +137,21 @@ func rtpGuestWithConfig(local bool, cfg rtc.Configuration) (*rtc.PeerConnection,
 	if e := rtc.ConfigureRTCPReports(ir); e != nil {
 		return nil, e
 	}
+	// 13.1: tell a 13.1 owner when each packet arrived (TWCC, bwe.go); an
+	// older owner offers no transport-cc extension and gets none.
+	if e := rtc.ConfigureTWCCSender(me, ir); e != nil {
+		return nil, e
+	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
+	if rtpGuestSettings != nil {
+		rtpGuestSettings(&se)
+	}
 	return rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(cfg)
 }
+
+// rtpGuestSettings (13.1) lets a test put the guest on a virtual network.
+var rtpGuestSettings func(*rtc.SettingEngine)
 
 // mediaConfig is the ICE setup of the Native RTP connection. 10.5: with TURN
 // the video goes through the relay only, like the session, so the address

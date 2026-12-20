@@ -83,6 +83,7 @@ type ownerState struct {
 	VHeight int          `json:"vheight"` // what the encoder sends now
 	VFPS    int          `json:"vfps"`
 	Target  int          `json:"target"` // Mbit/s the encoder aims at
+	Bwe     int          `json:"bwe"`    // 13.1: the path's estimate from TWCC, Mbit/s
 	Oberon  *oberonState `json:"oberon,omitempty"`
 	Turn    string       `json:"turn"`    // 10.5: the saved TURN settings (turn.go), for the owner's screen
 	Friend  string       `json:"friend"`  // 10.7: the friend this room waits for (friends.go)
@@ -1392,6 +1393,9 @@ func (s *ownerSession) startVideo() {
 				}
 				if v, ok := m["target"].(int); ok {
 					x.Target = v
+				}
+				if v, ok := m["bwe"].(int); ok {
+					x.Bwe = v
 				}
 				if v, ok := m["auto"].(bool); ok {
 					x.Auto = v
