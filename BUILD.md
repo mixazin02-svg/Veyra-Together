@@ -1,39 +1,33 @@
-# Veyra Together 2.2.5
+# Сборка Veyra Together
 
-Неофициальная модификация Likely7/Veyra-NRVideo, исходный коммит
-4be50a12a51dbb874a9f973ce7451ea610d8d710. Изменения от 12 декабря 2026 года.
-Лицензия проекта GPL-3.0-only. Лицензии отдельных компонентов в licenses.
-Это проект для сборки. Готовой Windows-программы в исходниках нет.
+Veyra Together — неофициальное дополнение к [Veyra](https://github.com/Likely7/Veyra-NRVideo) 2.2.6 (GPL-3.0-only). Основа — официальная портативная сборка: CI скачивает её, сверяет SHA-256 и добавляет наши файлы. Исходники дополнения лежат в этой ветке, лицензии компонентов — в [studio/licenses](studio/licenses).
 
-## Состав
+## Что где
 
-* CMakeLists.txt, cmake/VeyraXboxWeb.cmake включают опцию VEYRA_TOGETHER, Xbox и встраивание адаптера.
-* apps/veyra-qml/main.cpp регистрирует QAction. qml/Veyra/TopDock.qml добавляет кнопку.
-* connect/Panel.cpp создаёт отдельное немодальное окно того же приложения. Это позволяет выбрать для захвата главное окно, оставив коды и предпросмотр за его пределами. Панель использует системную среду WebView2, которая может запускать процессы msedgewebview2.exe. Electron и VeyraConnect.exe в сборке отсутствуют.
-* connect/source содержит исходники внутрипроцессной DLL. Локальный HTTP/WebSocket слушает только 127.0.0.1 на случайном порту. Секреты панели и контроллера генерируются отдельно при запуске. Закрытие панели отзывает передачу управления. При потере активного окна ввод приостанавливается, если владелец не включил фоновый ввод.
-* src/xbox/WebView2Host.cpp, connect/embed.cjs и connect/player.cjs добавляют адаптер геймпада к штатному плееру версии 2.2.5. В сборке Together переменная VEYRA_XBOX_PLAYER_JS игнорируется. Секрет подставляется в память непосредственно перед загрузкой.
-* Исходный player остаётся в resources/xbox-player. Исходники самого проекта доступны на https://github.com/Likely7/Veyra-NRVideo/tree/v2.2.5.
-* SDL3.dll 3.4.22 из официального релиза libsdl-org/SDL предназначена для модуля ввода. Собственная статическая SDL3 в Veyra собирается по прежнему требованию 3.4.14.
+| Каталог | Что это |
+|---|---|
+| studio/source | VeyraLink.dll на Go: соединение, видео, звук, ввод, обновления; в `web` — панель |
+| studio/qml, studio/plugin | экраны Together и модуль Qt |
+| studio/media8, studio/media9 | кодировщик VTEncode и плеер VTPlay |
+| studio/veyra-patch | патч движка Veyra для Zero Copy (пробный) |
+| studio/repair | утилита восстановления 3.0.2; `patch.zip` ещё нужен при сборке пакета |
+| notes | заметки прошлых версий |
 
-## Сборка
+## Как собирает CI
 
-Готовая конфигурация находится в .github/workflows/windows-build.yml полного дерева.
-В компактном комплекте together.yml сначала получает зафиксированный исходный коммит и распаковывает Together.zip. Оба варианта рассчитаны на чистый раннер windows-2022, Visual Studio 2022 x64, Windows SDK, Qt 6.8.3 и Node.js. Требуются сетевой доступ к перечисленным в сценарии источникам и свободное место для сборки FFmpeg.
-Конфигурация использует оригинальные скрипты подготовки SDK и патчи FFmpeg. Сборка запускается вручную. Не запускайте весь сценарий как локальный скрипт на рабочем компьютере, он использует каталоги чистого раннера.
+* `.github/workflows/portable9.yml` — программа целиком: библиотека, плеер, модуль Qt, проверка запуском настоящего Veyra.exe, архив. Запускается при изменении файла `portable*-notes.md` в корне или вручную. Публикует выпуск только ветка `release/video9`; рабочая ветка складывает архив в артефакты.
+* `.github/workflows/veyra-engine.yml` — движок Veyra с патчем из studio/veyra-patch. portable9.yml берёт его последний артефакт.
 
-Для пересборки библиотеки в PowerShell на Windows из каталога connect/source установите Go 1.24.4 с компилятором MinGW-w64 x64 и выполните
+## Библиотека отдельно
 
-    $env:CGO_ENABLED = "1"
-    $env:CC = "gcc"
-    go build -mod=vendor -trimpath -buildmode=c-shared -ldflags="-s -w" -o ../VeyraLink.dll .
+Нужны Go 1.24.4 и MinGW-w64 x64. Зависимости Go скачивает сам по `go.mod` и сверяет по `go.sum`. Из каталога studio/source:
 
-Поставляемая DLL кросс-компилирована из этого каталога с Go 1.24.4 и Zig 0.13.0.
-Команда в Linux
+    CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=x86_64-w64-mingw32-gcc go build -trimpath -buildmode=c-shared -ldflags="-s -w" -o VeyraLink.dll .
 
-    CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC="zig cc -target x86_64-windows-gnu" go build -mod=vendor -trimpath -buildmode=c-shared -ldflags="-s -w" -o ../VeyraLink.dll .
+В PowerShell на Windows то же самое с `$env:CGO_ENABLED = "1"` и `$env:CC = "gcc"`.
 
-В подготовленном дереве сборки примените -DVEYRA_BUILD_QML_UI=ON -DVEYRA_TOGETHER=ON -DVEYRA_ENABLE_XBOX=ON. Дополнительные пакеты x64-windows-static перечислены в workflow. Соберите целевой объект veyra_qml_ui. Для проверки Windows workflow запускает connect/smoke.py и veyra_xbox_web_gamepad_tests.exe. Библиотеки улучшения изображения сторонних производителей в CI-архив не входят.
+## Тесты
 
-## Состояние проверки
+    go test .
 
-В Linux проверены загрузка QML и вызов действия, тесты Go и виртуальной SDL, пара локальных клиентов WebRTC с тестовым видео и тоном, числовой код с локальным PeerJS, ручное приглашение и переход между ними, сверка, разрешение, имитация Xbox V2 и обратная вибрация. Тестовые источники в Windows-библиотеку не включены. Не проверены компиляция всего проекта MSVC, поведение WebView2 и WASAPI на Windows, публичный PeerJS, реальная консоль и геймпад. В сборке нет собственного сервера и нет гарантии прямого соединения или меньшей задержки.
+Часть тестов работает только в Windows, часть только в Linux. Стенд с плохой сетью в обычном прогоне короткий. Полный: `VT_NETSIM=1 go test -run TestNetSim -v -timeout 20m .`, один сценарий: `-run 'TestNetSim/^loss3$'`.

@@ -86,4 +86,4 @@ https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22
 The Windows mapping list is extracted from SDL_GameControllerDB.
 https://github.com/mdqinc/SDL_GameControllerDB
 database.js derives device names from unambiguous Windows mapping entries.
-See SDL3.txt and SDL_GameControllerDB.txt. purego v0.9.1 is included in source/vendor.
+See SDL3.txt and SDL_GameControllerDB.txt. purego v0.9.1 (Apache-2.0, purego.txt) is fetched by Go as listed in source/go.mod.
