@@ -81,7 +81,8 @@ type bweWatch struct {
 
 	// feedback
 	feedbackAt time.Time
-	ref        int64 // reference time, 64 ms units, unwrapped
+	rttAvg     time.Duration // 13.2: round trip, from the newest packet each feedback covers
+	ref        int64         // reference time, 64 ms units, unwrapped
 	refInit    bool
 
 	// grouping and trendline
@@ -181,6 +182,7 @@ func (w *bweWatch) feedback(fb *rtcp.TransportLayerCC, now time.Time) {
 	remaining := int(fb.PacketStatusCount)
 	deltas := fb.RecvDeltas
 	oldest := now.Add(-bweMaxAge).UnixNano()
+	newest := int64(0)
 	status := func(sym uint16) {
 		if remaining <= 0 {
 			return
@@ -196,6 +198,7 @@ func (w *bweWatch) feedback(fb *rtcp.TransportLayerCC, now time.Time) {
 			arrival += deltas[0].Delta
 			deltas = deltas[1:]
 			if fresh {
+				newest = max(newest, p.at)
 				w.got++
 				w.received(p, arrival)
 				if p.probe {
@@ -221,7 +224,29 @@ func (w *bweWatch) feedback(fb *rtcp.TransportLayerCC, now time.Time) {
 			}
 		}
 	}
+	if newest > 0 {
+		// The friend reports every 100 ms, right after the newest packet came:
+		// send to feedback is one round trip, queues on the way included.
+		if s := now.Sub(time.Unix(0, newest)); w.rttAvg == 0 {
+			w.rttAvg = s
+		} else {
+			w.rttAvg += (s - w.rttAvg) * 3 / 10
+		}
+	}
 	w.control(now)
+}
+
+// roundTrip (13.2) is the current round trip by TWCC, 0 without feedback.
+func (w *bweWatch) roundTrip() time.Duration {
+	if w == nil {
+		return 0
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.feedbackAt.IsZero() || time.Since(w.feedbackAt) > bweFresh {
+		return 0
+	}
+	return w.rttAvg
 }
 
 // received groups packets by send time and feeds the trendline.
@@ -511,11 +536,19 @@ func probeStart(want int, got, lost float64) int {
 // it again (NACK), and resending it would queue on that same path just as
 // the picture starts. Registered before NACK, it sees packets last on the
 // way out and the friend's RTCP first on the way in.
+//
+// 13.2: it also drops a request for a packet that was resent less than one
+// round trip ago: the copy is still on its way. The friend asks every 20 ms,
+// and on a full link answering every time multiplied the very traffic that
+// filled it. Pion's responder has the same rule, but with the average round
+// trip of the whole session, and with 0 for a friend before 13.2 (drainRTCP).
 type padFilter struct {
 	interceptor.NoOp
-	mu  sync.Mutex
-	pad [1 << 16]bool // by RTP sequence number: padding only
-	any atomic.Bool
+	rtt    func() time.Duration // the current round trip, 0 = unknown
+	resent [1 << 16]int64       // when a request last passed, ns
+	mu     sync.Mutex
+	pad    [1 << 16]bool // by RTP sequence number: padding only
+	any    atomic.Bool
 }
 
 func (f *padFilter) NewInterceptor(string) (interceptor.Interceptor, error) { return f, nil }
@@ -525,6 +558,7 @@ func (f *padFilter) BindLocalStream(_ *interceptor.StreamInfo, writer intercepto
 		pad := h.Padding && len(payload) == 0
 		f.mu.Lock()
 		f.pad[h.SequenceNumber] = pad
+		f.resent[h.SequenceNumber] = 0
 		f.mu.Unlock()
 		if pad {
 			f.any.Store(true)
@@ -537,7 +571,7 @@ func (f *padFilter) BindRTCPReader(reader interceptor.RTCPReader) interceptor.RT
 	return interceptor.RTCPReaderFunc(func(b []byte, a interceptor.Attributes) (int, interceptor.Attributes, error) {
 		for {
 			n, got, err := reader.Read(b, a)
-			if err != nil || !f.any.Load() {
+			if err != nil || !f.any.Load() && f.rtt == nil {
 				return n, got, err
 			}
 			m := f.filter(b, n)
@@ -548,12 +582,12 @@ func (f *padFilter) BindRTCPReader(reader interceptor.RTCPReader) interceptor.RT
 				// changed: no parse of the old bytes may be cached
 				return m, interceptor.Attributes{}, nil
 			}
-			// only padding was asked for: nothing to pass on, read the next
+			// nothing left to answer: read the next
 		}
 	})
 }
 
-// filter drops padding from the NACKs in b[:n] and returns the new length;
+// filter drops padding and repeated requests from the NACKs in b[:n] and returns the new length;
 // a compound packet without NACKs, or one that does not parse, is left as is.
 func (f *padFilter) filter(b []byte, n int) int {
 	pkts, err := rtcp.Unmarshal(b[:n])
@@ -562,6 +596,13 @@ func (f *padFilter) filter(b []byte, n int) int {
 	}
 	changed := false
 	out := pkts[:0]
+	now := time.Now().UnixNano()
+	again := int64(0)
+	if f.rtt != nil {
+		if rtt := f.rtt(); rtt > 0 {
+			again = int64(rtt + 5*time.Millisecond)
+		}
+	}
 	f.mu.Lock()
 	for _, p := range pkts {
 		nack, ok := p.(*rtcp.TransportLayerNack)
@@ -573,9 +614,11 @@ func (f *padFilter) filter(b []byte, n int) int {
 		for _, pair := range nack.Nacks {
 			var media []uint16
 			for _, seq := range pair.PacketList() {
-				if !f.pad[seq] {
-					media = append(media, seq)
+				if f.pad[seq] || now-f.resent[seq] < again {
+					continue
 				}
+				f.resent[seq] = now
+				media = append(media, seq)
 			}
 			if len(media) == len(pair.PacketList()) {
 				keep = append(keep, pair)

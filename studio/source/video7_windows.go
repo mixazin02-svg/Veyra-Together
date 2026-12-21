@@ -46,7 +46,7 @@ func mediaPCStamped(local, lan, tailscale bool, codec string, fec *fecEncoder, p
 	if bwe != nil {
 		// 13.1: nearest the network, so NACKs for probe padding are
 		// dropped before the responder resends them (bwe.go).
-		ir.Add(&padFilter{})
+		ir.Add(&padFilter{rtt: bwe.roundTrip})
 	}
 	if e := rtc.ConfigureNack(me, ir); e != nil {
 		return nil, nil, nil, nil, e
@@ -93,21 +93,10 @@ func mediaPCStamped(local, lan, tailscale bool, codec string, fec *fecEncoder, p
 		return nil, nil, nil, nil, e
 	}
 	if fec != nil {
-		dc, e := fecChannel(pc)
-		if e != nil {
+		if e := fec.attach(pc); e != nil {
 			pc.Close()
 			return nil, nil, nil, nil, e
 		}
-		dc.OnOpen(func() {
-			send := func(b []byte) {
-				// Parity is only worth it while it is fresh: drop it behind a queue.
-				if dc.BufferedAmount() < 256<<10 {
-					dc.Send(b)
-				}
-			}
-			fec.send.Store(&send)
-		})
-		dc.OnClose(func() { fec.send.Store(nil) })
 	}
 	return pc, track, tr.Sender(), stamp, nil
 }
@@ -705,6 +694,7 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			return
 		}
 		extID.Store(hostExtID(rr))
+		go drainRTCP(rr) // 13.2 (rtpguest.go)
 		select {
 		case tracks <- t:
 		default:

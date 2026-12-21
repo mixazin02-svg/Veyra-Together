@@ -79,7 +79,12 @@ func rtpCapability(codec string) rtc.RTPCodecCapability {
 const (
 	rtpLossWait   = 100 * time.Millisecond // time a gap may wait for NACK retransmission
 	rtpMaxPending = 2048                   // packets held while a gap waits
-	pliEvery      = 300 * time.Millisecond
+	// 13.2: how far behind the newest packet a resent one is still accepted.
+	// SRTP's own default is 64 packets: 30 ms at 20 Mbit/s, less than a NACK
+	// needs to come back, so on faster streams resends arrived and were
+	// thrown away as replays before anything here saw them.
+	rtpReplayWindow = 2048
+	pliEvery        = 300 * time.Millisecond
 )
 
 func videoDescription(ctx context.Context, pc *rtc.PeerConnection, offer bool) (string, error) {
@@ -145,6 +150,7 @@ func rtpGuestWithConfig(local, tailscale bool, cfg rtc.Configuration) (*rtc.Peer
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
 	applyRoute(&se, tailscale) // the «Tailscale» choice (tailscale.go)
+	se.SetSRTPReplayProtectionWindow(rtpReplayWindow)
 	if rtpGuestSettings != nil {
 		rtpGuestSettings(&se)
 	}
@@ -167,6 +173,21 @@ func mediaConfig(local bool, relay []rtc.ICEServer) rtc.Configuration {
 	return rtc.Configuration{ICEServers: []rtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}}}}
 }
 
+// drainRTCP reads the owner's RTCP. 13.2: Pion passes it to the interceptors
+// only when somebody reads it. Without the owner's sender reports the friend's
+// receiver reports carried no reference for the round trip, so the owner saw
+// RTT 0: it never noticed a queue by the round trip and resent a lost packet
+// on every request, up to every 20 ms, while the first copy was on its way.
+func drainRTCP(r *rtc.RTPReceiver) {
+	defer guard("guest-rtcp")
+	b := make([]byte, 1500)
+	for {
+		if _, _, err := r.Read(b); err != nil {
+			return
+		}
+	}
+}
+
 // applyRTPOffer accepts only the owner's single video section, and since
 // 10.2 one data section for the FEC parity channel.
 func applyRTPOffer(pc *rtc.PeerConnection, sdp string) error {
@@ -181,11 +202,18 @@ func applyRTPOffer(pc *rtc.PeerConnection, sdp string) error {
 type frameAssembler struct {
 	started bool
 	next    uint16
-	pending map[uint16]*rtp.Packet
-	stalled time.Time
+	pending map[uint16]pendingPacket
+	stalled time.Time     // when the gap at the front was noticed; zero = no gap
 	lost    bool          // a frame was skipped since the last call to takeLoss
 	wait    time.Duration // 11.0: how long a gap may wait (0 = rtpLossWait)
 	stats   *rtpStats     // 11.0: gaps, healed gaps and skipped frames
+}
+
+// pendingPacket is a packet waiting for its frame. 13.2: with its arrival, so
+// a gap is as old as the first packet that came after it.
+type pendingPacket struct {
+	*rtp.Packet
+	at time.Time
 }
 
 // lossWait (11.0) is how long a gap waits for its NACK retransmission: the
@@ -224,7 +252,7 @@ func currentLossWait() time.Duration {
 }
 
 func newFrameAssembler() *frameAssembler {
-	return &frameAssembler{pending: map[uint16]*rtp.Packet{}}
+	return &frameAssembler{pending: map[uint16]pendingPacket{}}
 }
 
 func (a *frameAssembler) takeLoss() bool {
@@ -254,54 +282,71 @@ func (a *frameAssembler) push(p *rtp.Packet, now time.Time) [][]*rtp.Packet {
 		a.lost = true
 		return a.push(p, now)
 	}
-	a.pending[p.SequenceNumber] = p
-	var out [][]*rtp.Packet
-	for {
-		frame := a.complete()
-		if frame == nil {
-			break
-		}
-		out = append(out, frame)
-	}
-	if len(a.pending) == 0 {
-		a.stalled = time.Time{}
-		return out
-	}
-	if a.stalled.IsZero() {
-		a.stalled = now
-		if a.stats != nil {
-			a.stats.gaps.Add(1)
-		}
+	if _, ok := a.pending[p.SequenceNumber]; !ok { // a rebuilt packet may come twice
+		a.pending[p.SequenceNumber] = pendingPacket{p, now}
 	}
 	wait := a.wait
 	if wait <= 0 {
 		wait = rtpLossWait
 	}
-	if now.Sub(a.stalled) > wait || len(a.pending) > rtpMaxPending {
-		if a.skip() {
+	var out [][]*rtp.Packet
+	for {
+		for {
+			frame := a.complete()
+			if frame == nil {
+				break
+			}
+			out = append(out, frame)
+		}
+		since := a.gap()
+		if since.IsZero() {
+			a.stalled = since
+			return out
+		}
+		if !since.Equal(a.stalled) {
+			a.stalled = since
 			if a.stats != nil {
-				a.stats.gapSkips.Add(1)
-			}
-			a.lost = true
-			a.stalled = time.Time{}
-			for {
-				frame := a.complete()
-				if frame == nil {
-					break
-				}
-				out = append(out, frame)
-			}
-			if len(a.pending) > 0 {
-				a.stalled = now
+				a.stats.gaps.Add(1)
 			}
 		}
+		// 13.2: every frame whose gap is too old goes at once. One frame per
+		// wait let the picture fall behind when several in a row were broken.
+		if now.Sub(since) <= wait && len(a.pending) <= rtpMaxPending || !a.skip() {
+			return out
+		}
+		if a.stats != nil {
+			a.stats.gapSkips.Add(1)
+		}
+		a.lost = true
 	}
-	return out
+}
+
+// gap returns when the first missing packet was noticed: the earliest arrival
+// among the packets after it. Zero when nothing is missing, only the rest of
+// the newest frame has not come yet.
+func (a *frameAssembler) gap() time.Time {
+	have := 0
+	for {
+		if _, ok := a.pending[a.next+uint16(have)]; !ok {
+			break
+		}
+		have++
+	}
+	var first time.Time
+	if have == len(a.pending) {
+		return first
+	}
+	for s, p := range a.pending {
+		if int(uint16(s-a.next)) > have && (first.IsZero() || p.at.Before(first)) {
+			first = p.at
+		}
+	}
+	return first
 }
 
 func (a *frameAssembler) reset() {
 	a.started = false
-	a.pending = map[uint16]*rtp.Packet{}
+	a.pending = map[uint16]pendingPacket{}
 	a.stalled = time.Time{}
 }
 
@@ -309,17 +354,16 @@ func (a *frameAssembler) reset() {
 func (a *frameAssembler) complete() []*rtp.Packet {
 	var frame []*rtp.Packet
 	for s := a.next; ; s++ {
-		p := a.pending[s]
-		if p == nil {
+		p, ok := a.pending[s]
+		if !ok {
 			return nil
 		}
-		frame = append(frame, p)
+		frame = append(frame, p.Packet)
 		if p.Marker {
 			for i := a.next; i != s+1; i++ {
 				delete(a.pending, i)
 			}
 			a.next = s + 1
-			a.stalled = time.Time{}
 			return frame
 		}
 		if len(frame) > rtpMaxPending {

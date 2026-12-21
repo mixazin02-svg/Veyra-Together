@@ -627,6 +627,7 @@ func guestPC(cfg guestConfig) (*rtc.PeerConnection, error) {
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(fastLoopback)
 	applyRoute(&se, cfg.Route == "tailscale") // the «Tailscale» choice (tailscale.go)
+	se.SetSRTPReplayProtectionWindow(rtpReplayWindow) // 13.2: accept resends (rtpguest.go)
 	if cfg.Code == "" && cfg.Invite != "" {
 		// VC3: ICE starts with the answer, while the owner may still be
 		// pasting it; Pion would give up after 30 s of checks. A lost link
@@ -881,7 +882,10 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 			})
 		}
 	})
-	pc.OnTrack(func(t *rtc.TrackRemote, _ *rtc.RTPReceiver) { post(func() { s.track(t) }) })
+	pc.OnTrack(func(t *rtc.TrackRemote, rr *rtc.RTPReceiver) {
+		go drainRTCP(rr) // 13.2 (rtpguest.go)
+		post(func() { s.track(t) })
+	})
 
 	var remoteSet bool
 	var pending []rtc.ICECandidateInit

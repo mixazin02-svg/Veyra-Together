@@ -32,6 +32,7 @@ const (
 	fecGroupMax        = 12 // ≈ 8% extra at low loss
 	fecGroupMin        = 5  // ≈ 20% extra when the guest reports loss
 	fecMeta            = 6
+	fecBacklog         = 256 << 10
 	fecKeep            = 1024 // packets kept by the guest for rebuilding
 )
 
@@ -42,6 +43,25 @@ func fecChannel(pc *rtc.PeerConnection) (*rtc.DataChannel, error) {
 }
 
 // ---- owner --------------------------------------------------------------------
+
+// attach opens the parity channel on the owner's connection.
+func (e *fecEncoder) attach(pc *rtc.PeerConnection) error {
+	dc, err := fecChannel(pc)
+	if err != nil {
+		return err
+	}
+	dc.OnOpen(func() {
+		send := func(b []byte) {
+			// Parity is only worth it while it is fresh: drop it behind a queue.
+			if dc.BufferedAmount() < fecBacklog {
+				dc.Send(b)
+			}
+		}
+		e.send.Store(&send)
+	})
+	dc.OnClose(func() { e.send.Store(nil) })
+	return nil
+}
 
 type fecEncoder struct {
 	interceptor.NoOp

@@ -296,10 +296,13 @@ func bweLink(t *testing.T, linkBits int) (*bweWatch, *rtc.TrackLocalStaticSample
 
 // netOpts describes a virtual path from the owner to the friend (13.1).
 type netOpts struct {
-	link     int           // bottleneck, bit/s, with a 120 KB buffer; 0 = none
-	loss     float64       // random loss owner → friend, 0..1
-	jitter   time.Duration // extra random delay per packet, up to
-	legacy   bool          // an owner before 13.1: no TWCC, no estimator
+	link     int                                                    // bottleneck, bit/s, with a 120 KB buffer; 0 = none
+	loss     float64                                                // random loss owner → friend, 0..1
+	jitter   time.Duration                                          // extra random delay per packet, up to
+	buffer   int64                                                  // the bottleneck buffer, bytes; 0 = 120 KB
+	legacy   bool                                                   // an owner before 13.1: no TWCC, no estimator
+	fec      bool                                                   // 13.2: parity (fec.go), as with a real friend
+	onTrack  func(tr *rtc.TrackRemote, pli func(), fec *fecDecoder) // 13.2: instead of onPacket
 	onPacket func(p *rtp.Packet, at time.Time)
 }
 
@@ -308,6 +311,9 @@ type netLink struct {
 	track *rtc.TrackLocalStaticSample
 	pace  *pacer
 	rr    chan rtcp.ReceptionReport
+	pli   chan struct{}
+	fec   *fecEncoder
+	link  *vnet.TBFQueue
 	done  func()
 }
 
@@ -355,9 +361,14 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 	if err := wan.AddNet(ownerNet); err != nil {
 		t.Fatal(err)
 	}
+	var tbf *vnet.TBFQueue
 	if linkBits > 0 {
 		// The friend's downlink with a 120 KB buffer.
-		link, err := vnet.NewQueue(guestNet, vnet.NewTBFQueue(linkBits, 16_000, 120_000))
+		if o.buffer == 0 {
+			o.buffer = 120_000
+		}
+		tbf = vnet.NewTBFQueue(linkBits, 16_000, o.buffer)
+		link, err := vnet.NewQueue(guestNet, tbf)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -378,8 +389,10 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 		t.Fatal(err)
 	}
 	ir := &interceptor.Registry{}
+	var bwe *bweWatch
 	if !o.legacy {
-		ir.Add(&padFilter{})
+		bwe = newBWE(20)
+		ir.Add(&padFilter{rtt: bwe.roundTrip})
 	}
 	if err := rtc.ConfigureNack(me, ir); err != nil {
 		t.Fatal(err)
@@ -387,15 +400,18 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 	if err := rtc.ConfigureRTCPReports(ir); err != nil {
 		t.Fatal(err)
 	}
-	var bwe *bweWatch
 	if !o.legacy {
-		bwe = newBWE(20)
 		if err := bwe.register(me, ir); err != nil {
 			t.Fatal(err)
 		}
 	}
 	pace := newPacer()
 	pace.setTarget(20, "p2p", false)
+	var fec *fecEncoder
+	if o.fec {
+		fec = newFECEncoder()
+		ir.Add(fec)
+	}
 	ir.Add(pace)
 	se := rtc.SettingEngine{}
 	se.SetNet(ownerNet)
@@ -413,7 +429,13 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if fec != nil {
+		if err := fec.attach(owner); err != nil {
+			t.Fatal(err)
+		}
+	}
 	rr := make(chan rtcp.ReceptionReport, 4)
+	pli := make(chan struct{}, 1)
 	go func() {
 		for {
 			pkts, _, err := tr.Sender().ReadRTCP()
@@ -423,6 +445,12 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 			for _, p := range pkts {
 				if fb, ok := p.(*rtcp.TransportLayerCC); ok {
 					bwe.feedback(fb, time.Now())
+				}
+				if _, ok := p.(*rtcp.PictureLossIndication); ok {
+					select {
+					case pli <- struct{}{}:
+					default:
+					}
 				}
 				if r, ok := p.(*rtcp.ReceiverReport); ok && len(r.Reports) > 0 {
 					select {
@@ -444,7 +472,23 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 		t.Fatal(err)
 	}
 	cleanup = append(cleanup, func() { guest.Close() })
-	guest.OnTrack(func(tr *rtc.TrackRemote, _ *rtc.RTPReceiver) {
+	var dec *fecDecoder
+	if fec != nil {
+		dec = newFECDecoder()
+		dc, err := fecChannel(guest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dc.OnMessage(func(m rtc.DataChannelMessage) { dec.push(dec.parity(m.Data)) })
+	}
+	guest.OnTrack(func(tr *rtc.TrackRemote, rr *rtc.RTPReceiver) {
+		go drainRTCP(rr)
+		if o.onTrack != nil {
+			o.onTrack(tr, func() {
+				guest.WriteRTCP([]rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(tr.SSRC())}})
+			}, dec)
+			return
+		}
 		for {
 			p, _, err := tr.ReadRTP()
 			if err != nil {
@@ -477,7 +521,7 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 		}
 	}
 	ok = true
-	return &netLink{bwe: bwe, track: track, pace: pace, rr: rr, done: done}
+	return &netLink{bwe: bwe, track: track, pace: pace, rr: rr, pli: pli, fec: fec, link: tbf, done: done}
 }
 
 // TestPadFilter: NACKs for probe padding are dropped, media NACKs and other

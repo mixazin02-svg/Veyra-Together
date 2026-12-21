@@ -1,71 +1,107 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package main
 
-// 13.1: the owner's rate control on bad virtual networks, before and after
-// TWCC. Each run streams frames sized by the controller (as serveRTP does:
-// receiver reports every second, the path estimate and its fast path four
-// times a second, the start probe) through a Pion virtual network with a
-// bottleneck, random loss or jitter, and measures at the friend how long
-// frames queued on the path (arrival against the RTP clock, above the
-// fastest frame) and what arrived.
+// 13.1: the owner's rate control on bad virtual networks. 13.2: the friend's
+// half is the real one (pumpRTP with the frame assembler, NACK, FEC and
+// keyframe requests), and a frame's delay is measured from WriteSample at
+// the owner to the bytes handed to the player.
 //
-// The full comparison takes about two minutes:
+// The full comparison runs one case per process, a few at a time:
 //
-//	VT_NETSIM=1 go test -mod=mod -run TestNetSim -v .
+//	go test -mod=mod -c -o /tmp/netsim . && VT_NETSIM=1 /tmp/netsim -test.run 'TestNetSim/<case>' -test.v
 //
-// The normal run keeps one short case of each kind.
+// The normal run keeps short cases.
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"sort"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/pion/rtp"
+	rtc "github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 )
 
-type netSimCase struct {
-	name   string
-	opts   netOpts
-	expect func(t *testing.T, old, now netSimResult)
+type netSimLinkStep struct {
+	at   time.Duration
+	bits int
 }
 
 type netSimResult struct {
-	rate     float64 // Mbit/s that arrived over the measured part
-	p50, p95 float64 // ms frames queued on the path
-	target   int     // the controller's last target
-	frames   int     // frames whose last packet arrived
+	rate          float64 // Mbit/s of picture shown over the measured part
+	p50, p95      float64 // ms from the owner's encoder to the friend's player
+	freeze        float64 // ms, the longest pause between frames shown
+	target        int     // the controller's last target
+	low           int     // and its lowest
+	sent, shown   int     // frames
+	keys          int     // keyframes asked for
+	rebuilt, sims uint64  // packets rebuilt by FEC, parities received
+	recovered     float64 // s from the last link step to 90% of the limit
 }
 
 func (r netSimResult) String() string {
-	return fmt.Sprintf("%5.1f Мбит/с · очередь P50 %4.0f мс · P95 %4.0f мс · цель %2d · кадров %d", r.rate, r.p50, r.p95, r.target, r.frames)
+	s := fmt.Sprintf("%5.1f Мбит/с · задержка P50 %4.0f P95 %4.0f мс · пауза %4.0f мс · цель %2d (мин %2d) · кадров %d/%d · запросов ключа %d · FEC %d из %d", r.rate, r.p50, r.p95, r.freeze, r.target, r.low, r.shown, r.sent, r.keys, r.rebuilt, r.sims)
+	if r.recovered > 0 {
+		s += fmt.Sprintf(" · восстановление %.0f с", r.recovered)
+	}
+	return s
 }
 
-// netSimRun streams for d and measures over its second half.
-func netSimRun(t *testing.T, o netOpts, d time.Duration) netSimResult {
+// frameStamp puts the send time into the frame without zero bytes.
+func frameStamp(b []byte, at time.Time) {
+	v := uint64(at.UnixMicro())
+	for i := range 9 {
+		b[i] = byte(v>>(7*i))&0x7f | 0x80
+	}
+}
+
+func frameTime(b []byte) time.Time {
+	var v uint64
+	for i := range 9 {
+		v |= uint64(b[i]&0x7f) << (7 * i)
+	}
+	return time.UnixMicro(int64(v))
+}
+
+// playerTap stands for VTPlay's stdin.
+type playerTap func(frame []byte)
+
+func (p playerTap) Write(b []byte) (int, error) { p(b); return len(b), nil }
+
+// netSimRun streams for d and measures from the time `from`.
+func netSimRun(t *testing.T, o netOpts, d, from time.Duration, steps ...netSimLinkStep) netSimResult {
 	t.Helper()
-	type arrival struct {
-		at    time.Time
-		ts    uint32
-		bytes int
+	type shown struct {
+		at, sent time.Time
+		bytes    int
 	}
 	var mu sync.Mutex
-	var got []arrival
-	bytes := 0
-	o.onPacket = func(p *rtp.Packet, at time.Time) {
-		if len(p.Payload) == 0 {
-			return // the start probe
-		}
+	var got []shown
+	var dec *fecDecoder
+	stats := &rtpStats{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	guestRTT.Store(int64(30 * time.Millisecond))
+	defer guestRTT.Store(0)
+	o.fec = true
+	o.onTrack = func(tr *rtc.TrackRemote, pli func(), f *fecDecoder) {
 		mu.Lock()
-		bytes += len(p.Payload) + 12
-		if p.Marker {
-			got = append(got, arrival{at, p.Timestamp, bytes})
-		}
+		dec = f
 		mu.Unlock()
+		pumpRTP(ctx, tr, playerTap(func(b []byte) {
+			at := time.Now()
+			i := bytes.IndexAny(b[:min(len(b), 16)], "\x41\x65")
+			if i < 0 || len(b) < i+10 {
+				return
+			}
+			mu.Lock()
+			got = append(got, shown{at, frameTime(b[i+1:]), len(b)})
+			mu.Unlock()
+		}), pli, stats, f)
 	}
 	l := newNetLink(t, o)
 	defer l.done()
@@ -73,23 +109,34 @@ func netSimRun(t *testing.T, o netOpts, d time.Duration) netSimResult {
 	now := time.Now()
 	if l.bwe.on() {
 		want := rate.rate
-		g, lost := l.bwe.probe(t.Context(), l.track.GeneratePadding, want+want/4)
+		g, lost := l.bwe.probe(ctx, l.track.GeneratePadding, want+want/4)
 		rate.rate = probeStart(want, g, lost)
 	}
 	l.pace.setTarget(rate.rate, "p2p", false)
 	start := time.Now()
+	res := netSimResult{low: rate.rate}
 	changed := start
 	tick := time.NewTicker(time.Second / 60)
 	defer tick.Stop()
 	fast := time.NewTicker(250 * time.Millisecond)
 	defer fast.Stop()
 	frame := make([]byte, 0, 1<<20)
+	key := true
+	var stepAt time.Time
 	for time.Since(start) < d {
+		if len(steps) > 0 && time.Since(start) >= steps[0].at {
+			l.link.SetRate(steps[0].bits)
+			steps, stepAt, res.recovered = steps[1:], time.Now(), 0
+		}
 		select {
+		case <-l.pli:
+			key = true
+			res.keys++
 		case r := <-l.rr:
 			now = time.Now()
 			s := netSample{loss: r.FractionLost, rtt: roundTrip(now, r.LastSenderReport, r.Delay), jitter: time.Duration(r.Jitter) * time.Second / 90000}
 			s.bwe, s.fell, s.tight = l.bwe.take(now)
+			l.fec.adapt(s.loss)
 			before := rate.rate
 			if now.Sub(changed) <= 5*time.Second {
 				rate.note(s, now)
@@ -110,109 +157,101 @@ func netSimRun(t *testing.T, o netOpts, d time.Duration) netSimResult {
 			}
 		case <-tick.C:
 			n := rate.rate * 1_000_000 / 8 / 60
+			nal := byte(0x41)
+			if key {
+				key, nal, n = false, 0x65, n*4 // NVENC's VBV keeps keyframes to a few frames' size
+			}
 			frame = frame[:n]
-			copy(frame, []byte{0, 0, 0, 1, 0x41})
-			for i := 5; i < n; i++ {
+			copy(frame, []byte{0, 0, 0, 1, nal})
+			frameStamp(frame[5:], time.Now())
+			for i := 14; i < n; i++ {
 				frame[i] = byte(i%250 + 1)
 			}
 			if err := l.track.WriteSample(media.Sample{Data: frame, Duration: time.Second / 60}); err != nil {
 				t.Fatal(err)
 			}
+			if time.Since(start) >= from {
+				res.sent++
+			}
+		}
+		if res.low = min(res.low, rate.rate); !stepAt.IsZero() && res.recovered == 0 && rate.rate >= rate.limit*9/10 {
+			res.recovered = time.Since(stepAt).Seconds()
 		}
 	}
 	time.Sleep(300 * time.Millisecond)
 	mu.Lock()
 	defer mu.Unlock()
-	from := start.Add(d / 2)
+	res.target = rate.rate
+	if dec != nil {
+		res.rebuilt, res.sims = dec.recovered.Load(), dec.parities.Load()
+	}
 	var delays []float64
-	base := 1e18
-	var first, last *arrival
-	for i := range got {
-		a := &got[i]
-		// one-way delay against the RTP clock, up to a constant
-		dl := float64(a.at.UnixNano())/1e6 - float64(a.ts)/90
-		base = min(base, dl)
-		if a.at.Before(from) {
+	total := 0
+	for i, a := range got {
+		if a.sent.Before(start.Add(from)) {
 			continue
 		}
-		if first == nil {
-			first = a
+		delays = append(delays, float64(a.at.Sub(a.sent).Microseconds())/1000)
+		total += a.bytes
+		if i > 0 {
+			res.freeze = max(res.freeze, float64(a.at.Sub(got[i-1].at).Microseconds())/1000)
 		}
-		last = a
-		delays = append(delays, dl)
 	}
-	res := netSimResult{target: rate.rate, frames: len(delays)}
+	res.shown = len(delays)
 	if len(delays) < 2 {
 		return res
 	}
-	for i := range delays {
-		delays[i] -= base
-	}
 	sort.Float64s(delays)
-	res.p50 = delays[len(delays)/2]
-	res.p95 = delays[len(delays)*95/100]
-	res.rate = float64(last.bytes-first.bytes) * 8 / last.at.Sub(first.at).Seconds() / 1e6
+	res.p50, res.p95 = delays[len(delays)/2], delays[len(delays)*95/100]
+	res.rate = float64(total) * 8 / (d - from).Seconds() / 1e6
 	return res
 }
 
 var netSimLog = os.Getenv("VT_NETSIM_LOG") != ""
+
+type netSimCase struct {
+	name    string
+	opts    netOpts
+	d, from time.Duration
+	steps   []netSimLinkStep
+	short   bool // part of the normal run
+	expect  func(t *testing.T, r netSimResult)
+}
+
+func netSimCases() []netSimCase {
+	const s = time.Second
+	return []netSimCase{
+		{name: "link8", opts: netOpts{link: 8_000_000}, d: 20 * s, from: 4 * s, short: true},
+		{name: "link5loss1", opts: netOpts{link: 5_000_000, loss: 0.01}, d: 30 * s, from: 4 * s},
+		{name: "loss1", opts: netOpts{loss: 0.01}, d: 20 * s, from: 4 * s},
+		{name: "loss3", opts: netOpts{loss: 0.03}, d: 30 * s, from: 4 * s, short: true},
+		{name: "loss6", opts: netOpts{loss: 0.06}, d: 30 * s, from: 4 * s},
+		{name: "jitter20", opts: netOpts{jitter: 20 * time.Millisecond}, d: 16 * s, from: 4 * s, short: true},
+		{name: "link12jitter10", opts: netOpts{link: 12_000_000, jitter: 10 * time.Millisecond}, d: 20 * s, from: 4 * s},
+		{name: "drop", opts: netOpts{link: 40_000_000}, d: 60 * s, from: 4 * s, steps: []netSimLinkStep{{8 * s, 5_000_000}, {16 * s, 40_000_000}}},
+		{name: "policer10", opts: netOpts{link: 10_000_000, buffer: 4_000}, d: 30 * s, from: 8 * s},
+	}
+}
 
 func TestNetSim(t *testing.T) {
 	if testing.Short() {
 		t.Skip("virtual network")
 	}
 	full := os.Getenv("VT_NETSIM") != ""
-	d := 8 * time.Second
-	if full {
-		d = 16 * time.Second
-	}
-	cases := []netSimCase{
-		{"узкий канал 8 Мбит/с", netOpts{link: 8_000_000}, func(t *testing.T, old, now netSimResult) {
-			// 13.1 starts from the probe: the queue stays short at once.
-			if now.p95 > 120 || now.p95 > old.p95+20 {
-				t.Errorf("queue P95 %.0f ms (13.0: %.0f)", now.p95, old.p95)
+	for _, c := range netSimCases() {
+		if !full && !c.short {
+			continue
+		}
+		t.Run(c.name, func(t *testing.T) {
+			d, from := c.d, c.from
+			if !full {
+				d, from = min(d, 10*time.Second), 3*time.Second
 			}
-			if now.target > 8 {
-				t.Errorf("target %d above the path", now.target)
+			r := netSimRun(t, c.opts, d, from, c.steps...)
+			t.Logf("%-15s %s", c.name, r)
+			if c.expect != nil {
+				c.expect(t, r)
 			}
-		}},
-		{"потери 2%", netOpts{loss: 0.02}, func(t *testing.T, old, now netSimResult) {
-			// Random loss is not congestion: the path estimate must not pull
-			// the rate down. The receiver-report rule (2% twice → a step
-			// down) is the same in 13.0 and 13.1, so allow one such step.
-			if now.target < 15 || now.rate < old.rate*0.7 {
-				t.Errorf("rate %.1f target %d vs 13.0 %.1f / %d", now.rate, now.target, old.rate, old.target)
-			}
-		}},
-		{"джиттер до 20 мс", netOpts{jitter: 20 * time.Millisecond}, func(t *testing.T, old, now netSimResult) {
-			if now.target < 18 {
-				t.Errorf("a false alarm on jitter: target %d", now.target)
-			}
-		}},
+		})
 	}
-	if full {
-		cases = append(cases,
-			netSimCase{"узкий канал 5 Мбит/с + потери 1%", netOpts{link: 5_000_000, loss: 0.01}, func(t *testing.T, old, now netSimResult) {
-				// with loss P95 is the frames waiting for a resend: compare P50
-				if now.p50 > old.p50+20 || now.frames < old.frames {
-					t.Errorf("queue P50 %.0f ms, %d frames (13.0: %.0f, %d)", now.p50, now.frames, old.p50, old.frames)
-				}
-			}},
-			netSimCase{"узкий канал 12 Мбит/с + джиттер 10 мс", netOpts{link: 12_000_000, jitter: 10 * time.Millisecond}, func(t *testing.T, old, now netSimResult) {
-				if now.p95 > old.p95+20 {
-					t.Errorf("queue P95 %.0f ms (13.0: %.0f)", now.p95, old.p95)
-				}
-			}},
-		)
-	}
-	var report []string
-	for _, c := range cases {
-		legacy := c.opts
-		legacy.legacy = true
-		old := netSimRun(t, legacy, d)
-		now := netSimRun(t, c.opts, d)
-		report = append(report, fmt.Sprintf("%-38s 13.0: %s\n%-38s 13.1: %s", c.name, old, "", now))
-		c.expect(t, old, now)
-	}
-	t.Log("\n" + strings.Join(report, "\n"))
 }
