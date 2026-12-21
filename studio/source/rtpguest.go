@@ -85,6 +85,7 @@ const (
 	// thrown away as replays before anything here saw them.
 	rtpReplayWindow = 2048
 	pliEvery        = 300 * time.Millisecond
+	nackEvery       = 10 * time.Millisecond // 13.2: was 20
 )
 
 func videoDescription(ctx context.Context, pc *rtc.PeerConnection, offer bool) (string, error) {
@@ -116,7 +117,7 @@ func h264Capability() rtc.RTPCodecCapability {
 }
 
 // rtpGuestPC receives one H.264 or (11.9) H.265 track: the owner offers the
-// one it encodes. NACKs go out every 20 ms so a lost packet usually returns
+// one it encodes. NACKs go out every nackEvery so a lost packet usually returns
 // well inside rtpLossWait.
 func rtpGuestPC(local bool, relay ...rtc.ICEServer) (*rtc.PeerConnection, error) {
 	return rtpGuestWithConfig(local, false, mediaConfig(local, relay))
@@ -136,7 +137,7 @@ func rtpGuestWithConfig(local, tailscale bool, cfg rtc.Configuration) (*rtc.Peer
 		return nil, e
 	}
 	ir := &interceptor.Registry{}
-	if e := rtc.ConfigureNackWithOptions(me, ir, []nack.GeneratorOption{nack.GeneratorInterval(20 * time.Millisecond), nack.GeneratorSize(1024)}); e != nil {
+	if e := rtc.ConfigureNackWithOptions(me, ir, []nack.GeneratorOption{nack.GeneratorInterval(nackEvery), nack.GeneratorSize(1024)}); e != nil {
 		return nil, e
 	}
 	if e := rtc.ConfigureRTCPReports(ir); e != nil {
@@ -216,16 +217,17 @@ type pendingPacket struct {
 	at time.Time
 }
 
-// lossWait (11.0) is how long a gap waits for its NACK retransmission: the
-// guest sends NACKs every 20 ms and the packet comes back one RTT later, so
-// waiting much longer than that only adds delay and much shorter loses frames
-// that would have been repaired. Unknown RTT keeps the 10.x value (100 ms).
-// The "latency" profile caps it at 60 ms, "weak" lets it reach 200 ms.
+// lossWait (11.0) is how long a gap waits for its NACK retransmission. The
+// packet comes back one round trip after the request, and requests go out
+// every nackEvery. 13.2: long enough for a second request, since a resend can
+// be lost too: giving the frame up costs a new keyframe and every frame until
+// it comes, about as long. Unknown RTT keeps the 10.x value (100 ms). The
+// "latency" profile caps the wait at 60 ms, "weak" lets it reach 200 ms.
 func lossWait(rtt time.Duration, profile string) time.Duration {
 	if rtt <= 0 {
 		return rtpLossWait
 	}
-	w := rtt + 20*time.Millisecond + rtt/4 + 5*time.Millisecond
+	w := 2*rtt + rtt/4 + 2*nackEvery + 5*time.Millisecond
 	lo, hi := 30*time.Millisecond, 150*time.Millisecond
 	switch profile {
 	case "latency":

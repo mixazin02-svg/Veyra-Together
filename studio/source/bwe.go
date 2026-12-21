@@ -56,6 +56,7 @@ type bweSent struct {
 	at    int64 // unix nanoseconds; 0 = never sent
 	size  uint32
 	probe bool // padding of the start probe
+	lost  bool // 13.2: already counted as lost
 }
 
 type bweGroup struct {
@@ -105,7 +106,9 @@ type bweWatch struct {
 	recv       []bweRecv
 	lost, got  int
 	lossEMA    float64
+	first, dry int     // 13.2: packets reported and lost since the last loss()
 	est        float64 // bit/s
+	rate       float64 // 13.2: received lately, bit/s
 	lastUpdate time.Time
 	lastDrop   time.Time
 	fellAt     time.Time
@@ -116,10 +119,11 @@ func newBWE(mbps int) *bweWatch {
 }
 
 // register adds the TWCC header extension, the feedback type and the
-// recorder to the owner's video connection. Call it after NACK and the RTCP
-// reports and before the FEC, the pacer and the stamper: the first
-// interceptor added is the one nearest the network, so a packet is recorded
-// with its transport sequence number when it really leaves.
+// recorder to the owner's video connection. Call it before NACK and the rest:
+// the first interceptor added is the one nearest the network, so a packet is
+// recorded with its transport sequence number when it really leaves. 13.2: a
+// resend passes here too and gets a number of its own; under NACK it kept the
+// old one and looked like a packet very late.
 func (w *bweWatch) register(me *rtc.MediaEngine, ir *interceptor.Registry) error {
 	me.RegisterFeedback(rtc.RTCPFeedback{Type: "transport-cc"}, rtc.RTPCodecTypeVideo)
 	if e := me.RegisterHeaderExtension(rtc.RTPHeaderExtensionCapability{URI: transportCCURI}, rtc.RTPCodecTypeVideo); e != nil {
@@ -188,7 +192,11 @@ func (w *bweWatch) feedback(fb *rtcp.TransportLayerCC, now time.Time) {
 			return
 		}
 		remaining--
-		p := w.sent[seq]
+		// 13.2: count a packet once. After a late packet the friend reports
+		// everything since it again, and the rate received came out several
+		// times too high.
+		slot := &w.sent[seq]
+		p := *slot
 		seq++
 		fresh := p.at > oldest
 		if sym == rtcp.TypeTCCPacketReceivedSmallDelta || sym == rtcp.TypeTCCPacketReceivedLargeDelta {
@@ -197,16 +205,21 @@ func (w *bweWatch) feedback(fb *rtcp.TransportLayerCC, now time.Time) {
 			}
 			arrival += deltas[0].Delta
 			deltas = deltas[1:]
-			if fresh {
+			slot.at = 0
+			if fresh && !p.lost {
 				newest = max(newest, p.at)
 				w.got++
+				w.first++
 				w.received(p, arrival)
 				if p.probe {
 					w.probeArrived(p, arrival)
 				}
 			}
-		} else if fresh {
+		} else if fresh && !p.lost {
+			slot.lost = true
 			w.lost++
+			w.first++
+			w.dry++
 			if p.probe {
 				w.probeLost++
 			}
@@ -376,6 +389,9 @@ func (w *bweWatch) control(now time.Time) {
 			rate = float64(bytes*8) / (float64(span) / 1e6)
 		}
 	}
+	if rate > 0 {
+		w.rate = rate
+	}
 	if w.got+w.lost >= 20 {
 		w.lossEMA = 0.7*w.lossEMA + 0.3*float64(w.lost)/float64(w.got+w.lost)
 		w.got, w.lost = 0, 0
@@ -386,12 +402,18 @@ func (w *bweWatch) control(now time.Time) {
 	}
 	w.lastUpdate = now
 	before := w.est
+	// 13.2: what the path carries for the picture: resends take part of what
+	// arrives while packets are being lost. Cut to the full rate, the resends
+	// and new keyframes kept a full path full, for seconds without a picture.
+	carried := 0.85 * rate * (1 - min(w.lossEMA, 0.5))
 	switch {
 	case w.usage == 1 && rate > 0 && now.Sub(w.lastDrop) >= 200*time.Millisecond:
-		w.est = min(w.est, 0.85*rate)
+		w.est = min(w.est, carried)
 		w.lastDrop = now
 	case w.lossEMA > 0.1 && now.Sub(w.lastDrop) >= 300*time.Millisecond:
-		w.est *= 1 - 0.5*w.lossEMA
+		// 13.2: not below what demonstrably arrives. Loss kept multiplying the
+		// estimate down to 1 Mbit/s on a path that carried 5.
+		w.est = max(w.est*(1-0.5*w.lossEMA), min(w.est, carried))
 		w.lastDrop = now
 	case w.usage == 0 && w.lossEMA < 0.02:
 		next := w.est * math.Pow(1.08, dt)
@@ -424,7 +446,47 @@ func (w *bweWatch) take(now time.Time) (mbps int, fell, tight bool) {
 	if w.fellAt.IsZero() {
 		since = bweTight
 	}
-	return max(1, int(w.est/1e6)), since < bweFell, since < bweTight
+	return max(1, int(w.est/1e6+0.5)), since < bweFell, since < bweTight
+}
+
+// loss (13.2) is the share of packets lost on their first way since the last
+// call, in 1/256; the receiver report's own figure without TWCC. That one
+// counts a packet that came back as received, so once resends worked it hid
+// the loss that parity has to match.
+func (w *bweWatch) loss(reported uint8) uint8 {
+	if w == nil {
+		return reported
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n, l := w.first, w.dry
+	if n < 20 {
+		return reported
+	}
+	w.first, w.dry = 0, 0
+	return max(reported, uint8(min(255, l*256/n)))
+}
+
+// sample (13.2) is everything the estimator knows for the rate control.
+func (w *bweWatch) sample(now time.Time) netSample {
+	var s netSample
+	if s.bwe, s.fell, s.tight = w.take(now); s.bwe > 0 {
+		s.got, s.rtt = w.arriving(), w.roundTrip()
+		w.mu.Lock()
+		s.dropping = w.lossEMA > 0.03
+		w.mu.Unlock()
+	}
+	return s
+}
+
+// arriving (13.2) is the rate the friend received lately, Mbit/s.
+func (w *bweWatch) arriving() int {
+	if w == nil {
+		return 0
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return int(w.rate/1e6 + 0.5)
 }
 
 // 13.1: the start probe. Before the first frame the owner sends padding-only
@@ -439,6 +501,9 @@ const (
 	bweProbeWait = 600 * time.Millisecond // for the last feedback
 	bweProbeMax  = 60                     // Mbit/s: padding is small, mind the packet rate
 	bwePadding   = 255
+
+	// 13.2: the friend waits for a resend up to 200 ms (lossWait).
+	nackAge = 200 * time.Millisecond
 )
 
 func (w *bweWatch) probeArrived(p bweSent, arrival int64) {
@@ -511,7 +576,16 @@ func (w *bweWatch) probe(ctx context.Context, pad func(uint32) error, mbps int) 
 	if (w.probeGot+w.probeLost)*10 < sent*9 {
 		return 0, 0
 	}
-	return float64(w.probeBytes*8) / float64(span), float64(w.probeLost) / float64(w.probeGot+w.probeLost)
+	// 13.2: the probe measured the path better than the estimate, which only
+	// saw the probe's own overflow and lowered the rate two seconds later.
+	got := float64(w.probeBytes*8) / float64(span)
+	if got < 0.9*float64(mbps) {
+		w.est = max(bweMinBits, got*1e6)
+	}
+	w.lossEMA, w.got, w.lost, w.first, w.dry = 0, 0, 0, 0, 0
+	w.usage, w.overMs, w.overCount, w.nPoints = 0, 0, 0, 0
+	w.fellAt = time.Time{}
+	return got, float64(w.probeLost) / float64(w.probeGot+w.probeLost)
 }
 
 // probeStart picks the starting rate from a probe at want Mbit/s: the path
@@ -542,10 +616,14 @@ func probeStart(want int, got, lost float64) int {
 // and on a full link answering every time multiplied the very traffic that
 // filled it. Pion's responder has the same rule, but with the average round
 // trip of the whole session, and with 0 for a friend before 13.2 (drainRTCP).
+// A request for a packet of a frame the friend has given up by now (nackAge)
+// is dropped as well: after a burst of loss those were up to a thousand old
+// packets, resent ahead of the new keyframe.
 type padFilter struct {
 	interceptor.NoOp
 	rtt    func() time.Duration // the current round trip, 0 = unknown
 	resent [1 << 16]int64       // when a request last passed, ns
+	sent   [1 << 16]int64       // when the packet first left, ns
 	mu     sync.Mutex
 	pad    [1 << 16]bool // by RTP sequence number: padding only
 	any    atomic.Bool
@@ -558,7 +636,10 @@ func (f *padFilter) BindLocalStream(_ *interceptor.StreamInfo, writer intercepto
 		pad := h.Padding && len(payload) == 0
 		f.mu.Lock()
 		f.pad[h.SequenceNumber] = pad
-		f.resent[h.SequenceNumber] = 0
+		if now := time.Now().UnixNano(); now-f.sent[h.SequenceNumber] > int64(5*time.Second) {
+			// new, not a resend: the numbers come round after half a minute
+			f.sent[h.SequenceNumber], f.resent[h.SequenceNumber] = now, 0
+		}
 		f.mu.Unlock()
 		if pad {
 			f.any.Store(true)
@@ -597,10 +678,11 @@ func (f *padFilter) filter(b []byte, n int) int {
 	changed := false
 	out := pkts[:0]
 	now := time.Now().UnixNano()
-	again := int64(0)
+	again, old := int64(0), int64(nackAge)
 	if f.rtt != nil {
 		if rtt := f.rtt(); rtt > 0 {
 			again = int64(rtt + 5*time.Millisecond)
+			old += int64(rtt + rtt/2)
 		}
 	}
 	f.mu.Lock()
@@ -614,7 +696,7 @@ func (f *padFilter) filter(b []byte, n int) int {
 		for _, pair := range nack.Nacks {
 			var media []uint16
 			for _, seq := range pair.PacketList() {
-				if f.pad[seq] || now-f.resent[seq] < again {
+				if f.pad[seq] || now-f.resent[seq] < again || now-f.sent[seq] > old {
 					continue
 				}
 				f.resent[seq] = now

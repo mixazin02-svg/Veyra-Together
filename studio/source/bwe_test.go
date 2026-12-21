@@ -175,14 +175,153 @@ func TestNetControlEstimate(t *testing.T) {
 	}
 	// The fast path: a sharp fall acts at once, at most once a second.
 	f := &netControl{rate: 20, limit: 20}
-	if f.fast(16, true, now) || f.fast(10, false, now) {
+	if f.fast(netSample{bwe: 19, fell: true}, now) || f.fast(netSample{bwe: 10}, now) {
 		t.Fatal("fast on a mild or old fall")
 	}
-	if !f.fast(10, true, now) || f.rate != 9 {
+	if !f.fast(netSample{bwe: 10, got: 12, fell: true}, now) || f.rate != 9 {
 		t.Fatal("fast", f.rate)
 	}
-	if f.fast(4, true, now.Add(500*time.Millisecond)) {
+	if f.fast(netSample{bwe: 4, got: 5, fell: true}, now.Add(400*time.Millisecond)) {
 		t.Fatal("twice within a second")
+	}
+}
+
+// 13.2: random loss keeps the rate while the friend's picture is whole; loss
+// with congestion, right after a step up, or a tenth and more does not.
+func TestNetControlRandomLoss(t *testing.T) {
+	now := time.Now()
+	s := netSample{rtt: 30 * time.Millisecond, bwe: 25, got: 20, loss: 10}
+	n := &netControl{rate: 20, limit: 20}
+	for range 30 {
+		now = now.Add(time.Second)
+		n.feedback(s, now)
+	}
+	if n.rate != 20 || n.parity(s, now) != 10 {
+		t.Fatal("random loss moved the rate or thinned the parity", n.rate, n.parity(s, now))
+	}
+	// and it still climbs back after a cut
+	n.rate, n.raisedAt = 10, time.Time{}
+	for range 60 {
+		now = now.Add(time.Second)
+		n.feedback(s, now)
+	}
+	if n.rate != 20 {
+		t.Fatal("random loss kept the rate down", n.rate)
+	}
+	now = now.Add(10 * time.Second)
+	// frames still lost: down, but not below half the limit
+	s.broken = true
+	for range 60 {
+		now = now.Add(time.Second)
+		n.feedback(s, now)
+	}
+	if n.rate != 10 {
+		t.Fatal("broken frames", n.rate)
+	}
+	// a tenth lost is not the radio
+	s.loss = 40
+	for range 4 {
+		now = now.Add(time.Second)
+		n.feedback(s, now)
+	}
+	if n.rate >= 10 || n.parity(s, now) != 0 {
+		t.Fatal("heavy loss", n.rate, n.parity(s, now))
+	}
+	// far away a resend is late: denser parity
+	far := &netControl{rate: 20, limit: 20}
+	q := netSample{rtt: 100 * time.Millisecond, bwe: 25, got: 20, loss: 5}
+	far.feedback(q, now)
+	if far.parity(q, now) < 20 {
+		t.Fatal("far", far.parity(q, now))
+	}
+}
+
+// 13.2: after a cut the rate returns in quick steps up to the limit the path
+// showed, and tries past it more and more rarely while that fails.
+func TestNetControlClimb(t *testing.T) {
+	now := time.Now()
+	n := &netControl{rate: 20, limit: 20, bwe: 20}
+	n.fast(netSample{bwe: 4, got: 5, fell: true}, now)
+	if n.rate != 4 || n.ceil != 5 {
+		t.Fatal("cut", n.rate, n.ceil)
+	}
+	// the path is back at once: how long until 18?
+	run := func(path int) int {
+		for i := 1; i < 200; i++ {
+			now = now.Add(time.Second)
+			s := netSample{rtt: 30 * time.Millisecond, bwe: n.rate * 3 / 2, got: n.rate, tight: true}
+			if n.rate > path {
+				n.fast(netSample{bwe: path * 85 / 100, got: path, fell: true}, now)
+				continue
+			}
+			if n.ready(s, now) {
+				n.feedback(s, now)
+			}
+			if n.rate >= 18 {
+				return i
+			}
+		}
+		return 0
+	}
+	if took := run(100); took == 0 || took > 45 {
+		t.Fatal("recovery took", took)
+	}
+	// a path of 10 Mbit/s: count the tries past it in five minutes
+	n = &netControl{rate: 20, limit: 20, bwe: 20}
+	n.fast(netSample{bwe: 9, got: 10, fell: true}, now)
+	past := 0
+	for range 290 {
+		now = now.Add(time.Second)
+		if n.rate > 10 {
+			past++
+			n.fast(netSample{bwe: 9, got: 10, fell: true}, now)
+			continue
+		}
+		s := netSample{rtt: 30 * time.Millisecond, bwe: 15, got: n.rate, tight: true}
+		if n.ready(s, now) {
+			n.feedback(s, now)
+		}
+	}
+	if past == 0 || past > 9 {
+		t.Fatal("tries past the path in five minutes:", past)
+	}
+}
+
+// 13.2: a request repeated within a round trip, or for a packet of a frame
+// long given up, is not answered.
+func TestResendOnce(t *testing.T) {
+	f := &padFilter{rtt: func() time.Duration { return 100 * time.Millisecond }}
+	w := f.BindLocalStream(nil, interceptor.RTPWriterFunc(func(*rtp.Header, []byte, interceptor.Attributes) (int, error) { return 0, nil }))
+	for seq := uint16(1); seq <= 3; seq++ {
+		w.Write(&rtp.Header{SequenceNumber: seq}, []byte{1}, nil)
+	}
+	f.sent[3] -= int64(time.Second)
+	ask := func() int {
+		b := make([]byte, 1500)
+		raw, _ := rtcp.Marshal([]rtcp.Packet{&rtcp.TransportLayerNack{Nacks: rtcp.NackPairsFromSequenceNumbers([]uint16{1, 2, 3})}})
+		n := f.filter(b, copy(b, raw))
+		if n == 0 {
+			return 0
+		}
+		p, err := rtcp.Unmarshal(b[:n])
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := 0
+		for _, x := range p[0].(*rtcp.TransportLayerNack).Nacks {
+			got += len(x.PacketList())
+		}
+		return got
+	}
+	if n := ask(); n != 2 {
+		t.Fatal("first request", n)
+	}
+	if n := ask(); n != 0 {
+		t.Fatal("repeated at once", n)
+	}
+	f.resent[1] -= int64(120 * time.Millisecond)
+	if n := ask(); n != 1 {
+		t.Fatal("a round trip later", n)
 	}
 }
 
@@ -296,14 +435,16 @@ func bweLink(t *testing.T, linkBits int) (*bweWatch, *rtc.TrackLocalStaticSample
 
 // netOpts describes a virtual path from the owner to the friend (13.1).
 type netOpts struct {
-	link     int                                                    // bottleneck, bit/s, with a 120 KB buffer; 0 = none
-	loss     float64                                                // random loss owner → friend, 0..1
-	jitter   time.Duration                                          // extra random delay per packet, up to
-	buffer   int64                                                  // the bottleneck buffer, bytes; 0 = 120 KB
-	legacy   bool                                                   // an owner before 13.1: no TWCC, no estimator
-	fec      bool                                                   // 13.2: parity (fec.go), as with a real friend
-	onTrack  func(tr *rtc.TrackRemote, pli func(), fec *fecDecoder) // 13.2: instead of onPacket
-	onPacket func(p *rtp.Packet, at time.Time)
+	link      int                                                    // bottleneck, bit/s, with a 120 KB buffer; 0 = none
+	delay     time.Duration                                          // one way; 0 = 15 ms
+	loss      float64                                                // random loss owner → friend, 0..1
+	jitter    time.Duration                                          // extra random delay per packet, up to
+	buffer    int64                                                  // the bottleneck buffer, bytes; 0 = 120 KB
+	legacy    bool                                                   // an owner before 13.1: no TWCC, no estimator
+	oldFriend bool                                                   // a 13.1 friend: SRTP window of 64, the owner's RTCP unread
+	fec       bool                                                   // 13.2: parity (fec.go), as with a real friend
+	onTrack   func(tr *rtc.TrackRemote, pli func(), fec *fecDecoder) // 13.2: instead of onPacket
+	onPacket  func(p *rtp.Packet, at time.Time)
 }
 
 type netLink struct {
@@ -320,6 +461,9 @@ type netLink struct {
 func newNetLink(t *testing.T, o netOpts) *netLink {
 	t.Helper()
 	linkBits := o.link
+	if o.delay == 0 {
+		o.delay = 15 * time.Millisecond
+	}
 	var cleanup []func()
 	done := func() {
 		for i := len(cleanup) - 1; i >= 0; i-- {
@@ -334,7 +478,7 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	cleanup = append(cleanup, func() { cancel() })
-	wan, err := vnet.NewRouter(&vnet.RouterConfig{CIDR: "10.0.0.0/24", MinDelay: 15 * time.Millisecond, MaxJitter: o.jitter, LoggerFactory: logging.NewDefaultLoggerFactory()})
+	wan, err := vnet.NewRouter(&vnet.RouterConfig{CIDR: "10.0.0.0/24", MinDelay: o.delay, MaxJitter: o.jitter, LoggerFactory: logging.NewDefaultLoggerFactory()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,17 +537,15 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 	if !o.legacy {
 		bwe = newBWE(20)
 		ir.Add(&padFilter{rtt: bwe.roundTrip})
+		if err := bwe.register(me, ir); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := rtc.ConfigureNack(me, ir); err != nil {
 		t.Fatal(err)
 	}
 	if err := rtc.ConfigureRTCPReports(ir); err != nil {
 		t.Fatal(err)
-	}
-	if !o.legacy {
-		if err := bwe.register(me, ir); err != nil {
-			t.Fatal(err)
-		}
 	}
 	pace := newPacer()
 	pace.setTarget(20, "p2p", false)
@@ -415,6 +557,7 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 	ir.Add(pace)
 	se := rtc.SettingEngine{}
 	se.SetNet(ownerNet)
+	se.SetSCTPMinCwnd(fecWindow)
 	se.SetNetworkTypes([]rtc.NetworkType{rtc.NetworkTypeUDP4})
 	owner, err := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithInterceptorRegistry(ir), rtc.WithSettingEngine(se)).NewPeerConnection(rtc.Configuration{})
 	if err != nil {
@@ -464,6 +607,9 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 
 	rtpGuestSettings = func(se *rtc.SettingEngine) {
 		se.SetNet(guestNet)
+		if o.oldFriend {
+			se.SetSRTPReplayProtectionWindow(64)
+		}
 		se.SetNetworkTypes([]rtc.NetworkType{rtc.NetworkTypeUDP4})
 	}
 	cleanup = append(cleanup, func() { rtpGuestSettings = nil })
@@ -482,7 +628,9 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 		dc.OnMessage(func(m rtc.DataChannelMessage) { dec.push(dec.parity(m.Data)) })
 	}
 	guest.OnTrack(func(tr *rtc.TrackRemote, rr *rtc.RTPReceiver) {
-		go drainRTCP(rr)
+		if !o.oldFriend {
+			go drainRTCP(rr)
+		}
 		if o.onTrack != nil {
 			o.onTrack(tr, func() {
 				guest.WriteRTCP([]rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(tr.SSRC())}})
@@ -599,5 +747,38 @@ func TestPadFilter(t *testing.T) {
 	}
 	if p, err := rtcp.Unmarshal(b[:n]); err != nil || len(p) != 1 {
 		t.Fatal("next packet", p, err)
+	}
+}
+
+// 13.2: a packet reported twice counts once, in the rate received and in the
+// loss.
+func TestBWECountsOnce(t *testing.T) {
+	now := time.Now()
+	w := newBWE(20)
+	for i := range 100 {
+		w.sent[i] = bweSent{at: now.Add(time.Duration(i) * time.Millisecond).UnixNano(), size: 1250}
+	}
+	report := func() {
+		fb := &rtcp.TransportLayerCC{BaseSequenceNumber: 0, PacketStatusCount: 100, ReferenceTime: 1}
+		for i := range 100 {
+			sym := uint16(rtcp.TypeTCCPacketNotReceived)
+			if i%10 != 0 {
+				sym = rtcp.TypeTCCPacketReceivedSmallDelta
+				fb.RecvDeltas = append(fb.RecvDeltas, &rtcp.RecvDelta{Type: sym, Delta: 1000})
+			}
+			fb.PacketChunks = append(fb.PacketChunks, &rtcp.RunLengthChunk{PacketStatusSymbol: sym, RunLength: 1})
+		}
+		w.feedback(fb, now.Add(120*time.Millisecond))
+	}
+	report()
+	report()
+	if len(w.recv) != 90 {
+		t.Fatal("arrivals", len(w.recv))
+	}
+	if l := w.loss(0); l != 25 { // 10 of 100
+		t.Fatal("loss", l)
+	}
+	if g := w.arriving(); g < 9 || g > 11 {
+		t.Fatal("arriving", g)
 	}
 }

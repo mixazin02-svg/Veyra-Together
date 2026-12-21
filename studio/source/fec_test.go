@@ -64,7 +64,7 @@ func TestFECRebuildsOnePacket(t *testing.T) {
 	if dec.parity([]byte{fecMagic, 200, 0, 0}) != nil || dec.parity([]byte{1, 2}) != nil {
 		t.Fatal("garbage parsed")
 	}
-	enc.adapt(20)
+	enc.adapt(10)
 	if enc.group.Load() != fecGroupMin {
 		t.Fatal("adapt")
 	}
@@ -204,4 +204,26 @@ func TestRTPGuestFECLoopback(t *testing.T) {
 		t.Fatalf("skipped %d, rebuilt %d", stats.skipped.Load(), dec.recovered.Load())
 	}
 	t.Logf("frames %d, rebuilt %d packets from %d parity messages", stats.frames.Load(), dec.recovered.Load(), dec.parities.Load())
+}
+
+// 13.2: with loss, a packet left alone at the end of a frame gets parity too.
+func TestFECGroupOfOne(t *testing.T) {
+	enc, dec := newFECEncoder(), newFECDecoder()
+	var parity [][]byte
+	send := func(b []byte) { parity = append(parity, append([]byte(nil), b...)) }
+	enc.send.Store(&send)
+	enc.add(1, 100, true, []byte("alone"))
+	if len(parity) != 0 {
+		t.Fatal("parity for a single packet without loss")
+	}
+	enc.adapt(10)
+	enc.add(2, 200, true, []byte("alone too"))
+	if len(parity) != 1 {
+		t.Fatal("no parity for the lone packet")
+	}
+	dec.media(&rtp.Packet{Header: rtp.Header{SequenceNumber: 1, PayloadType: 105, SSRC: 7}, Payload: []byte("alone")})
+	got := dec.parity(parity[0])
+	if len(got) != 1 || string(got[0].Payload) != "alone too" || got[0].SequenceNumber != 2 || !got[0].Marker {
+		t.Fatal("rebuilt", got)
+	}
 }

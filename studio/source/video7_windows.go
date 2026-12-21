@@ -47,6 +47,9 @@ func mediaPCStamped(local, lan, tailscale bool, codec string, fec *fecEncoder, p
 		// 13.1: nearest the network, so NACKs for probe padding are
 		// dropped before the responder resends them (bwe.go).
 		ir.Add(&padFilter{rtt: bwe.roundTrip})
+		if e := bwe.register(me, ir); e != nil {
+			return nil, nil, nil, nil, e
+		}
 	}
 	if e := rtc.ConfigureNack(me, ir); e != nil {
 		return nil, nil, nil, nil, e
@@ -57,11 +60,6 @@ func mediaPCStamped(local, lan, tailscale bool, codec string, fec *fecEncoder, p
 	stamp := &hostStamper{}
 	if e := registerHostExt(me); e != nil {
 		return nil, nil, nil, nil, e
-	}
-	if bwe != nil {
-		if e := bwe.register(me, ir); e != nil {
-			return nil, nil, nil, nil, e
-		}
 	}
 	// The first interceptor added is the one nearest the network. A write
 	// from the track passes the stamper, then the pacer, then FEC and NACK.
@@ -76,7 +74,8 @@ func mediaPCStamped(local, lan, tailscale bool, codec string, fec *fecEncoder, p
 	ir.Add(stamp)
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
-	applyRoute(&se, tailscale) // the «Tailscale» choice (tailscale.go)
+	se.SetSCTPMinCwnd(fecWindow) // 13.2 (fec.go)
+	applyRoute(&se, tailscale)   // the «Tailscale» choice (tailscale.go)
 	config := mediaConfig(lan, relay)
 	pc, e := rtc.NewAPI(rtc.WithMediaEngine(me), rtc.WithSettingEngine(se), rtc.WithInterceptorRegistry(ir)).NewPeerConnection(config)
 	if e != nil {
@@ -270,6 +269,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	}
 	reports := make(chan rtcp.ReceptionReport, 4)
 	refresh := make(chan struct{}, 1)
+	var broken atomic.Bool // 13.2: the friend lost a frame (netControl)
 	live := r.Live
 	// Live with the engine frame: VTEncode reads the virtual camera queue
 	// itself. If that fails stop rather than sharing a different source.
@@ -293,7 +293,11 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				return
 			}
 			for _, pkt := range pkts {
-				if _, ok := pkt.(*rtcp.PictureLossIndication); ok && live {
+				if _, ok := pkt.(*rtcp.PictureLossIndication); ok {
+					broken.Store(true)
+					if !live {
+						continue
+					}
 					select {
 					case refresh <- struct{}{}:
 					default:
@@ -532,13 +536,18 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				lastKey = time.Now()
 			}
 		case rr := <-reports:
-			loss = rr.FractionLost
-			if fec != nil {
-				fec.adapt(loss)
+			loss = bwe.loss(rr.FractionLost)
+			sample := bwe.sample(time.Now())
+			sample.loss, sample.jitter, sample.broken = loss, time.Duration(rr.Jitter)*time.Second/90000, broken.Swap(false)
+			if sample.rtt == 0 { // no TWCC (13.2: that round trip is smoothed, and known from a 13.1 friend too)
+				sample.rtt = roundTrip(time.Now(), rr.LastSenderReport, rr.Delay)
 			}
-			sample := netSample{loss: loss, rtt: roundTrip(time.Now(), rr.LastSenderReport, rr.Delay), jitter: time.Duration(rr.Jitter) * time.Second / 90000}
-			sample.bwe, sample.fell, sample.tight = bwe.take(time.Now())
-			if !r.Adaptive || stop == nil || time.Since(changed) <= 5*time.Second {
+			if fec != nil {
+				fec.adapt(rate.parity(sample, time.Now()))
+			}
+			// changed: the encoder's last start or a request; the rate's own
+			// changes settle by rate.ready.
+			if !r.Adaptive || stop == nil || time.Since(changed) <= 5*time.Second || !rate.ready(sample, time.Now()) {
 				rate.note(sample, time.Now())
 			} else {
 				rateChanged, tierChanged := ls.tier.adapt(&rate, sample, time.Now())
@@ -553,6 +562,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 						fail(e.Error())
 						return
 					}
+					changed = time.Now()
 				} else if live {
 					if _, err := controls.Write([]byte{byte(rate.rate)}); err != nil {
 						fail("Ошибка настройки NVENC")
@@ -564,14 +574,14 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 						fail(e.Error())
 						return
 					}
+					changed = time.Now()
 				}
-				changed = time.Now()
 			}
 		case now := <-tick.C:
 			// 13.1: a sharp fall of the path estimate acts before the next
 			// receiver report (netControl.fast).
-			if est, fell, _ := bwe.take(now); r.Adaptive && stop != nil && now.Sub(changed) > 2*time.Second && rate.fast(est, fell, now) {
-				logEvent("rtp: path estimate %d Mbit/s, rate now %d", est, rate.rate)
+			if est := bwe.sample(now); r.Adaptive && stop != nil && now.Sub(changed) > 2*time.Second && rate.fast(est, now) {
+				logEvent("rtp: path estimate %d Mbit/s, rate now %d", est.bwe, rate.rate)
 				tierChanged := ls.tier.step(rate.rate, now)
 				if tierChanged {
 					cur := ls.tier.current()
@@ -582,6 +592,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 						fail(e.Error())
 						return
 					}
+					changed = time.Now()
 				} else if live {
 					if _, err := controls.Write([]byte{byte(rate.rate)}); err != nil {
 						fail("Ошибка настройки NVENC")
@@ -593,8 +604,8 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 						fail(e.Error())
 						return
 					}
+					changed = now
 				}
-				changed = now
 			}
 			repace(loss >= 5) // 2% or more lost
 			b.Lock()
@@ -616,7 +627,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 					start := probeStart(want, got, lost)
 					logEvent("rtp: probe %.1f Mbit/s arrived (%.0f%% lost), start at %d of %d", got, lost*100, start, want)
 					if start < want {
-						rate.rate = start
+						rate.cut(start, int(got), time.Now())
 						if ls.tier.step(rate.rate, time.Now()) {
 							cur := ls.tier.current()
 							ls.height, ls.fps = cur.height, cur.fps

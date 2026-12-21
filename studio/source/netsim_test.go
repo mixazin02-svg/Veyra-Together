@@ -40,11 +40,12 @@ type netSimResult struct {
 	sent, shown   int     // frames
 	keys          int     // keyframes asked for
 	rebuilt, sims uint64  // packets rebuilt by FEC, parities received
+	made          uint64  // and made
 	recovered     float64 // s from the last link step to 90% of the limit
 }
 
 func (r netSimResult) String() string {
-	s := fmt.Sprintf("%5.1f Мбит/с · задержка P50 %4.0f P95 %4.0f мс · пауза %4.0f мс · цель %2d (мин %2d) · кадров %d/%d · запросов ключа %d · FEC %d из %d", r.rate, r.p50, r.p95, r.freeze, r.target, r.low, r.shown, r.sent, r.keys, r.rebuilt, r.sims)
+	s := fmt.Sprintf("%5.1f Мбит/с · задержка P50 %4.0f P95 %4.0f мс · пауза %4.0f мс · цель %2d (мин %2d) · кадров %d/%d · запросов ключа %d · FEC %d, чётность %d из %d", r.rate, r.p50, r.p95, r.freeze, r.target, r.low, r.shown, r.sent, r.keys, r.rebuilt, r.sims, r.made)
 	if r.recovered > 0 {
 		s += fmt.Sprintf(" · восстановление %.0f с", r.recovered)
 	}
@@ -85,7 +86,7 @@ func netSimRun(t *testing.T, o netOpts, d, from time.Duration, steps ...netSimLi
 	stats := &rtpStats{}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	guestRTT.Store(int64(30 * time.Millisecond))
+	guestRTT.Store(int64(max(30*time.Millisecond, 2*o.delay)))
 	defer guestRTT.Store(0)
 	o.fec = true
 	o.onTrack = func(tr *rtc.TrackRemote, pli func(), f *fecDecoder) {
@@ -106,16 +107,18 @@ func netSimRun(t *testing.T, o netOpts, d, from time.Duration, steps ...netSimLi
 	l := newNetLink(t, o)
 	defer l.done()
 	rate := netControl{rate: 20, limit: 20}
+	broken := false
 	now := time.Now()
 	if l.bwe.on() {
 		want := rate.rate
 		g, lost := l.bwe.probe(ctx, l.track.GeneratePadding, want+want/4)
-		rate.rate = probeStart(want, g, lost)
+		if s := probeStart(want, g, lost); s < want {
+			rate.cut(s, int(g), now)
+		}
 	}
 	l.pace.setTarget(rate.rate, "p2p", false)
 	start := time.Now()
 	res := netSimResult{low: rate.rate}
-	changed := start
 	tick := time.NewTicker(time.Second / 60)
 	defer tick.Stop()
 	fast := time.NewTicker(250 * time.Millisecond)
@@ -130,29 +133,31 @@ func netSimRun(t *testing.T, o netOpts, d, from time.Duration, steps ...netSimLi
 		}
 		select {
 		case <-l.pli:
-			key = true
+			key, broken = true, true
 			res.keys++
 		case r := <-l.rr:
 			now = time.Now()
-			s := netSample{loss: r.FractionLost, rtt: roundTrip(now, r.LastSenderReport, r.Delay), jitter: time.Duration(r.Jitter) * time.Second / 90000}
-			s.bwe, s.fell, s.tight = l.bwe.take(now)
-			l.fec.adapt(s.loss)
+			s := l.bwe.sample(now)
+			s.loss, s.jitter, s.broken, broken = l.bwe.loss(r.FractionLost), time.Duration(r.Jitter)*time.Second/90000, broken, false
+			if s.rtt == 0 {
+				s.rtt = roundTrip(now, r.LastSenderReport, r.Delay)
+			}
+			l.fec.adapt(rate.parity(s, now))
 			before := rate.rate
-			if now.Sub(changed) <= 5*time.Second {
+			if now.Sub(start) <= 5*time.Second || !rate.ready(s, now) {
 				rate.note(s, now)
-			} else if rate.feedback(s, now) {
-				changed = now
+			} else {
+				rate.feedback(s, now)
 			}
 			if netSimLog && rate.rate != before {
-				t.Logf("%4.1fs RR loss %d rtt %v jitter %v bwe %d fell %v tight %v: %d → %d", now.Sub(start).Seconds(), s.loss, s.rtt, s.jitter, s.bwe, s.fell, s.tight, before, rate.rate)
+				t.Logf("%4.1fs RR got %d ceil %d loss %d rtt %v jitter %v bwe %d fell %v tight %v: %d → %d", now.Sub(start).Seconds(), s.got, rate.ceil, s.loss, s.rtt, s.jitter, s.bwe, s.fell, s.tight, before, rate.rate)
 			}
 			l.pace.setTarget(rate.rate, "p2p", rate.queued > 0 || rate.bad > 0)
 		case now = <-fast.C:
-			if est, fell, _ := l.bwe.take(now); now.Sub(changed) > 2*time.Second && rate.fast(est, fell, now) {
+			if est := l.bwe.sample(now); now.Sub(start) > 2*time.Second && rate.fast(est, now) {
 				if netSimLog {
-					t.Logf("%4.1fs fast: estimate %d → rate %d", now.Sub(start).Seconds(), est, rate.rate)
+					t.Logf("%4.1fs fast: estimate %d → rate %d", now.Sub(start).Seconds(), est.bwe, rate.rate)
 				}
-				changed = now
 				l.pace.setTarget(rate.rate, "p2p", true)
 			}
 		case <-tick.C:
@@ -183,7 +188,7 @@ func netSimRun(t *testing.T, o netOpts, d, from time.Duration, steps ...netSimLi
 	defer mu.Unlock()
 	res.target = rate.rate
 	if dec != nil {
-		res.rebuilt, res.sims = dec.recovered.Load(), dec.parities.Load()
+		res.rebuilt, res.sims, res.made = dec.recovered.Load(), dec.parities.Load(), l.fec.sent.Load()
 	}
 	var delays []float64
 	total := 0
@@ -215,21 +220,32 @@ type netSimCase struct {
 	d, from time.Duration
 	steps   []netSimLinkStep
 	short   bool // part of the normal run
-	expect  func(t *testing.T, r netSimResult)
+	// what must hold: the share of frames shown, P95 ms, the last target
+	frames, p95 float64
+	target      [2]int
 }
 
 func netSimCases() []netSimCase {
 	const s = time.Second
 	return []netSimCase{
-		{name: "link8", opts: netOpts{link: 8_000_000}, d: 20 * s, from: 4 * s, short: true},
-		{name: "link5loss1", opts: netOpts{link: 5_000_000, loss: 0.01}, d: 30 * s, from: 4 * s},
-		{name: "loss1", opts: netOpts{loss: 0.01}, d: 20 * s, from: 4 * s},
-		{name: "loss3", opts: netOpts{loss: 0.03}, d: 30 * s, from: 4 * s, short: true},
-		{name: "loss6", opts: netOpts{loss: 0.06}, d: 30 * s, from: 4 * s},
-		{name: "jitter20", opts: netOpts{jitter: 20 * time.Millisecond}, d: 16 * s, from: 4 * s, short: true},
-		{name: "link12jitter10", opts: netOpts{link: 12_000_000, jitter: 10 * time.Millisecond}, d: 20 * s, from: 4 * s},
-		{name: "drop", opts: netOpts{link: 40_000_000}, d: 60 * s, from: 4 * s, steps: []netSimLinkStep{{8 * s, 5_000_000}, {16 * s, 40_000_000}}},
-		{name: "policer10", opts: netOpts{link: 10_000_000, buffer: 4_000}, d: 30 * s, from: 8 * s},
+		{name: "far-loss2", opts: netOpts{loss: 0.02, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.9, p95: 250, target: [2]int{18, 20}},
+		{name: "far-link10", opts: netOpts{link: 10_000_000, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.97, p95: 120, target: [2]int{5, 10}},
+		{name: "far-loss1", opts: netOpts{loss: 0.01, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 200, target: [2]int{18, 20}},
+		{name: "far-link12loss1", opts: netOpts{link: 12_000_000, loss: 0.01, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 150, target: [2]int{5, 12}},
+		// one side not updated yet
+		{name: "oldfriend-link5loss1", opts: netOpts{link: 5_000_000, loss: 0.01, oldFriend: true}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 80, target: [2]int{3, 5}},
+		{name: "oldfriend-loss3", opts: netOpts{loss: 0.03, oldFriend: true}, d: 30 * s, from: 4 * s, frames: 0.85, p95: 120, target: [2]int{8, 20}},
+		{name: "oldfriend-link8", opts: netOpts{link: 8_000_000, oldFriend: true}, d: 20 * s, from: 4 * s, frames: 0.95, p95: 150, target: [2]int{4, 8}},
+		{name: "notwcc-loss3", opts: netOpts{loss: 0.03, legacy: true}, d: 30 * s, from: 4 * s, frames: 0.9, p95: 120, target: [2]int{12, 20}},
+		{name: "link8", opts: netOpts{link: 8_000_000}, d: 20 * s, from: 4 * s, short: true, frames: 0.95, p95: 150, target: [2]int{4, 8}},
+		{name: "link5loss1", opts: netOpts{link: 5_000_000, loss: 0.01}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 80, target: [2]int{3, 5}},
+		{name: "loss1", opts: netOpts{loss: 0.01}, d: 20 * s, from: 4 * s, frames: 0.97, p95: 60, target: [2]int{18, 20}},
+		{name: "loss3", opts: netOpts{loss: 0.03}, d: 30 * s, from: 4 * s, short: true, frames: 0.95, p95: 90, target: [2]int{18, 20}},
+		{name: "loss6", opts: netOpts{loss: 0.06}, d: 30 * s, from: 4 * s, frames: 0.9, p95: 120, target: [2]int{10, 20}},
+		{name: "jitter20", opts: netOpts{jitter: 20 * time.Millisecond}, d: 16 * s, from: 4 * s, short: true, frames: 0.97, p95: 150, target: [2]int{18, 20}},
+		{name: "link12jitter10", opts: netOpts{link: 12_000_000, jitter: 10 * time.Millisecond}, d: 20 * s, from: 4 * s, frames: 0.95, p95: 120, target: [2]int{6, 12}},
+		{name: "drop", opts: netOpts{link: 40_000_000}, d: 60 * s, from: 4 * s, steps: []netSimLinkStep{{8 * s, 5_000_000}, {16 * s, 40_000_000}}, frames: 0.9, p95: 60, target: [2]int{18, 20}},
+		{name: "policer10", opts: netOpts{link: 10_000_000, buffer: 4_000}, d: 30 * s, from: 8 * s, frames: 0.8, p95: 60, target: [2]int{3, 9}},
 	}
 }
 
@@ -249,8 +265,14 @@ func TestNetSim(t *testing.T) {
 			}
 			r := netSimRun(t, c.opts, d, from, c.steps...)
 			t.Logf("%-15s %s", c.name, r)
-			if c.expect != nil {
-				c.expect(t, r)
+			if got := float64(r.shown) / float64(r.sent); got < c.frames {
+				t.Errorf("%.0f%% of the frames shown, want %.0f%%", got*100, c.frames*100)
+			}
+			if c.p95 > 0 && r.p95 > c.p95 {
+				t.Errorf("P95 %.0f ms, want %.0f at most", r.p95, c.p95)
+			}
+			if r.target < c.target[0] || r.target > c.target[1] {
+				t.Errorf("target %d, want %v", r.target, c.target)
 			}
 		})
 	}

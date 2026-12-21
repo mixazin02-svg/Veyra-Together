@@ -26,14 +26,19 @@ import (
 )
 
 const (
-	fecLabel           = "vt-fec"
-	fecID       uint16 = 9
-	fecMagic           = 0xfe
-	fecGroupMax        = 12 // ≈ 8% extra at low loss
-	fecGroupMin        = 5  // ≈ 20% extra when the guest reports loss
-	fecMeta            = 6
-	fecBacklog         = 256 << 10
-	fecKeep            = 1024 // packets kept by the guest for rebuilding
+	fecLabel             = "vt-fec"
+	fecID         uint16 = 9
+	fecMagic             = 0xfe
+	fecGroupMax          = 12 // ≈ 8% extra at low loss
+	fecGroupMin          = 5  // ≈ 20% extra when the guest reports loss
+	fecGroupHeavy        = 3  // 13.2: ≈ 33% at 8% loss and more
+	fecMeta              = 6
+	fecBacklog           = 128 << 10 // parity waiting to leave; past this it is too late to help
+	// 13.2: SCTP halves its window on every lost packet, down to a few packets
+	// a round trip: parity came late exactly when it was needed. It is a fixed
+	// share of the video and is never resent, so it keeps this much.
+	fecWindow = 256 << 10
+	fecKeep   = 1024 // packets kept by the guest for rebuilding
 )
 
 // fecChannel is the parity channel; both ends create it the same way.
@@ -96,10 +101,12 @@ func (e *fecEncoder) BindLocalStream(_ *interceptor.StreamInfo, writer intercept
 	})
 }
 
-// adapt picks the group size from the receiver report's fraction lost.
+// adapt picks the group size from the fraction lost (netControl.parity).
 func (e *fecEncoder) adapt(fractionLost uint8) {
 	k := int32(fecGroupMax)
-	if fractionLost >= 8 { // ≥ 3%
+	if fractionLost >= 20 { // ≥ 8%
+		k = fecGroupHeavy
+	} else if fractionLost >= 8 { // ≥ 3%
 		k = fecGroupMin
 	} else if fractionLost >= 3 { // ≥ 1%
 		k = 8
@@ -143,9 +150,12 @@ func (e *fecEncoder) flush() {
 	n := e.n
 	e.n = 0
 	send := e.send.Load()
-	if send == nil || n < 2 {
-		return // a single packet is cheaper to resend than to protect
+	if send == nil || n < 2 && e.group.Load() == fecGroupMax {
+		return // without loss a single packet is not worth a second copy
 	}
+	// 13.2: with loss it is: one packet left alone at the end of a frame had
+	// no parity, and a frame waiting for it holds back all that follow. A
+	// friend before 13.2 ignores a group of one.
 	msg := make([]byte, 0, 4+len(e.meta)+len(e.xor))
 	msg = append(msg, fecMagic, byte(n))
 	msg = binary.BigEndian.AppendUint16(msg, e.base)
@@ -216,7 +226,7 @@ func (d *fecDecoder) media(p *rtp.Packet) []*rtp.Packet {
 
 // parity takes one parity message and returns rebuilt packets, if any.
 func (d *fecDecoder) parity(msg []byte) []*rtp.Packet {
-	if len(msg) < 4 || msg[0] != fecMagic || msg[1] < 2 || len(msg) < 4+int(msg[1])*fecMeta {
+	if len(msg) < 4 || msg[0] != fecMagic || msg[1] < 1 || len(msg) < 4+int(msg[1])*fecMeta {
 		return nil
 	}
 	d.parities.Add(1)

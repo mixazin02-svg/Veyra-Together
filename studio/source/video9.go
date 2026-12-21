@@ -161,6 +161,18 @@ type netSample struct {
 	// whether it just fell, and whether it fell within 30 seconds.
 	bwe         int
 	fell, tight bool
+	got         int  // 13.2: received lately, Mbit/s by TWCC
+	dropping    bool // 13.2: packets are being lost right now
+	broken      bool // 13.2: the friend lost a frame since the last report (PLI)
+}
+
+// calm is the loss that does not hold the rate back: 13.2: below 2% with TWCC,
+// which tells a full path apart from a lossy one; without it, as before.
+func (s netSample) calm() uint8 {
+	if s.bwe > 0 {
+		return 4
+	}
+	return 1
 }
 
 // netControl adapts the target bitrate to loss and to queueing delay: a round
@@ -173,8 +185,15 @@ type netControl struct {
 	base, rtt, jitter time.Duration
 	curMin, prevMin   time.Duration
 	baseAt            time.Time
-	bwe               int       // 13.1: the last GCC estimate, Mbit/s
-	fastAt            time.Time // 13.1: the last drop between receiver reports
+	bwe               int // 13.1: the last GCC estimate, Mbit/s
+	// 13.2: the last step up, from what, and the last cut
+	raisedAt, cutAt time.Time
+	before          int
+	lossAt          uint8 // the loss before that step
+	// 13.2: what the path carried when it last overflowed, Mbit/s (0 unknown),
+	// when, and how many steps past it failed since
+	ceil, tries int
+	ceilAt      time.Time
 }
 
 const (
@@ -204,9 +223,83 @@ func (n *netControl) note(s netSample, now time.Time) {
 	}
 }
 
+// ready (13.2) is false while the last change is still settling: 5 seconds as
+// before without TWCC. With it a fall shows within a second (fast), so the
+// next step up may follow after one second and the next judgement of a cut
+// after three.
+func (n *netControl) ready(s netSample, now time.Time) bool {
+	switch {
+	case s.bwe > 0 && s.loss >= 26 && now.Sub(n.cutAt) > time.Second:
+		return true // still losing a tenth after a cut: it was not enough
+	case n.bwe == 0:
+		return now.Sub(n.raisedAt) > 5*time.Second && now.Sub(n.cutAt) > 5*time.Second
+	case n.cutAt.After(n.raisedAt):
+		return now.Sub(n.cutAt) > 3*time.Second
+	}
+	return now.Sub(n.raisedAt) > time.Second
+}
+
+// cut lowers the rate and remembers what the path carried (13.2), 0 = unknown.
+// A cut soon after a step up means the step went past the path: the next try
+// near that limit waits longer.
+func (n *netControl) cut(to, carried int, now time.Time) bool {
+	to = max(3, min(to, n.rate))
+	n.good, n.bad, n.queued = 0, 0, 0
+	if carried > 0 {
+		if n.ceil > 0 && now.Sub(n.raisedAt) < 10*time.Second {
+			n.tries = min(n.tries+1, 4)
+		}
+		n.ceil, n.ceilAt = carried, now
+	}
+	if to == n.rate {
+		return false
+	}
+	n.rate, n.cutAt = to, now
+	return true
+}
+
+func (n *netControl) raise(to int, now time.Time) bool {
+	to = min(n.limit, to)
+	if to <= n.rate {
+		return false // at the limit: keep the count, the picture size waits for it (adapt)
+	}
+	n.good, n.bad, n.queued = 0, 0, 0
+	n.before, n.rate, n.raisedAt = n.rate, to, now
+	return true
+}
+
+// random (13.2): 2 to 10% lost while the path shows no congestion is the
+// radio, not the rate. Parity gets denser (fec.go) and the rate stays, unless
+// the friend still loses frames: a lower rate does not make Wi-Fi lose less.
+// Loss that began with the last step up is that step's. Without TWCC the two
+// cannot be told apart.
+func (n *netControl) random(s netSample, now time.Time) bool {
+	return s.bwe > 0 && !s.fell && s.loss >= 5 && s.loss < 26 && (now.Sub(n.raisedAt) > 8*time.Second || s.loss <= n.lossAt+4)
+}
+
+// parity (13.2) is the loss the FEC should be ready for: none extra on a full
+// path, where more parity only loses more. Without TWCC, at most the 3% step
+// as before.
+func (n *netControl) parity(s netSample, now time.Time) uint8 {
+	switch {
+	case s.bwe == 0:
+		return min(s.loss, 19)
+	case s.loss >= 5 && !n.random(s, now):
+		return 0
+	case s.loss >= 2 && s.loss < 64 && n.base >= 60*time.Millisecond:
+		// A resend from far away takes longer than the picture can wait:
+		// parity has to cover nearly everything.
+		return s.loss * 4
+	}
+	return s.loss
+}
+
 func (n *netControl) feedback(s netSample, now time.Time) bool {
 	n.note(s, now)
 	n.bwe = s.bwe
+	if n.ceil > 0 && now.Sub(n.ceilAt) > 5*time.Minute {
+		n.ceil, n.tries = 0, 0
+	}
 	// 13.1: the path's estimate fell below the rate: a queue is filling.
 	squeezed := s.bwe > 0 && s.fell && s.bwe*10 < n.rate*9
 	// and no climb past what the estimate allows once the path showed its limit
@@ -217,61 +310,101 @@ func (n *netControl) feedback(s netSample, now time.Time) bool {
 	} else {
 		n.queued = 0
 	}
+	radio := n.queued == 0 && n.random(s, now)
 	switch {
-	case s.loss >= 5:
+	case s.loss >= 5 && (!radio || s.broken && n.rate*2 > n.limit):
 		n.bad++
 		n.good = 0
-	case s.loss <= 1 && n.queued == 0 && s.jitter < jitterQuiet && !squeezed && roomy:
+	case (s.loss <= s.calm() || radio && !s.broken) && n.queued == 0 && s.jitter < jitterQuiet && !squeezed && roomy:
 		n.good++
 		n.bad = 0
 	default:
 		n.good = 0
 		n.bad = 0
 	}
-	next := n.rate
+	carried := 0
+	if s.fell {
+		carried = s.got
+	}
 	switch {
+	case s.bwe > 0 && s.loss >= 26 && now.Sub(n.cutAt) > time.Second && now.Sub(n.cutAt) < 6*time.Second:
+		return n.cut(n.rate*3/4, 0, now)
+	case n.bad >= 2 && s.bwe > 0 && now.Sub(n.raisedAt) < 10*time.Second:
+		// 13.2: loss right after a step up, with no queue: a policed link.
+		return n.cut(min(n.before, n.rate*3/4+1), max(n.before, 3), now)
+	case n.bad >= 2 && radio:
+		// Parity and resends did not save every frame: smaller frames are
+		// easier to deliver whole, but below half the limit it is not worth it.
+		return n.cut(max(n.rate*3/4, (n.limit+1)/2), 0, now)
 	case n.bad >= 2:
-		next = max(3, n.rate*3/4)
+		return n.cut(n.rate*3/4, carried, now)
 	case squeezed:
-		next = max(3, min(n.rate*85/100, s.bwe))
+		return n.cut(min(n.rate*85/100, s.bwe), carried, now)
 	case n.queued >= 2 || n.queued == 1 && s.rtt > n.base+3*margin:
-		next = max(3, n.rate*85/100)
-	case n.good >= n.climbAfter():
-		next = min(n.limit, n.rate+max(1, n.rate/5))
+		return n.cut(n.rate*85/100, carried, now)
+	case n.good >= n.climbAfter(s):
+		n.lossAt = s.loss
+		return n.raise(n.rate+n.step(s), now)
 	}
-	if squeezed && next > s.bwe {
-		next = max(3, s.bwe) // never above an estimate that is falling
-	}
-	if next == n.rate {
-		return false
-	}
-	n.rate = next
-	n.good, n.bad, n.queued = 0, 0, 0
-	return true
+	return false
 }
 
-// fast (13.1): between receiver reports, a sharp fall of the estimate
-// (below 70% of the rate) lowers the rate at once, at most once a second,
-// instead of waiting up to a second for the next report.
-func (n *netControl) fast(bwe int, fell bool, now time.Time) bool {
-	if bwe <= 0 || !fell || bwe*10 >= n.rate*7 || now.Sub(n.fastAt) < time.Second {
+// fast (13.1): between receiver reports, a fall of the estimate lowers the
+// rate at once. 13.2: any fall below 90% of the rate, twice a second at most;
+// before, it took a fall below 70%, and a milder one after a step up waited
+// for five seconds while the queue grew.
+func (n *netControl) fast(s netSample, now time.Time) bool {
+	bwe := s.bwe
+	if bwe <= 0 || !s.fell || bwe*10 >= n.rate*9 || now.Sub(n.cutAt) < 500*time.Millisecond {
 		return false
 	}
-	n.fastAt = now
 	n.bwe = bwe
-	n.rate = max(3, bwe*9/10)
-	n.good, n.bad, n.queued = 0, 0, 0
-	return true
+	to := (bwe*9 + 5) / 10
+	if now.Sub(n.raisedAt) < 5*time.Second {
+		to = bwe // the last step up did it: the queue is short
+		if s.dropping {
+			// Going past this path costs lost frames, not a short queue:
+			// try again half as often.
+			n.tries++
+		}
+	}
+	return n.cut(to, s.got, now)
 }
 
-// climbAfter (11.4) is how many quiet reports raise the rate: 15 near the
-// limit, 8 while the rate is at three quarters of it or lower, so a short
-// loss burst does not leave the picture soft for a minute.
-func (n *netControl) climbAfter() int {
-	if n.rate*4 <= n.limit*3 {
+// near (13.2): the next step comes close to or passes what the path carried.
+func (n *netControl) near() bool {
+	return n.ceil > 0 && (n.rate+(n.rate+3)/4)*10 > n.ceil*9
+}
+
+// climbAfter is how many quiet reports raise the rate. Without TWCC, as in
+// 11.4: 15 near the limit, 8 while the rate is at three quarters of it or
+// lower. 13.2: with TWCC 2 while the path is known to have room, and 5, 10,
+// 20, 40 or 80 for a step near the limit the path showed, longer after each step
+// that failed. A quiet scene sends little and proves nothing about the path:
+// the old pace.
+func (n *netControl) climbAfter(s netSample) int {
+	switch {
+	case s.bwe > 0 && n.near():
+		return 5 << n.tries
+	case s.bwe > 0 && s.got*10 >= n.rate*6:
+		return 2
+	case n.rate*4 <= n.limit*3:
 		return 8
 	}
 	return 15
+}
+
+func (n *netControl) step(s netSample) int {
+	if s.bwe > 0 && n.near() {
+		if n.rate*10 >= n.ceil*11 {
+			n.ceil, n.tries = 0, 0 // held above the old limit: the path has changed
+		}
+		return max(1, n.rate/10)
+	}
+	if s.bwe > 0 {
+		return (n.rate + 3) / 4
+	}
+	return max(1, n.rate/5)
 }
 
 // roundTrip follows RFC 3550 6.4.1: now - LSR - DLSR in NTP 16.16 units.
@@ -543,7 +676,7 @@ func (e encoderInfo) smallSource(height int) string {
 // already reached its bitrate ceiling (or floor). Only climb on a clean link.
 func (t *tierControl) adapt(n *netControl, sample netSample, now time.Time) (bool, bool) {
 	changed := n.feedback(sample, now)
-	if n.rate >= t.current().floor && (!changed && n.good < n.climbAfter() || sample.loss > 1 || sample.jitter >= jitterQuiet || sample.rtt > n.base+max(queueMargin, n.base/2)) {
+	if n.rate >= t.current().floor && (!changed && n.good < n.climbAfter(sample) || sample.loss > sample.calm() || sample.jitter >= jitterQuiet || sample.rtt > n.base+max(queueMargin, n.base/2)) {
 		return changed, false
 	}
 	return changed, t.step(n.rate, now)

@@ -615,7 +615,7 @@ func guestPC(cfg guestConfig) (*rtc.PeerConnection, error) {
 		return nil, err
 	}
 	ir := &interceptor.Registry{}
-	if err := rtc.ConfigureNackWithOptions(me, ir, []nack.GeneratorOption{nack.GeneratorInterval(20 * time.Millisecond), nack.GeneratorSize(1024)}); err != nil {
+	if err := rtc.ConfigureNackWithOptions(me, ir, []nack.GeneratorOption{nack.GeneratorInterval(nackEvery), nack.GeneratorSize(1024)}); err != nil {
 		return nil, err
 	}
 	if err := rtc.ConfigureRTCPReports(ir); err != nil {
@@ -626,7 +626,7 @@ func guestPC(cfg guestConfig) (*rtc.PeerConnection, error) {
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(fastLoopback)
-	applyRoute(&se, cfg.Route == "tailscale") // the «Tailscale» choice (tailscale.go)
+	applyRoute(&se, cfg.Route == "tailscale")         // the «Tailscale» choice (tailscale.go)
 	se.SetSRTPReplayProtectionWindow(rtpReplayWindow) // 13.2: accept resends (rtpguest.go)
 	if cfg.Code == "" && cfg.Invite != "" {
 		// VC3: ICE starts with the answer, while the owner may still be

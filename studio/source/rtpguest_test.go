@@ -376,9 +376,10 @@ func TestLossWait(t *testing.T) {
 		want    time.Duration
 	}{
 		{0, "", rtpLossWait},
-		{2 * ms, "", 30 * ms},
-		{20 * ms, "", 50 * ms},
-		{60 * ms, "", 100 * ms},
+		{1 * ms, "", 30 * ms},
+		{20 * ms, "", 70 * ms},
+		{40 * ms, "", 115 * ms},
+		{80 * ms, "", 150 * ms},
 		{200 * ms, "", 150 * ms},
 		{60 * ms, "latency", 60 * ms},
 		{200 * ms, "weak", 200 * ms},
@@ -402,6 +403,42 @@ func TestLossWait(t *testing.T) {
 	out := a.push(&rtp.Packet{Header: rtp.Header{SequenceNumber: 5}}, now.Add(40*ms))
 	if st.gapSkips.Load() != 1 || len(out) != 0 || !a.takeLoss() {
 		t.Fatal("the gap is given up after the wait", st.gapSkips.Load(), len(out))
+	}
+}
+
+// 13.2: several broken frames in a row go together once their gaps are old, and
+// a frame that is only still arriving is not a gap.
+func TestAssemblerDropsBrokenRun(t *testing.T) {
+	const ms = time.Millisecond
+	st := &rtpStats{}
+	a := newFrameAssembler()
+	a.stats, a.wait = st, 60*ms
+	now := time.Now()
+	push := func(seq uint16, marker bool, at time.Duration) [][]*rtp.Packet {
+		return a.push(&rtp.Packet{Header: rtp.Header{SequenceNumber: seq, Marker: marker}}, now.Add(at))
+	}
+	push(1, true, 0)
+	push(2, false, 0)
+	push(3, false, 80*ms) // a slow frame, nothing missing
+	if st.gaps.Load() != 0 {
+		t.Fatal("a frame still arriving counted as a gap")
+	}
+	if len(push(4, true, 90*ms)) != 1 {
+		t.Fatal("the slow frame is whole")
+	}
+	// frames 5-6, 7-8, 9-10 each lose their first packet, 17 ms apart
+	push(6, true, 100*ms)
+	push(8, true, 117*ms)
+	push(10, true, 134*ms)
+	if out := push(11, true, 200*ms); len(out) != 1 || out[0][0].SequenceNumber != 11 || st.gapSkips.Load() != 3 {
+		t.Fatal("broken frames left waiting one by one", len(out), st.gapSkips.Load())
+	}
+	// a gap is as old as the packet after it, not as the frame it is in
+	push(12, false, 210*ms)
+	push(14, true, 265*ms)
+	push(13, false, 290*ms)
+	if st.gapSkips.Load() != 3 || a.next != 15 {
+		t.Fatal("a resend 25 ms after the gap came too late?", st.gapSkips.Load(), a.next)
 	}
 }
 
