@@ -126,7 +126,7 @@ func TestFastLANHasNoServers(t *testing.T) {
 		lan  bool
 		want int
 	}{{true, 0}, {false, 1}} {
-		pc, err := fastPC(servers, c.lan, false)
+		pc, err := fastPC(servers, c.lan, false, false)
 		if err != nil {
 			t.Fatal(err)
 		}

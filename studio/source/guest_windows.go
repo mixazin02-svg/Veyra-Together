@@ -75,6 +75,6 @@ func openAudioSink(ctx context.Context, volume int) (io.WriteCloser, error) {
 }
 
 // receiveNativeRTP answers the owner's Native RTP offer with the shared receiver (VTPlay).
-func receiveNativeRTP(ctx context.Context, b *bridge, sdp string, gpu, lan bool, relay []rtc.ICEServer, emit func(any) bool) {
-	b.receiveRTP(ctx, vidRequest{Op: "guest", RTP: true, SDP: sdp, GPU9: gpu, Embed: true, LAN: lan, Relay: relay}, emit, func(s string) { emit(map[string]any{"error": s}) })
+func receiveNativeRTP(ctx context.Context, b *bridge, sdp string, gpu bool, route string, relay []rtc.ICEServer, emit func(any) bool) {
+	b.receiveRTP(ctx, vidRequest{Op: "guest", RTP: true, SDP: sdp, GPU9: gpu, Embed: true, LAN: hostOnly(route), Tailscale: route == "tailscale", Relay: relay}, emit, func(s string) { emit(map[string]any{"error": s}) })
 }

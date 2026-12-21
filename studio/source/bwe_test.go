@@ -439,7 +439,7 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 		se.SetNetworkTypes([]rtc.NetworkType{rtc.NetworkTypeUDP4})
 	}
 	cleanup = append(cleanup, func() { rtpGuestSettings = nil })
-	guest, err := rtpGuestWithConfig(false, rtc.Configuration{})
+	guest, err := rtpGuestWithConfig(false, false, rtc.Configuration{})
 	if err != nil {
 		t.Fatal(err)
 	}

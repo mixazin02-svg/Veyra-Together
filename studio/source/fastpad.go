@@ -30,19 +30,20 @@ const fastID uint16 = 7
 var fastBusy [2]atomic.Bool // owner, guest
 
 type fastRequest struct {
-	Op    string          `json:"op"`
-	SDP   string          `json:"sdp"`
-	ICE   []rtc.ICEServer `json:"ice"`
-	On    bool            `json:"on"`
-	Slot  int64           `json:"slot"`
-	Rate  int             `json:"rate"`
-	Reset bool            `json:"reset"`
-	Zone  *deadZone       `json:"zone"`
-	Relay bool            `json:"relay"`
-	LAN   bool            `json:"lan"` // LAN mode: host candidates only, no STUN
+	Op        string          `json:"op"`
+	SDP       string          `json:"sdp"`
+	ICE       []rtc.ICEServer `json:"ice"`
+	On        bool            `json:"on"`
+	Slot      int64           `json:"slot"`
+	Rate      int             `json:"rate"`
+	Reset     bool            `json:"reset"`
+	Zone      *deadZone       `json:"zone"`
+	Relay     bool            `json:"relay"`
+	LAN       bool            `json:"lan"` // LAN mode: host candidates only, no STUN
+	Tailscale bool            `json:"-"`   // 13.2: tailnet addresses only (tailscale.go)
 }
 
-func fastPC(servers []rtc.ICEServer, lan, relay bool) (*rtc.PeerConnection, error) {
+func fastPC(servers []rtc.ICEServer, lan, relay, tailscale bool) (*rtc.PeerConnection, error) {
 	var ice []rtc.ICEServer
 	for _, s := range servers {
 		if len(ice) == 8 {
@@ -65,7 +66,7 @@ func fastPC(servers []rtc.ICEServer, lan, relay bool) (*rtc.PeerConnection, erro
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(fastLoopback)
-	applyRoute(&se) // 13.1: the «Tailscale» choice (tailscale.go)
+	applyRoute(&se, tailscale) // the «Tailscale» choice (tailscale.go)
 	cfg := rtc.Configuration{ICEServers: ice}
 	if relay {
 		cfg.ICETransportPolicy = rtc.ICETransportPolicyRelay
@@ -184,7 +185,7 @@ func (b *bridge) fastLink(ctx context.Context, req fastRequest, emit func(any) b
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	host := req.Op == "host"
-	pc, err := fastPC(req.ICE, req.LAN, req.Relay)
+	pc, err := fastPC(req.ICE, req.LAN, req.Relay, req.Tailscale)
 	if err != nil {
 		emit(map[string]string{"state": "failed"})
 		return

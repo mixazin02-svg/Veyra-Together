@@ -13,7 +13,6 @@ package main
 
 import (
 	"net"
-	"sync/atomic"
 
 	rtc "github.com/pion/webrtc/v4"
 )
@@ -22,10 +21,6 @@ var (
 	tailnet4 = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
 	tailnet6 = &net.IPNet{IP: net.ParseIP("fd7a:115c:a1e0::"), Mask: net.CIDRMask(48, 128)}
 )
-
-// tailscaleOnly is set while a session with the «Tailscale» choice runs:
-// owner and guest sessions do not run at once in one Together.
-var tailscaleOnly atomic.Bool
 
 func isTailscaleIP(ip net.IP) bool {
 	return ip != nil && (tailnet4.Contains(ip) || tailnet6.Contains(ip))
@@ -50,9 +45,11 @@ var tailscaleHere = func() bool {
 // hostOnly: the route needs no STUN (a LAN, or the tailnet).
 func hostOnly(route string) bool { return route == "lan" || route == "tailscale" }
 
-// applyRoute limits a connection to the tailnet while tailscaleOnly is set.
-func applyRoute(se *rtc.SettingEngine) {
-	if tailscaleOnly.Load() {
+// applyRoute limits one connection to the tailnet. 13.2: the choice travels
+// with the session's settings into each of its connections, reconnects
+// included; a process-wide flag was shared by the owner and guest roles.
+func applyRoute(se *rtc.SettingEngine, tailscale bool) {
+	if tailscale {
 		se.SetIPFilter(isTailscaleIP)
 	}
 }

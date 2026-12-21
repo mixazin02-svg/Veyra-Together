@@ -114,9 +114,9 @@ func h264Capability() rtc.RTPCodecCapability {
 // one it encodes. NACKs go out every 20 ms so a lost packet usually returns
 // well inside rtpLossWait.
 func rtpGuestPC(local bool, relay ...rtc.ICEServer) (*rtc.PeerConnection, error) {
-	return rtpGuestWithConfig(local, mediaConfig(local, relay))
+	return rtpGuestWithConfig(local, false, mediaConfig(local, relay))
 }
-func rtpGuestWithConfig(local bool, cfg rtc.Configuration) (*rtc.PeerConnection, error) {
+func rtpGuestWithConfig(local, tailscale bool, cfg rtc.Configuration) (*rtc.PeerConnection, error) {
 	me := &rtc.MediaEngine{}
 	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: h264Capability(), PayloadType: 105}, rtc.RTPCodecTypeVideo); e != nil {
 		return nil, e
@@ -144,7 +144,7 @@ func rtpGuestWithConfig(local bool, cfg rtc.Configuration) (*rtc.PeerConnection,
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
-	applyRoute(&se) // 13.1: the «Tailscale» choice (tailscale.go)
+	applyRoute(&se, tailscale) // the «Tailscale» choice (tailscale.go)
 	if rtpGuestSettings != nil {
 		rtpGuestSettings(&se)
 	}

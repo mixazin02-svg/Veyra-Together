@@ -98,7 +98,7 @@ func TestRegressionStaleSession(t *testing.T) {
 }
 
 func TestRegressionRoutePolicy(t *testing.T) {
-	pc, err := fastPC(nil, false, true)
+	pc, err := fastPC(nil, false, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestRegressionRoutePolicy(t *testing.T) {
 		t.Fatal("fast input allowed direct fallback")
 	}
 	ice := []rtc.ICEServer{{URLs: []string{"stun:example.org:3478"}}}
-	local, err := fastPC(ice, true, false)
+	local, err := fastPC(ice, true, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
