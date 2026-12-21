@@ -367,7 +367,7 @@ func start() {
 				return
 			}
 		}
-		http.Error(w, "Forbidden", 403)
+		refuse(w, r)
 	})}
 	go func() {
 		defer guard("tick")
@@ -377,4 +377,11 @@ func start() {
 	}()
 	go func() { _ = srv.Serve(l) }()
 }
+// refuse answers 403. It reads a small body first: closing a connection with
+// unread data resets it, and the caller then sees no answer at all.
+func refuse(w http.ResponseWriter, r *http.Request) {
+	io.Copy(io.Discard, io.LimitReader(r.Body, 4096))
+	http.Error(w, "Forbidden", 403)
+}
+
 func main() {}
