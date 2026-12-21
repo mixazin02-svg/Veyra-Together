@@ -377,6 +377,7 @@ func start() {
 	}()
 	go func() { _ = srv.Serve(l) }()
 }
+
 // refuse answers 403. It reads a small body first: closing a connection with
 // unread data resets it, and the caller then sees no answer at all.
 func refuse(w http.ResponseWriter, r *http.Request) {
