@@ -79,11 +79,19 @@ type fecEncoder struct {
 	n    int
 	meta []byte
 	xor  []byte
+
+	// 13.3: the stronger parity (fecrs.go), for a friend that takes it
+	strong  bool
+	plan    atomic.Uint32 // packets of a group << 8 | parities
+	rsGroup rsEncoder
+	hold    uint8 // the loss it is ready for
 }
 
 func newFECEncoder() *fecEncoder {
 	e := &fecEncoder{}
 	e.group.Store(fecGroupMax)
+	k, m := rsPlan(0, false)
+	e.plan.Store(uint32(k<<8 | m))
 	return e
 }
 
@@ -101,8 +109,22 @@ func (e *fecEncoder) BindLocalStream(_ *interceptor.StreamInfo, writer intercept
 	})
 }
 
-// adapt picks the group size from the fraction lost (netControl.parity).
-func (e *fecEncoder) adapt(fractionLost uint8) {
+// adapt picks the group size from the fraction lost, for a far friend with
+// more in reserve (netControl.parity).
+func (e *fecEncoder) adapt(fractionLost uint8, far bool) {
+	// 13.3: one quiet report does not end a lossy spell.
+	if fractionLost == 0 {
+		e.hold = 0 // a full path (parity) or a clean one
+	} else {
+		e.hold = max(fractionLost, e.hold-min(e.hold, 1))
+	}
+	n, m := rsPlan(e.hold, far)
+	e.plan.Store(uint32(n<<8 | m))
+	if far && fractionLost >= 2 && fractionLost < 64 {
+		// A resend from far away takes longer than the picture can wait:
+		// parity has to cover nearly everything.
+		fractionLost *= 4
+	}
 	k := int32(fecGroupMax)
 	if fractionLost >= 20 { // ≥ 8%
 		k = fecGroupHeavy
@@ -117,6 +139,10 @@ func (e *fecEncoder) adapt(fractionLost uint8) {
 func (e *fecEncoder) add(seq uint16, ts uint32, marker bool, payload []byte) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.strong {
+		e.addRS(seq, ts, marker, payload)
+		return
+	}
 	if e.n > 0 && seq != e.base+uint16(e.n) {
 		e.flush()
 	}
@@ -170,6 +196,10 @@ func fecLine(e *fecEncoder) string {
 	if e == nil {
 		return ""
 	}
+	if e.strong {
+		plan := e.plan.Load()
+		return " · FEC " + strconv.Itoa(int(plan&0xff)) + "/" + strconv.Itoa(int(plan>>8)) + " · чётность " + strconv.FormatUint(e.sent.Load(), 10)
+	}
 	return " · FEC 1/" + strconv.Itoa(int(e.group.Load())) + " · чётность " + strconv.FormatUint(e.sent.Load(), 10)
 }
 
@@ -194,6 +224,7 @@ type fecDecoder struct {
 	pt        uint8
 	ssrc      uint32
 	pending   []fecGroup
+	groups    []*rsGroup // 13.3 (fecrs.go)
 	out       chan *rtp.Packet
 	recovered atomic.Uint64
 	parities  atomic.Uint64
@@ -207,12 +238,15 @@ func (d *fecDecoder) media(p *rtp.Packet) []*rtp.Packet {
 	defer d.mu.Unlock()
 	d.pt, d.ssrc = p.PayloadType, p.SSRC
 	d.store(p.SequenceNumber, p.Payload)
-	if len(d.pending) == 0 {
-		return nil
-	}
-	var out []*rtp.Packet
-	keep := d.pending[:0]
 	now := time.Now()
+	var out []*rtp.Packet
+	if len(d.groups) > 0 {
+		out = d.mediaRS(now)
+	}
+	if len(d.pending) == 0 {
+		return out
+	}
+	keep := d.pending[:0]
 	for _, g := range d.pending {
 		r, done := d.try(g.msg)
 		out = append(out, r...)
@@ -226,6 +260,11 @@ func (d *fecDecoder) media(p *rtp.Packet) []*rtp.Packet {
 
 // parity takes one parity message and returns rebuilt packets, if any.
 func (d *fecDecoder) parity(msg []byte) []*rtp.Packet {
+	if len(msg) > 0 && msg[0] == rsMagic {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return d.parityRS(msg, time.Now())
+	}
 	if len(msg) < 4 || msg[0] != fecMagic || msg[1] < 1 || len(msg) < 4+int(msg[1])*fecMeta {
 		return nil
 	}

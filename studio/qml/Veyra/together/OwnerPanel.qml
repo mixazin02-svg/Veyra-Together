@@ -115,6 +115,7 @@ GridLayout {
                     Btn { objectName: "ownFrameAgain"; glyph: "play"; text: hub.tr("Снова «Кадр Veyra»"); onClicked: { hub.frameCam(); hub.ownSource = "frame"; hub.ownSet() } }
                 }
             }
+            PeerVersion { width: parent.width } // 13.3
             // 10.5: quality during the stream
             Column {
                 objectName: "ownQuality"

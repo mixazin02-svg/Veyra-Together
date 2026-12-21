@@ -194,6 +194,21 @@ type netControl struct {
 	// when, and how many steps past it failed since
 	ceil, tries int
 	ceilAt      time.Time
+	feeling     bool // 13.3: climbing from a low start (feelOut)
+}
+
+const feelStart = 6 // Mbit/s
+
+// feelOut (13.3) starts low with a friend before 13.1, whose path nothing has
+// measured: the chosen rate on a narrower one gave no whole frame for half a
+// minute. While nothing is lost the rate then climbs a quarter every other
+// report, 20 Mbit/s within half a minute, and the first loss ends that.
+func (n *netControl) feelOut() bool {
+	if n.rate <= feelStart {
+		return false
+	}
+	n.rate, n.feeling = feelStart, true
+	return true
 }
 
 const (
@@ -231,6 +246,10 @@ func (n *netControl) ready(s netSample, now time.Time) bool {
 	switch {
 	case s.bwe > 0 && s.loss >= 26 && now.Sub(n.cutAt) > time.Second:
 		return true // still losing a tenth after a cut: it was not enough
+	case s.bwe == 0 && s.loss >= 26 && now.Sub(n.cutAt) < 6*time.Second:
+		return now.Sub(n.cutAt) > 1500*time.Millisecond
+	case n.feeling:
+		return now.Sub(n.raisedAt) > 1500*time.Millisecond
 	case n.bwe == 0:
 		return now.Sub(n.raisedAt) > 5*time.Second && now.Sub(n.cutAt) > 5*time.Second
 	case n.cutAt.After(n.raisedAt):
@@ -245,6 +264,7 @@ func (n *netControl) ready(s netSample, now time.Time) bool {
 func (n *netControl) cut(to, carried int, now time.Time) bool {
 	to = max(3, min(to, n.rate))
 	n.good, n.bad, n.queued = 0, 0, 0
+	n.feeling = false
 	if carried > 0 {
 		if n.ceil > 0 && now.Sub(n.raisedAt) < 10*time.Second {
 			n.tries = min(n.tries+1, 4)
@@ -265,6 +285,7 @@ func (n *netControl) raise(to int, now time.Time) bool {
 	}
 	n.good, n.bad, n.queued = 0, 0, 0
 	n.before, n.rate, n.raisedAt = n.rate, to, now
+	n.feeling = n.feeling && to < n.limit
 	return true
 }
 
@@ -279,19 +300,15 @@ func (n *netControl) random(s netSample, now time.Time) bool {
 
 // parity (13.2) is the loss the FEC should be ready for: none extra on a full
 // path, where more parity only loses more. Without TWCC, at most the 3% step
-// as before.
-func (n *netControl) parity(s netSample, now time.Time) uint8 {
+// as before. far: a resend from this friend comes too late.
+func (n *netControl) parity(s netSample, now time.Time) (loss uint8, far bool) {
 	switch {
 	case s.bwe == 0:
-		return min(s.loss, 19)
+		return min(s.loss, 19), false
 	case s.loss >= 5 && !n.random(s, now):
-		return 0
-	case s.loss >= 2 && s.loss < 64 && n.base >= 60*time.Millisecond:
-		// A resend from far away takes longer than the picture can wait:
-		// parity has to cover nearly everything.
-		return s.loss * 4
+		return 0, false
 	}
-	return s.loss
+	return s.loss, n.base >= rsFar
 }
 
 func (n *netControl) feedback(s netSample, now time.Time) bool {
@@ -327,6 +344,12 @@ func (n *netControl) feedback(s netSample, now time.Time) bool {
 		carried = s.got
 	}
 	switch {
+	case n.feeling && s.loss >= 13:
+		// Below what held: resends and new keyframes need room as well, and
+		// at the old rate they kept the path full for ten seconds.
+		return n.cut(max(n.before, feelStart)*2/3, 0, now)
+	case s.bwe == 0 && s.loss >= 26 && now.Sub(n.cutAt) > 1500*time.Millisecond && now.Sub(n.cutAt) < 6*time.Second:
+		return n.cut(n.rate*3/4, 0, now) // still losing a tenth: not enough
 	case s.bwe > 0 && s.loss >= 26 && now.Sub(n.cutAt) > time.Second && now.Sub(n.cutAt) < 6*time.Second:
 		return n.cut(n.rate*3/4, 0, now)
 	case n.bad >= 2 && s.bwe > 0 && now.Sub(n.raisedAt) < 10*time.Second:
@@ -384,6 +407,8 @@ func (n *netControl) near() bool {
 // the old pace.
 func (n *netControl) climbAfter(s netSample) int {
 	switch {
+	case n.feeling:
+		return 2
 	case s.bwe > 0 && n.near():
 		return 5 << n.tries
 	case s.bwe > 0 && s.got*10 >= n.rate*6:
@@ -401,7 +426,7 @@ func (n *netControl) step(s netSample) int {
 		}
 		return max(1, n.rate/10)
 	}
-	if s.bwe > 0 {
+	if s.bwe > 0 || n.feeling {
 		return (n.rate + 3) / 4
 	}
 	return max(1, n.rate/5)
@@ -676,6 +701,9 @@ func (e encoderInfo) smallSource(height int) string {
 // already reached its bitrate ceiling (or floor). Only climb on a clean link.
 func (t *tierControl) adapt(n *netControl, sample netSample, now time.Time) (bool, bool) {
 	changed := n.feedback(sample, now)
+	if n.feeling {
+		return changed, false // 13.3: a few seconds; a smaller picture would last half a minute
+	}
 	if n.rate >= t.current().floor && (!changed && n.good < n.climbAfter(sample) || sample.loss > sample.calm() || sample.jitter >= jitterQuiet || sample.rtt > n.base+max(queueMargin, n.base/2)) {
 		return changed, false
 	}

@@ -145,8 +145,10 @@ func rtpGuestWithConfig(local, tailscale bool, cfg rtc.Configuration) (*rtc.Peer
 	}
 	// 13.1: tell a 13.1 owner when each packet arrived (TWCC, bwe.go); an
 	// older owner offers no transport-cc extension and gets none.
-	if e := rtc.ConfigureTWCCSender(me, ir); e != nil {
-		return nil, e
+	if !rtpGuestNoTWCC {
+		if e := rtc.ConfigureTWCCSender(me, ir); e != nil {
+			return nil, e
+		}
 	}
 	se := rtc.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(local)
@@ -160,6 +162,9 @@ func rtpGuestWithConfig(local, tailscale bool, cfg rtc.Configuration) (*rtc.Peer
 
 // rtpGuestSettings (13.1) lets a test put the guest on a virtual network.
 var rtpGuestSettings func(*rtc.SettingEngine)
+
+// rtpGuestNoTWCC (13.3) makes the guest of a test one from before 13.1.
+var rtpGuestNoTWCC bool
 
 // mediaConfig is the ICE setup of the Native RTP connection. 10.5: with TURN
 // the video goes through the relay only, like the session, so the address
@@ -506,6 +511,12 @@ type rtpStats struct {
 	waiting                      atomic.Bool
 	hostID                       atomic.Uint32 // negotiated owner-time extension (hostext.go)
 	timing                       frameTiming
+	total, lost, resent, rebuilt atomic.Uint64 // 13.3: packets (nethealth.go)
+}
+
+// counts (13.3) for the network report.
+func (s *rtpStats) counts(now time.Time) netCounts {
+	return netCounts{at: now, total: s.total.Load(), lost: s.lost.Load(), resent: s.resent.Load(), rebuilt: s.rebuilt.Load(), broken: s.gapSkips.Load()}
 }
 
 // h264Sink turns assembled frames into the byte stream VTPlay reads; since
@@ -578,6 +589,7 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 	var curTS uint32
 	var firstAt time.Time
 	var jit jitterMeter
+	var meter lossMeter // 13.3
 	ask := func(now time.Time) {
 		if now.Sub(lastPLI) >= pliEvery {
 			lastPLI = now
@@ -629,6 +641,11 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 		now := time.Now()
 		asm.wait = currentLossWait()
 		stats.waitMs.Store(asm.wait.Milliseconds())
+		meter.add(p.SequenceNumber, now, time.Duration(guestRTT.Load()), !real)
+		stats.total.Store(meter.total)
+		stats.lost.Store(meter.lost)
+		stats.resent.Store(meter.resent)
+		stats.rebuilt.Store(meter.rebuilt)
 		if real {
 			stats.jitterUs.Store(jit.add(now, p.Timestamp).Microseconds())
 			if firstAt.IsZero() || p.Timestamp != curTS && newerTS(p.Timestamp, curTS) {

@@ -619,6 +619,9 @@ func probeStart(want int, got, lost float64) int {
 // A request for a packet of a frame the friend has given up by now (nackAge)
 // is dropped as well: after a burst of loss those were up to a thousand old
 // packets, resent ahead of the new keyframe.
+// ownerRTT is the ping of the owner's session, ns, 0 unknown.
+var ownerRTT atomic.Int64
+
 type padFilter struct {
 	interceptor.NoOp
 	rtt    func() time.Duration // the current round trip, 0 = unknown
@@ -680,7 +683,13 @@ func (f *padFilter) filter(b []byte, n int) int {
 	now := time.Now().UnixNano()
 	again, old := int64(0), int64(nackAge)
 	if f.rtt != nil {
-		if rtt := f.rtt(); rtt > 0 {
+		rtt := f.rtt()
+		if rtt == 0 {
+			// 13.3: a friend before 13.1 measures nothing here; the session's
+			// ping knows (owner.go).
+			rtt = time.Duration(ownerRTT.Load())
+		}
+		if rtt > 0 {
 			again = int64(rtt + 5*time.Millisecond)
 			old += int64(rtt + rtt/2)
 		}

@@ -26,6 +26,7 @@ ColumnLayout {
         hint: hub.en ? "RTT is round-trip network time. It excludes game and display latency." : "RTT измеряет путь туда и обратно. Задержка игры и экрана в него не входит."
         visible: parent.asGuest
         title: hub.tr("Гость")
+        LabelText { objectName: "diagGuestVerdict"; visible: !!g.verdict; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.weight: Font.DemiBold; color: hub.verdictColor(g.verdict, false); text: hub.trGo(g.verdict || "") }
         Grid {
             width: parent.width; columns: Math.max(2, Math.floor(width / 170)); columnSpacing: 18; rowSpacing: 14
             Stat { label: hub.tr("Маршрут"); value: hub.routeName }
@@ -40,8 +41,13 @@ ColumnLayout {
             Stat { label: hub.en ? "Input RTT" : "RTT ввода"; value: hub.num(g.inputRtt || undefined, " мс"); grade: hub.grade(g.inputRtt, 40, 90) }
             Stat { label: hub.tr("Опрос геймпада"); value: hub.num(g.pollHz || undefined, " Гц") }
             Stat { label: hub.tr("Частота ввода"); value: g.inRate ? g.inRate + hub.tr(" Гц") : hub.tr("авто") }
-            Stat { label: hub.tr("Потери"); value: hub.lossName(g.profile) }
+            Stat { label: hub.tr("Режим потерь"); value: hub.lossName(g.profile) }
             Stat { label: hub.tr("Джиттер"); value: hub.num(g.diag ? g.diag.jitterMs : undefined, " мс", 1); grade: hub.grade(g.diag ? g.diag.jitterMs : undefined, 5, 15) }
+            // 13.3: the last five seconds (nethealth.go)
+            Stat { label: hub.tr("Потеряно пакетов"); value: g.net ? g.net.loss.toFixed(1) + " %" : "—"; grade: g.net ? hub.grade(g.net.loss, 1, 5) : "" }
+            Stat { label: hub.tr("Вернулось повтором, в с"); value: hub.num(g.net ? g.net.resent : undefined) }
+            Stat { label: hub.tr("Восстановлено FEC, в с"); value: hub.num(g.net ? g.net.rebuilt : undefined) }
+            Stat { label: hub.tr("Кадров потеряно за 5 с"); value: hub.num(g.net ? g.net.broken : undefined); grade: g.net ? hub.grade(g.net.broken, 0, 2) : "" }
             Stat { label: hub.tr("Окно потерь"); value: hub.num(g.diag ? g.diag.lossWaitMs : undefined, " мс") }
             Stat { label: hub.tr("Разрывы (NACK)"); value: g.diag ? g.diag.gaps + " / " + g.diag.gapSkips : "—" }
             Stat { label: hub.tr("FEC восстановил"); value: hub.num(g.diag ? g.diag.fec : undefined) }
@@ -79,16 +85,22 @@ ColumnLayout {
         LabelText { width: parent.width; wrapMode: Text.Wrap; color: hub.sub; text: (o.vcodec || "—").toUpperCase() + (hub.en ? "   ·   Restarts   Video " : "   ·   Перезапуски   Видео ") + (o.mediaRetries || 0) + (hub.en ? "   Sound " : "   Звук ") + (o.audioRetries || 0) }
         visible: parent.asOwner
         title: hub.tr("Владелец")
+        LabelText { objectName: "diagOwnerVerdict"; visible: !!o.verdict && o.phase === "live"; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.weight: Font.DemiBold; color: hub.verdictColor(o.verdict, false); text: hub.trGo(o.verdict || "") }
         Grid {
             width: parent.width; columns: Math.max(2, Math.floor(width / 170)); columnSpacing: 18; rowSpacing: 14
             Stat { label: hub.tr("Маршрут"); value: hub.routeName }
             Stat { label: hub.tr("Пинг"); value: hub.num(o.rtt || undefined, " мс"); grade: hub.grade(o.rtt, 40, 90) }
             Stat { label: hub.tr("Кодировщик"); value: o.encoder || "—" }
-            Stat { label: hub.tr("Потери"); value: hub.lossName(o.profile) }
+            Stat { label: hub.tr("Режим потерь"); value: hub.lossName(o.profile) }
             Stat { label: hub.tr("Отправляем"); value: o.vheight ? o.vheight + "p" + (o.vfps ? o.vfps : "") : "—" }
             Stat { label: hub.tr("Цель, Мбит/с"); value: hub.num(o.target || undefined) }
             Stat { label: hub.tr("Мбит/с"); value: hub.num(o.phase === "live" ? o.rate : undefined, "", 1) }
             Stat { label: hub.tr("Оценка канала, Мбит/с"); value: o.bwe ? "~" + o.bwe : hub.tr("нет данных"); grade: o.bwe && o.target ? hub.grade(o.target / o.bwe, 0.9, 1.1) : "" }
+            // 13.3: from the friend when it is 13.3, else what this PC hears of the loss
+            Stat { label: hub.tr("Потеряно пакетов"); value: o.phase === "live" ? (o.guestNet ? o.guestNet.loss : o.loss || 0).toFixed(1) + " %" : "—"; grade: o.phase === "live" ? hub.grade(o.guestNet ? o.guestNet.loss : o.loss, 1, 5) : "" }
+            Stat { label: hub.tr("Повтором / FEC, в с"); value: o.guestNet ? Math.round(o.guestNet.resent) + " / " + Math.round(o.guestNet.rebuilt) : "—" }
+            Stat { label: hub.tr("Кадров потеряно за 5 с"); value: hub.num(o.guestNet ? o.guestNet.broken : undefined); grade: o.guestNet ? hub.grade(o.guestNet.broken, 0, 2) : "" }
+            Stat { label: hub.tr("Версия друга"); value: o.peer || (o.peerAge === "old" ? hub.tr("до 13.3") : "—"); grade: o.peerAge === "old" ? "warn" : "" }
             Stat { label: hub.tr("Очередь отправки, мс"); value: o.phase === "live" && o.queuePeakMs !== undefined ? hub.num(o.queueMs, "", 1) + " / " + hub.num(o.queuePeakMs, "", 1) : "—"; grade: o.phase === "live" && o.queuePeakMs !== undefined ? hub.grade(o.queuePeakMs, 15, 35) : "" }
             Stat { label: hub.tr("Источник"); value: o.source === "frame" ? hub.tr("Кадр Veyra") : o.source === "window" ? hub.tr("Окно Veyra") + (o.fellBack ? hub.tr(" (запасной)") : "") : "—"; grade: o.fellBack ? "warn" : "" }
             Stat { label: "Xbox"; value: o.xbox || "—" }

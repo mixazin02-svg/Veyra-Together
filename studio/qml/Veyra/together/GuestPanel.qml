@@ -160,6 +160,7 @@ GridLayout {
                 }
             }
             LabelText { visible: !!hub.gs.player; width: parent.width; text: hub.gs.player || ""; color: hub.dim; font.pixelSize: 11; elide: Text.ElideRight }
+            PeerVersion { width: parent.width } // 13.3
             FriendOffer { width: parent.width }
             Row {
                 spacing: 9

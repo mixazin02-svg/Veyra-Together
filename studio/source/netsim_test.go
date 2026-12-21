@@ -41,11 +41,15 @@ type netSimResult struct {
 	keys          int     // keyframes asked for
 	rebuilt, sims uint64  // packets rebuilt by FEC, parities received
 	made          uint64  // and made
+	net           netCounts
 	recovered     float64 // s from the last link step to 90% of the limit
 }
 
 func (r netSimResult) String() string {
 	s := fmt.Sprintf("%5.1f Мбит/с · задержка P50 %4.0f P95 %4.0f мс · пауза %4.0f мс · цель %2d (мин %2d) · кадров %d/%d · запросов ключа %d · FEC %d, чётность %d из %d", r.rate, r.p50, r.p95, r.freeze, r.target, r.low, r.shown, r.sent, r.keys, r.rebuilt, r.sims, r.made)
+	if n := r.net; n.total > 0 {
+		s += fmt.Sprintf(" · потеряно %.1f%%: повтором %d, чётностью %d", 100*float64(n.lost)/float64(n.total), n.resent, n.rebuilt)
+	}
 	if r.recovered > 0 {
 		s += fmt.Sprintf(" · восстановление %.0f с", r.recovered)
 	}
@@ -88,6 +92,8 @@ func netSimRun(t *testing.T, o netOpts, d, from time.Duration, steps ...netSimLi
 	defer cancel()
 	guestRTT.Store(int64(max(30*time.Millisecond, 2*o.delay)))
 	defer guestRTT.Store(0)
+	ownerRTT.Store(guestRTT.Load())
+	defer ownerRTT.Store(0)
 	o.fec = true
 	o.onTrack = func(tr *rtc.TrackRemote, pli func(), f *fecDecoder) {
 		mu.Lock()
@@ -115,6 +121,9 @@ func netSimRun(t *testing.T, o netOpts, d, from time.Duration, steps ...netSimLi
 		if s := probeStart(want, g, lost); s < want {
 			rate.cut(s, int(g), now)
 		}
+	}
+	if !l.bwe.on() {
+		rate.feelOut()
 	}
 	l.pace.setTarget(rate.rate, "p2p", false)
 	start := time.Now()
@@ -186,7 +195,7 @@ func netSimRun(t *testing.T, o netOpts, d, from time.Duration, steps ...netSimLi
 	time.Sleep(300 * time.Millisecond)
 	mu.Lock()
 	defer mu.Unlock()
-	res.target = rate.rate
+	res.target, res.net = rate.rate, stats.counts(time.Now())
 	if dec != nil {
 		res.rebuilt, res.sims, res.made = dec.recovered.Load(), dec.parities.Load(), l.fec.sent.Load()
 	}
@@ -228,15 +237,19 @@ type netSimCase struct {
 func netSimCases() []netSimCase {
 	const s = time.Second
 	return []netSimCase{
-		{name: "far-loss2", opts: netOpts{loss: 0.02, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.9, p95: 250, target: [2]int{18, 20}},
+		{name: "far-loss2", opts: netOpts{loss: 0.02, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.97, p95: 90, target: [2]int{18, 20}},
 		{name: "far-link10", opts: netOpts{link: 10_000_000, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.97, p95: 120, target: [2]int{5, 10}},
-		{name: "far-loss1", opts: netOpts{loss: 0.01, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 200, target: [2]int{18, 20}},
+		{name: "far-loss1", opts: netOpts{loss: 0.01, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.97, p95: 90, target: [2]int{18, 20}},
 		{name: "far-link12loss1", opts: netOpts{link: 12_000_000, loss: 0.01, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 150, target: [2]int{5, 12}},
 		// one side not updated yet
 		{name: "oldfriend-link5loss1", opts: netOpts{link: 5_000_000, loss: 0.01, oldFriend: true}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 80, target: [2]int{3, 5}},
 		{name: "oldfriend-loss3", opts: netOpts{loss: 0.03, oldFriend: true}, d: 30 * s, from: 4 * s, frames: 0.85, p95: 120, target: [2]int{8, 20}},
 		{name: "oldfriend-link8", opts: netOpts{link: 8_000_000, oldFriend: true}, d: 20 * s, from: 4 * s, frames: 0.95, p95: 150, target: [2]int{4, 8}},
-		{name: "notwcc-loss3", opts: netOpts{loss: 0.03, legacy: true}, d: 30 * s, from: 4 * s, frames: 0.9, p95: 120, target: [2]int{12, 20}},
+		// 13.3: a friend before 13.1 starts low
+		{name: "notwcc-link8", opts: netOpts{link: 8_000_000, noTWCC: true}, d: 30 * s, from: 1 * s, frames: 0.9, p95: 200, target: [2]int{3, 8}},
+		{name: "notwcc-clean", opts: netOpts{noTWCC: true}, d: 32 * s, from: 1 * s, frames: 0.97, p95: 60, target: [2]int{20, 20}},
+		{name: "far-burst", opts: netOpts{loss: 0.007, burst: 3, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 150, target: [2]int{18, 20}},
+		{name: "notwcc-loss3", opts: netOpts{loss: 0.03, noTWCC: true}, d: 30 * s, from: 4 * s, frames: 0.75, p95: 120, target: [2]int{8, 20}},
 		{name: "link8", opts: netOpts{link: 8_000_000}, d: 20 * s, from: 4 * s, short: true, frames: 0.95, p95: 150, target: [2]int{4, 8}},
 		{name: "link5loss1", opts: netOpts{link: 5_000_000, loss: 0.01}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 80, target: [2]int{3, 5}},
 		{name: "loss1", opts: netOpts{loss: 0.01}, d: 20 * s, from: 4 * s, frames: 0.97, p95: 60, target: [2]int{18, 20}},

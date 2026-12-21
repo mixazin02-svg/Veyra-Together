@@ -93,6 +93,12 @@ type guestState struct {
 	Path     string     `json:"path"`     // 11.0: lan, p2p or turn: the selected ICE pair
 	// 11.0: the video's numbers for the diagnostics page; absent while unknown
 	Diag map[string]any `json:"diag,omitempty"`
+	// 13.3 (nethealth.go): the network of the last seconds, what holds the
+	// picture back, and the owner's version against this PC ("old", "new")
+	Net     *netReport `json:"net,omitempty"`
+	Verdict string     `json:"verdict"`
+	Peer    string     `json:"peer"`
+	PeerAge string     `json:"peerAge"`
 }
 
 type guestCommand struct {
@@ -291,6 +297,7 @@ func (g *nativeGuest) command(raw []byte) []byte {
 			"input": stats.snapshot(), "inputPath": st.Input, "audio": st.Audio,
 			// 11.0: profile, input rate, the selected ICE pair and the receiver's numbers
 			"profile": st.Profile, "inputRateHz": st.InRate, "path": st.Path, "rtp": st.Diag,
+			"net": st.Net, "verdict": st.Verdict, "ownerVersion": st.Peer,
 		}, "", " ")
 		return out
 	}
@@ -1051,6 +1058,7 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 
 // guestSession is the protocol state of one connection.
 type guestSession struct {
+	verdict        verdictHold // 13.3
 	lastAudioCount uint64
 	lastAudioRx    uint64
 	lastPlayer     *playerNums // 13.0: the VT9 sample the rates were taken from
@@ -1185,7 +1193,7 @@ func (s *guestSession) connected() bool {
 		}
 	})
 	logEvent("guest: connected check=%s", check)
-	s.send(map[string]any{"caps": map[string]any{"input": 2, "native": true}})
+	s.send(map[string]any{"caps": map[string]any{"input": 2, "native": true, "version": togetherVersion}})
 	if s.cfg.Secret != "" {
 		s.send(map[string]any{"resumeProof": resumeProofHex(s.cfg.Secret, "guest", prints)})
 		if s.proof != "" {
@@ -1286,10 +1294,14 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 	}
 	if raw, ok := m["caps"]; ok {
 		var c struct {
-			Input  int  `json:"input"`
-			Native bool `json:"native"`
+			Input   int    `json:"input"`
+			Native  bool   `json:"native"`
+			Version string `json:"version"`
 		}
 		json.Unmarshal(raw, &c)
+		version, age := peerVersion(c.Version) // 13.3
+		logEvent("guest: owner's version %q %s", version, age)
+		s.g.updateRun(s.run, func(x *guestState) { x.Peer, x.PeerAge = version, age })
 		s.ownerInput = c.Input
 		if c.Native && !s.nativeWant {
 			s.nativeWant = true
@@ -1642,7 +1654,7 @@ func (s *guestSession) vt6Message(kind string, m map[string]json.RawMessage) {
 		if s.cfg.GPU && canDecodeAV1(s.ctx) {
 			codecs = append([]string{codecAV1}, codecs...)
 		}
-		s.send(map[string]any{"vt6": "accept", "fec": true, "codecs": codecs})
+		s.send(map[string]any{"vt6": "accept", "fec": true, "fec2": true, "codecs": codecs})
 		s.g.updateRun(s.run, func(x *guestState) { x.Text = "Подключение Native RTP…" })
 	case "reset":
 		if s.vt6 == "connecting" || s.vt6 == "waiting" {
@@ -1725,6 +1737,10 @@ func (s *guestSession) startRTP(sdp string) {
 				x.Frames, _ = m["frames"].(uint64)
 				x.OwnerMs, _ = m["ownerMs"].(float64)
 				x.SpreadMs, _ = m["spreadMs"].(float64)
+				if v, ok := m["net"].(*netReport); ok { // 13.3: once a second
+					x.Net = v
+					x.Verdict = s.verdict.note("guest", guestVerdict(v, x.View, x.RTT, x.FPS), v, x.RTT, x.Rate, x.FPS, time.Now())
+				}
 				if d, ok := m["diag"].(map[string]any); ok {
 					x.Diag = d
 					x.Skipped, _ = d["skipped"].(uint64)
@@ -1754,6 +1770,7 @@ type deviceReport struct {
 	Muted  bool
 	Played *bool       `json:",omitempty"`
 	View   *viewReport `json:",omitempty"` // 13.0
+	Net    *netReport  `json:",omitempty"` // 13.3
 }
 
 func (d deviceReport) label() string {
@@ -1784,6 +1801,7 @@ func (s *guestSession) second() {
 		played := s.g.st.AudioPlay
 		d.Played = &played
 		d.View = s.g.st.View
+		d.Net = s.g.st.Net
 		d.Rumble = s.g.st.Rumble
 		for _, p := range s.g.pads {
 			if int64(p.Slot) == slot {

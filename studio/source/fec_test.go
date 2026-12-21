@@ -64,7 +64,7 @@ func TestFECRebuildsOnePacket(t *testing.T) {
 	if dec.parity([]byte{fecMagic, 200, 0, 0}) != nil || dec.parity([]byte{1, 2}) != nil {
 		t.Fatal("garbage parsed")
 	}
-	enc.adapt(10)
+	enc.adapt(10, false)
 	if enc.group.Load() != fecGroupMin {
 		t.Fatal("adapt")
 	}
@@ -216,7 +216,7 @@ func TestFECGroupOfOne(t *testing.T) {
 	if len(parity) != 0 {
 		t.Fatal("parity for a single packet without loss")
 	}
-	enc.adapt(10)
+	enc.adapt(10, false)
 	enc.add(2, 200, true, []byte("alone too"))
 	if len(parity) != 1 {
 		t.Fatal("no parity for the lone packet")

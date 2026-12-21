@@ -94,6 +94,13 @@ type ownerState struct {
 	Profile     string       `json:"profile"` // 11.0: latency, balanced, quality, weak or custom
 	Codec       string       `json:"codec"`   // 11.9: the owner's choice: auto, h264 or hevc
 	VCodec      string       `json:"vcodec"`  // 11.9: what the encoder sends now
+	Limit       int          `json:"limit"`   // 13.3: the most the target may reach now
+	GuestNet    *netReport   `json:"guestNet,omitempty"`
+	Loss        float64      `json:"loss"`    // 13.3: % lost on the way to the friend
+	SentFPS     float64      `json:"sentFps"` // frames a second that left
+	Verdict     string       `json:"verdict"` // 13.3: what holds the picture back (nethealth.go)
+	Peer        string       `json:"peer"`    // 13.3: the friend's version, "" before 13.3
+	PeerAge     string       `json:"peerAge"` // old or new against this PC
 	Path        string       `json:"path"`    // 11.0: lan, p2p or turn: the selected ICE pair
 }
 
@@ -507,8 +514,9 @@ type ownerSession struct {
 	nativeIn  bool
 
 	fastIn       chan fastRequest
-	vt6          string // invited, connecting, waiting, playing
-	fec          bool
+	vt6          string      // invited, connecting, waiting, playing
+	verdict      verdictHold // 13.3
+	fec, fec2    bool        // the friend takes parity (fec.go), and the 13.3 one (fecrs.go)
 	av1          bool
 	mediaRetries int
 	hevc         bool // 11.9: the guest decodes H.265
@@ -1033,7 +1041,7 @@ func (s *ownerSession) connected() bool {
 		}
 	})
 	logEvent("owner: connected check=%s", check)
-	s.send(map[string]any{"caps": map[string]any{"input": 2, "native": true}})
+	s.send(map[string]any{"caps": map[string]any{"input": 2, "native": true, "version": togetherVersion}})
 	if s.cfg.Secret != "" {
 		s.send(map[string]any{"resumeProof": resumeProofHex(s.cfg.Secret, "owner", prints)})
 		if s.proof != "" {
@@ -1108,6 +1116,7 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 				x.GuestMuted = msg.Muted
 				x.GuestSilent = msg.Audio && !msg.Muted && msg.Played != nil && !*msg.Played
 				x.GuestView = msg.View
+				x.GuestNet = msg.Net
 				x.GuestRumble = msg.Rumble
 			})
 			if s.vt6 == "playing" && !s.cfg.Manual && s.videoIn != nil && s.slow.report(msg.View, time.Now()) {
@@ -1146,7 +1155,14 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 		}
 		return
 	}
-	if _, ok := m["caps"]; ok {
+	if raw, ok := m["caps"]; ok {
+		var c struct {
+			Version string `json:"version"`
+		}
+		json.Unmarshal(raw, &c)
+		version, age := peerVersion(c.Version) // 13.3
+		logEvent("owner: friend's version %q %s", version, age)
+		s.o.updateRun(s.run, func(x *ownerState) { x.Peer, x.PeerAge = version, age })
 		return
 	}
 	if raw, ok := m["ni"]; ok {
@@ -1177,6 +1193,7 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 			s.pong = time.Now()
 			rtt := float64(time.Since(s.epoch).Microseconds())/1000 - at
 			if rtt >= 0 && rtt < 60000 {
+				ownerRTT.Store(int64(rtt * float64(time.Millisecond)))
 				s.o.updateRun(s.run, func(x *ownerState) { x.RTT = int(rtt + 0.5) })
 			}
 		}
@@ -1218,6 +1235,7 @@ type vidRequest struct {
 	Hardware              bool
 	GPU9                  bool
 	FEC                   bool   // 10.2: the guest takes parity on a "vt-fec" channel (fec.go)
+	FEC2                  bool   // 13.3: and the stronger one (fecrs.go)
 	Embed                 bool   // 10.4: VTPlay inside the Veyra window (embed_windows.go)
 	Encoder               string // 10.5: nvenc (default), amf, qsv or x264 (encoder.go)
 	LAN                   bool
@@ -1237,6 +1255,8 @@ func (s *ownerSession) vt6Message(kind string, m map[string]json.RawMessage) {
 		var fec bool
 		json.Unmarshal(m["fec"], &fec)
 		s.fec = fec
+		s.fec2 = false
+		json.Unmarshal(m["fec2"], &s.fec2) // 13.3 (fecrs.go)
 		// 11.9: an 11.9 guest lists the codecs it decodes; older ones take H.264 only
 		var codecs []string
 		json.Unmarshal(m["codecs"], &codecs)
@@ -1338,7 +1358,7 @@ func (s *ownerSession) startVideo() {
 	if fps == 0 {
 		fps = 60
 	}
-	req := vidRequest{Op: "host", LAN: hostOnly(s.cfg.Route), Tailscale: s.cfg.Route == "tailscale", Codec: sendCodec(s.cfg.Codec, s.hevc), HWND: veyraWindow(), Rate: s.cfg.Rate, Height: s.cfg.Height, FPS: fps, RTP: true, Live: true, Render: s.cfg.Source == "frame", Adaptive: !s.cfg.Manual, FEC: s.fec}
+	req := vidRequest{Op: "host", LAN: hostOnly(s.cfg.Route), Tailscale: s.cfg.Route == "tailscale", Codec: sendCodec(s.cfg.Codec, s.hevc), HWND: veyraWindow(), Rate: s.cfg.Rate, Height: s.cfg.Height, FPS: fps, RTP: true, Live: true, Render: s.cfg.Source == "frame", Adaptive: !s.cfg.Manual, FEC: s.fec, FEC2: s.fec && s.fec2}
 	if s.av1 && (s.cfg.Codec == "auto" || s.cfg.Codec == codecAV1) && s.mediaRetries == 0 {
 		req.Codec = codecAV1
 	}
@@ -1408,6 +1428,14 @@ func (s *ownerSession) startVideo() {
 				}
 				if v, ok := m["queuePeakMs"].(float64); ok {
 					x.QueuePeakMs = v
+				}
+				if v, ok := m["limit"].(int); ok {
+					x.Limit = v
+				}
+				if v, ok := m["loss"].(float64); ok { // 13.3: once a second
+					x.Loss = v
+					x.SentFPS, _ = m["sentFps"].(float64)
+					x.Verdict = s.verdict.note("owner", ownerVerdict(x.GuestNet, x.GuestView, x, x.Loss, x.SentFPS), x.GuestNet, x.RTT, x.Rate, x.SentFPS, time.Now())
 				}
 				if v, ok := m["auto"].(bool); ok {
 					x.Auto = v
@@ -1665,6 +1693,7 @@ func (s *ownerSession) second() {
 			x.GuestPad = ""
 			x.GuestFocus = false
 			x.GuestAudio, x.GuestMuted, x.GuestSilent, x.GuestView = false, false, false, nil
+			x.GuestNet = nil
 			x.GuestRumble = 0
 		}
 		x.MediaRetries = s.mediaRetries

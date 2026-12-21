@@ -81,7 +81,7 @@ func mediaPCStamped(local, lan, tailscale bool, codec string, fec *fecEncoder, p
 	if e != nil {
 		return nil, nil, nil, nil, e
 	}
-	track, e := rtc.NewTrackLocalStaticSample(cap, "render", "veyra")
+	track, e := rtc.NewTrackLocalStaticSample(cap, "render", "veyra", fec.trackOptions()...)
 	if e != nil {
 		pc.Close()
 		return nil, nil, nil, nil, e
@@ -242,6 +242,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	var fec *fecEncoder
 	if r.FEC {
 		fec = newFECEncoder()
+		fec.strong = r.FEC2 // 13.3 (fecrs.go)
 	}
 	pace := newPacer()
 	bwe := newBWE(r.Rate) // 13.1: TWCC from a 13.1 friend (bwe.go)
@@ -620,6 +621,11 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				// 13.1: before the first frame, a short probe tells what the
 				// path carries (bwe.go); the picture starts at that rate.
 				probedNow := false
+				if !probed && r.Adaptive && !bwe.on() && icePath(pc) != "lan" {
+					// 13.3: a friend before 13.1 answers no probe.
+					probed = true
+					probedNow = rate.feelOut()
+				}
 				if !probed && r.Adaptive && bwe.on() {
 					probed, probedNow = true, true
 					want := rate.rate
@@ -673,7 +679,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			}
 			enc, _ := encInfo.Load().(encoderInfo)
 			qAvg, qPeak := pace.waits() // 13.1: the send queue (pacer.go)
-			if !emit(status(map[string]any{"queueMs": qAvg, "queuePeakMs": qPeak, "rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", codecLabel(r.Codec), encoderLabel(r.Encoder), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + ls.tier.note() + enc.summary() + rate.summary() + timing + pace.summary() + fecLine(fec)})) {
+			if !emit(status(map[string]any{"queueMs": qAvg, "queuePeakMs": qPeak, "sentFps": float64(f-num) / sec, "loss": float64(loss) * 100 / 256, "rate": float64(n-sent) * 8e-6 / sec, "bytes": n, "details": fmt.Sprintf("%s · %s · %s · %.0f FPS · цель %d Мбит/с · потери %.1f%%", codecLabel(r.Codec), encoderLabel(r.Encoder), source, float64(f-num)/sec, rate.rate, float64(loss)*100/256) + ls.tier.note() + enc.summary() + rate.summary() + timing + pace.summary() + fecLine(fec)})) {
 				return
 			}
 			if note := enc.smallSource(ls.height); note != "" && note != warned {
@@ -756,6 +762,7 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 	last := start
 	lastFrame := start
 	var total, frames uint64
+	var window netWindow // 13.3 (nethealth.go)
 	for {
 		select {
 		case <-ctx.Done():
@@ -869,7 +876,9 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			if fec != nil {
 				diag["fec"] = fec.recovered.Load()
 			}
-			if !emit(map[string]any{"ownerMs": owner, "spreadMs": spread, "rate": float64(n-total) * 8e-6 / sec, "bytes": n, "frames": f, "queue": 0, "focus": foregroundPID() == nativeViewer.Load(), "stalled": now.Sub(lastFrame) > 2500*time.Millisecond, "player": player, "details": details, "diag": diag}) {
+			network := window.add(stats.counts(now)) // 13.3
+			network.Jitter = float64(stats.jitterUs.Load()) / 1000
+			if !emit(map[string]any{"net": &network, "ownerMs": owner, "spreadMs": spread, "rate": float64(n-total) * 8e-6 / sec, "bytes": n, "frames": f, "queue": 0, "focus": foregroundPID() == nativeViewer.Load(), "stalled": now.Sub(lastFrame) > 2500*time.Millisecond, "player": player, "details": details, "diag": diag}) {
 				return
 			}
 			last = now

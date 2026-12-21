@@ -196,8 +196,8 @@ func TestNetControlRandomLoss(t *testing.T) {
 		now = now.Add(time.Second)
 		n.feedback(s, now)
 	}
-	if n.rate != 20 || n.parity(s, now) != 10 {
-		t.Fatal("random loss moved the rate or thinned the parity", n.rate, n.parity(s, now))
+	if l, far := n.parity(s, now); n.rate != 20 || l != 10 || far {
+		t.Fatal("random loss moved the rate or thinned the parity", n.rate, l, far)
 	}
 	// and it still climbs back after a cut
 	n.rate, n.raisedAt = 10, time.Time{}
@@ -224,15 +224,15 @@ func TestNetControlRandomLoss(t *testing.T) {
 		now = now.Add(time.Second)
 		n.feedback(s, now)
 	}
-	if n.rate >= 10 || n.parity(s, now) != 0 {
-		t.Fatal("heavy loss", n.rate, n.parity(s, now))
+	if l, _ := n.parity(s, now); n.rate >= 10 || l != 0 {
+		t.Fatal("heavy loss", n.rate, l)
 	}
 	// far away a resend is late: denser parity
 	far := &netControl{rate: 20, limit: 20}
 	q := netSample{rtt: 100 * time.Millisecond, bwe: 25, got: 20, loss: 5}
 	far.feedback(q, now)
-	if far.parity(q, now) < 20 {
-		t.Fatal("far", far.parity(q, now))
+	if l, ok := far.parity(q, now); l != q.loss || !ok {
+		t.Fatal("far", l, ok)
 	}
 }
 
@@ -438,6 +438,8 @@ type netOpts struct {
 	link      int                                                    // bottleneck, bit/s, with a 120 KB buffer; 0 = none
 	delay     time.Duration                                          // one way; 0 = 15 ms
 	loss      float64                                                // random loss owner → friend, 0..1
+	noTWCC    bool                                                   // 13.3: a friend before 13.1
+	burst     int                                                    // 13.3: every loss takes this many packets in a row
 	jitter    time.Duration                                          // extra random delay per packet, up to
 	buffer    int64                                                  // the bottleneck buffer, bytes; 0 = 120 KB
 	legacy    bool                                                   // an owner before 13.1: no TWCC, no estimator
@@ -485,13 +487,22 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 	if o.loss > 0 {
 		var mu sync.Mutex
 		rnd := rand.New(rand.NewSource(7))
+		tail := 0
 		wan.AddChunkFilter(func(c vnet.Chunk) bool {
 			if c.DestinationAddr().String()[:9] != "10.0.0.2:" {
 				return true
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			return rnd.Float64() >= o.loss
+			if tail > 0 {
+				tail--
+				return false
+			}
+			if rnd.Float64() >= o.loss {
+				return true
+			}
+			tail = max(o.burst-1, 0)
+			return false
 		})
 	}
 	ownerNet, err := vnet.NewNet(&vnet.NetConfig{StaticIPs: []string{"10.0.0.1"}})
@@ -552,6 +563,7 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 	var fec *fecEncoder
 	if o.fec {
 		fec = newFECEncoder()
+		fec.strong = !o.oldFriend && !o.legacy && !o.noTWCC
 		ir.Add(fec)
 	}
 	ir.Add(pace)
@@ -564,7 +576,7 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 		t.Fatal(err)
 	}
 	cleanup = append(cleanup, func() { owner.Close() })
-	track, err := rtc.NewTrackLocalStaticSample(rtpCapability(codecH264), "render", "veyra")
+	track, err := rtc.NewTrackLocalStaticSample(rtpCapability(codecH264), "render", "veyra", fec.trackOptions()...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -607,13 +619,15 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 
 	rtpGuestSettings = func(se *rtc.SettingEngine) {
 		se.SetNet(guestNet)
-		if o.oldFriend {
+		if o.oldFriend || o.noTWCC {
 			se.SetSRTPReplayProtectionWindow(64)
 		}
 		se.SetNetworkTypes([]rtc.NetworkType{rtc.NetworkTypeUDP4})
 	}
 	cleanup = append(cleanup, func() { rtpGuestSettings = nil })
+	rtpGuestNoTWCC = o.noTWCC
 	guest, err := rtpGuestWithConfig(false, false, rtc.Configuration{})
+	rtpGuestNoTWCC = false
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -628,7 +642,7 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 		dc.OnMessage(func(m rtc.DataChannelMessage) { dec.push(dec.parity(m.Data)) })
 	}
 	guest.OnTrack(func(tr *rtc.TrackRemote, rr *rtc.RTPReceiver) {
-		if !o.oldFriend {
+		if !o.oldFriend && !o.noTWCC {
 			go drainRTCP(rr)
 		}
 		if o.onTrack != nil {
