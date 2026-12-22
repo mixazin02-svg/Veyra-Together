@@ -311,6 +311,16 @@ func (n *netControl) parity(s netSample, now time.Time) (loss uint8, far bool) {
 	return s.loss, n.base >= rsFar
 }
 
+// run (13.4) is how many losses in a row the parity should survive. On a path
+// that is full, or was within the last half minute, runs are its queue
+// spilling over: more parity would only fill it further, and it gets 0.
+func (n *netControl) run(s netSample, now time.Time, seen int) int32 {
+	if s.bwe == 0 || s.tight || n.queued > 0 || s.loss >= 5 && !n.random(s, now) || s.rtt > n.base+max(queueMargin, n.base/2) {
+		return 0
+	}
+	return int32(seen)
+}
+
 func (n *netControl) feedback(s netSample, now time.Time) bool {
 	n.note(s, now)
 	n.bwe = s.bwe

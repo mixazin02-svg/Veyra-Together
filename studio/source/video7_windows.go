@@ -242,7 +242,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	var fec *fecEncoder
 	if r.FEC {
 		fec = newFECEncoder()
-		fec.strong = r.FEC2 // 13.3 (fecrs.go)
+		fec.protect(r.FEC2, r.FEC3) // 13.3 (fecrs.go), 13.4 (fecwide.go)
 	}
 	pace := newPacer()
 	bwe := newBWE(r.Rate) // 13.1: TWCC from a 13.1 friend (bwe.go)
@@ -544,6 +544,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				sample.rtt = roundTrip(time.Now(), rr.LastSenderReport, rr.Delay)
 			}
 			if fec != nil {
+				fec.runs.Store(rate.run(sample, time.Now(), bwe.lossRun(time.Now())))
 				fec.adapt(rate.parity(sample, time.Now()))
 			}
 			// changed: the encoder's last start or a request; the rate's own

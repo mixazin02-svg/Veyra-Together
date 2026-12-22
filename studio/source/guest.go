@@ -94,10 +94,11 @@ type guestState struct {
 	Sound *soundReport   `json:"sound,omitempty"` // 13.4 (soundbox.go)
 	// 13.3 (nethealth.go): the network of the last seconds, what holds the
 	// picture back, and the owner's version against this PC ("old", "new")
-	Net     *netReport `json:"net,omitempty"`
-	Verdict string     `json:"verdict"`
-	Peer    string     `json:"peer"`
-	PeerAge string     `json:"peerAge"`
+	Net     *netReport   `json:"net,omitempty"`
+	Verdict string       `json:"verdict"`
+	Summary *gameSummary `json:"summary,omitempty"` // 13.4: after the game (summary.go)
+	Peer    string       `json:"peer"`
+	PeerAge string       `json:"peerAge"`
 }
 
 type guestCommand struct {
@@ -133,6 +134,7 @@ type nativeGuest struct {
 	quality chan string   // 10.5: ask the owner for a lighter or better picture
 	outbox  chan any      // 10.7: friend messages for the live session
 	rate    atomic.Int32  // 11.0: input send rate in Hz, 0 = automatic
+	game    gameLog       // 13.4 (summary.go)
 }
 
 var guest = &nativeGuest{slot: -1, st: guestState{Phase: "idle", Input: "off", Slot: -1, Volume: 100, Route: "auto", Version: togetherVersion}}
@@ -476,6 +478,9 @@ func (g *nativeGuest) startRun(cfg guestConfig, previous *uint64) {
 	g.run++
 	run := g.run
 	g.st = guestState{Phase: "connecting", Text: "Подключение к PeerJS…", Room: cfg.Code, Input: "off", Slot: g.slot, Volume: int(g.volume.Load()), Muted: g.muted.Load(), Route: cfg.Route, Version: togetherVersion, Keyboard: g.keys.Load(), Relay: cfg.Route == "turn", InRate: int(g.rate.Load())}
+	if previous == nil {
+		g.game.reset()
+	}
 	select {
 	case <-g.copied:
 	default:
@@ -534,6 +539,7 @@ func (g *nativeGuest) stop(reason string) {
 	g.cancel = nil
 	g.run++
 	if g.st.Phase != "idle" {
+		g.over()
 		g.st.Phase = "ended"
 		g.st.Text = reason
 		g.st.Armed = false
@@ -557,6 +563,7 @@ func (g *nativeGuest) finish(run uint64, reason string, failed bool) {
 		g.cancel = nil
 	}
 	friendCalls.unwantAll()
+	g.over()
 	g.st.Phase = "ended"
 	g.st.Armed = false
 	g.st.Input, g.st.Video, g.st.Audio, g.st.Reply, g.st.Focused = "off", "", false, "", false
@@ -565,6 +572,13 @@ func (g *nativeGuest) finish(run uint64, reason string, failed bool) {
 		g.st.Text = ""
 	} else {
 		g.st.Text = reason
+	}
+}
+
+// over (13.4) sums the game up; the caller holds the lock.
+func (g *nativeGuest) over() {
+	if g.st.Phase != "ended" {
+		g.st.Summary = g.game.summary("guest", g.st.Friend, time.Now())
 	}
 }
 
@@ -1582,7 +1596,7 @@ func (s *guestSession) vt6Message(kind string, m map[string]json.RawMessage) {
 		if s.cfg.GPU && canDecodeAV1(s.ctx) {
 			codecs = append([]string{codecAV1}, codecs...)
 		}
-		s.send(map[string]any{"vt6": "accept", "fec": true, "fec2": true, "codecs": codecs})
+		s.send(map[string]any{"vt6": "accept", "fec": true, "fec2": true, "fec3": true, "codecs": codecs})
 		s.g.updateRun(s.run, func(x *guestState) { x.Text = "Подключение Native RTP…" })
 	case "reset":
 		if s.vt6 == "connecting" || s.vt6 == "waiting" {
@@ -1668,6 +1682,7 @@ func (s *guestSession) startRTP(sdp string) {
 				if v, ok := m["net"].(*netReport); ok { // 13.3: once a second
 					x.Net = v
 					x.Verdict = s.verdict.note("guest", guestVerdict(v, x.View, x.RTT, x.FPS), v, x.RTT, x.Rate, x.FPS, time.Now())
+					s.g.game.second(x.Verdict, v, x.RTT, 0, x.Rate, x.FPS, time.Now())
 				}
 				if d, ok := m["diag"].(map[string]any); ok {
 					x.Diag = d

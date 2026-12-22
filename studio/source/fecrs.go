@@ -35,8 +35,8 @@ import (
 const (
 	rsMagic   = 0xfd
 	rsHead    = 9
-	rsMaxK    = 24
-	rsMaxRows = 8
+	rsMaxK    = wideK // of a group that comes; 24 and 8 before 13.4
+	rsMaxRows = wideRows
 	rsTrim    = 40 // bytes less in a video packet, so that its parity fits SCTP
 	rsPending = 32 // groups waiting for more packets
 	rsWait    = 250 * time.Millisecond
@@ -79,6 +79,7 @@ func rsCoef(row, packet int) byte { return gfInv[byte(255-row)^byte(packet)] }
 // gfAdd adds c·src to dst; dst is at least as long.
 func gfAdd(dst, src []byte, c byte) {
 	t := &gfMul[c]
+	dst = dst[:len(src)]
 	for i, b := range src {
 		dst[i] ^= t[b]
 	}
@@ -161,17 +162,20 @@ func (e *fecEncoder) flushRS(marker bool) {
 		return // without loss a single packet is not worth a second copy
 	}
 	for i := range rsRows(n, r.k, r.m) {
-		row := byte(i)
-		if marker {
-			row |= 0x80
-		}
-		msg := make([]byte, 0, rsHead+len(r.rows[i]))
-		msg = append(msg, rsMagic, byte(n), row)
-		msg = binary.BigEndian.AppendUint16(msg, r.base)
-		msg = binary.BigEndian.AppendUint32(msg, r.ts)
-		(*send)(append(msg, r.rows[i]...))
+		(*send)(rsMessage(n, i, marker, r.base, r.ts, r.rows[i]))
 		e.sent.Add(1)
 	}
+}
+
+func rsMessage(k, row int, marker bool, base uint16, ts uint32, data []byte) []byte {
+	if marker {
+		row |= 0x80
+	}
+	msg := make([]byte, 0, rsHead+len(data))
+	msg = append(msg, rsMagic, byte(k), byte(row))
+	msg = binary.BigEndian.AppendUint16(msg, base)
+	msg = binary.BigEndian.AppendUint32(msg, ts)
+	return append(msg, data...)
 }
 
 type rsRow struct {

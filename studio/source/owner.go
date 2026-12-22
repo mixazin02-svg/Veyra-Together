@@ -96,12 +96,13 @@ type ownerState struct {
 	VCodec      string       `json:"vcodec"`  // 11.9: what the encoder sends now
 	Limit       int          `json:"limit"`   // 13.3: the most the target may reach now
 	GuestNet    *netReport   `json:"guestNet,omitempty"`
-	Loss        float64      `json:"loss"`    // 13.3: % lost on the way to the friend
-	SentFPS     float64      `json:"sentFps"` // frames a second that left
-	Verdict     string       `json:"verdict"` // 13.3: what holds the picture back (nethealth.go)
-	Peer        string       `json:"peer"`    // 13.3: the friend's version, "" before 13.3
-	PeerAge     string       `json:"peerAge"` // old or new against this PC
-	Path        string       `json:"path"`    // 11.0: lan, p2p or turn: the selected ICE pair
+	Loss        float64      `json:"loss"`              // 13.3: % lost on the way to the friend
+	SentFPS     float64      `json:"sentFps"`           // frames a second that left
+	Verdict     string       `json:"verdict"`           // 13.3: what holds the picture back (nethealth.go)
+	Summary     *gameSummary `json:"summary,omitempty"` // 13.4: after the game (summary.go)
+	Peer        string       `json:"peer"`              // 13.3: the friend's version, "" before 13.3
+	PeerAge     string       `json:"peerAge"`           // old or new against this PC
+	Path        string       `json:"path"`              // 11.0: lan, p2p or turn: the selected ICE pair
 }
 
 type ownerCommand struct {
@@ -129,6 +130,7 @@ type nativeOwner struct {
 	cancel    context.CancelFunc
 	run       uint64
 	cmds      chan func(*ownerSession)
+	game      gameLog // 13.4 (summary.go)
 }
 
 // 11.4: whether the owner hears the game while sharing. Off: the speakers get
@@ -401,6 +403,9 @@ func (o *nativeOwner) startRun(cfg ownerConfig, previous *uint64) {
 			o.st.Phase, o.st.Text = "waiting", "Позвали «"+cfg.Friend+"». Если у него открыт Veyra Together, там уже появилась кнопка «Подключиться» — писать ему не нужно."
 		}
 	}
+	if previous == nil {
+		o.game.reset()
+	}
 	ownerActive.Store(true)
 	freshBridge()
 	o.mu.Unlock()
@@ -428,6 +433,7 @@ func (o *nativeOwner) stop(reason string) {
 	o.cmds = nil
 	o.run++
 	if o.st.Phase != "idle" {
+		o.over()
 		o.st.Phase, o.st.Text, o.st.Armed = "ended", reason, false
 		o.st.Invite, o.st.Code, o.st.Audio, o.st.Video, o.st.Input = "", "", false, "", ""
 		o.st.FellBack = false
@@ -452,6 +458,7 @@ func (o *nativeOwner) finish(run uint64, reason string, failed bool) {
 	}
 	o.cancel = nil
 	o.cmds = nil
+	o.over()
 	o.st.Phase, o.st.Armed = "ended", false
 	o.st.Invite, o.st.Code, o.st.Audio, o.st.Video, o.st.Input = "", "", false, "", ""
 	o.st.FellBack = false
@@ -462,6 +469,13 @@ func (o *nativeOwner) finish(run uint64, reason string, failed bool) {
 	}
 	ownerRelease()
 	o.mu.Unlock()
+}
+
+// over (13.4) sums the game up; the caller holds the lock.
+func (o *nativeOwner) over() {
+	if o.st.Phase != "ended" {
+		o.st.Summary = o.game.summary("owner", o.st.Friend, time.Now())
+	}
 }
 
 // ownerRelease gives the bridge back: buttons released, control off.
@@ -517,6 +531,7 @@ type ownerSession struct {
 	vt6          string      // invited, connecting, waiting, playing
 	verdict      verdictHold // 13.3
 	fec, fec2    bool        // the friend takes parity (fec.go), and the 13.3 one (fecrs.go)
+	fec3         bool        // 13.4: over whole frames (fecwide.go)
 	av1          bool
 	mediaRetries int
 	hevc         bool // 11.9: the guest decodes H.265
@@ -1244,6 +1259,7 @@ type vidRequest struct {
 	GPU9                  bool
 	FEC                   bool   // 10.2: the guest takes parity on a "vt-fec" channel (fec.go)
 	FEC2                  bool   // 13.3: and the stronger one (fecrs.go)
+	FEC3                  bool   // 13.4: over whole frames (fecwide.go)
 	Embed                 bool   // 10.4: VTPlay inside the Veyra window (embed_windows.go)
 	Encoder               string // 10.5: nvenc (default), amf, qsv or x264 (encoder.go)
 	LAN                   bool
@@ -1263,8 +1279,9 @@ func (s *ownerSession) vt6Message(kind string, m map[string]json.RawMessage) {
 		var fec bool
 		json.Unmarshal(m["fec"], &fec)
 		s.fec = fec
-		s.fec2 = false
+		s.fec2, s.fec3 = false, false
 		json.Unmarshal(m["fec2"], &s.fec2) // 13.3 (fecrs.go)
+		json.Unmarshal(m["fec3"], &s.fec3) // 13.4 (fecwide.go)
 		// 11.9: an 11.9 guest lists the codecs it decodes; older ones take H.264 only
 		var codecs []string
 		json.Unmarshal(m["codecs"], &codecs)
@@ -1366,7 +1383,7 @@ func (s *ownerSession) startVideo() {
 	if fps == 0 {
 		fps = 60
 	}
-	req := vidRequest{Op: "host", LAN: hostOnly(s.cfg.Route), Tailscale: s.cfg.Route == "tailscale", Codec: sendCodec(s.cfg.Codec, s.hevc), HWND: veyraWindow(), Rate: s.cfg.Rate, Height: s.cfg.Height, FPS: fps, RTP: true, Live: true, Render: s.cfg.Source == "frame", Adaptive: !s.cfg.Manual, FEC: s.fec, FEC2: s.fec && s.fec2}
+	req := vidRequest{Op: "host", LAN: hostOnly(s.cfg.Route), Tailscale: s.cfg.Route == "tailscale", Codec: sendCodec(s.cfg.Codec, s.hevc), HWND: veyraWindow(), Rate: s.cfg.Rate, Height: s.cfg.Height, FPS: fps, RTP: true, Live: true, Render: s.cfg.Source == "frame", Adaptive: !s.cfg.Manual, FEC: s.fec, FEC2: s.fec && s.fec2, FEC3: s.fec && s.fec3}
 	if s.av1 && (s.cfg.Codec == "auto" || s.cfg.Codec == codecAV1) && s.mediaRetries == 0 {
 		req.Codec = codecAV1
 	}
@@ -1444,6 +1461,7 @@ func (s *ownerSession) startVideo() {
 					x.Loss = v
 					x.SentFPS, _ = m["sentFps"].(float64)
 					x.Verdict = s.verdict.note("owner", ownerVerdict(x.GuestNet, x.GuestView, x, x.Loss, x.SentFPS), x.GuestNet, x.RTT, x.Rate, x.SentFPS, time.Now())
+					s.o.game.second(x.Verdict, x.GuestNet, x.RTT, x.Loss, x.Rate, x.SentFPS, time.Now())
 				}
 				if v, ok := m["auto"].(bool); ok {
 					x.Auto = v

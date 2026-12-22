@@ -85,6 +85,14 @@ type fecEncoder struct {
 	plan    atomic.Uint32 // packets of a group << 8 | parities
 	rsGroup rsEncoder
 	hold    uint8 // the loss it is ready for
+
+	// 13.4: over whole frames (fecwide.go), for a friend that takes it
+	wide      bool
+	table     atomic.Pointer[wideTable]
+	tableKey  uint32
+	runs      atomic.Int32  // losses in a row, 0 on a narrow path (netControl.run)
+	last      atomic.Uint32 // the last group: packets << 8 | parities
+	wideGroup wideEncoder
 }
 
 func newFECEncoder() *fecEncoder {
@@ -118,6 +126,9 @@ func (e *fecEncoder) adapt(fractionLost uint8, far bool) {
 	} else {
 		e.hold = max(fractionLost, e.hold-min(e.hold, 1))
 	}
+	if e.wide {
+		e.adaptWide(far)
+	}
 	n, m := rsPlan(e.hold, far)
 	e.plan.Store(uint32(n<<8 | m))
 	if far && fractionLost >= 2 && fractionLost < 64 {
@@ -139,6 +150,10 @@ func (e *fecEncoder) adapt(fractionLost uint8, far bool) {
 func (e *fecEncoder) add(seq uint16, ts uint32, marker bool, payload []byte) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.wide {
+		e.addWide(seq, ts, marker, payload)
+		return
+	}
 	if e.strong {
 		e.addRS(seq, ts, marker, payload)
 		return
@@ -198,6 +213,9 @@ func fecLine(e *fecEncoder) string {
 	}
 	if e.strong {
 		plan := e.plan.Load()
+		if e.wide {
+			plan = e.last.Load() // the last frame's
+		}
 		return " · FEC " + strconv.Itoa(int(plan&0xff)) + "/" + strconv.Itoa(int(plan>>8)) + " · чётность " + strconv.FormatUint(e.sent.Load(), 10)
 	}
 	return " · FEC 1/" + strconv.Itoa(int(e.group.Load())) + " · чётность " + strconv.FormatUint(e.sent.Load(), 10)
@@ -228,6 +246,15 @@ type fecDecoder struct {
 	out       chan *rtp.Packet
 	recovered atomic.Uint64
 	parities  atomic.Uint64
+}
+
+// protect picks the parity by what the friend takes.
+func (e *fecEncoder) protect(strong, wide bool) {
+	e.strong, e.wide = strong, strong && wide
+	if e.wide {
+		e.runs.Store(1)
+		e.adaptWide(false)
+	}
 }
 
 func newFECDecoder() *fecDecoder { return &fecDecoder{out: make(chan *rtp.Packet, 64)} }

@@ -151,6 +151,7 @@ func netSimRun(t *testing.T, o netOpts, d, from time.Duration, steps ...netSimLi
 			if s.rtt == 0 {
 				s.rtt = roundTrip(now, r.LastSenderReport, r.Delay)
 			}
+			l.fec.runs.Store(rate.run(s, now, l.bwe.lossRun(now)))
 			l.fec.adapt(rate.parity(s, now))
 			before := rate.rate
 			if now.Sub(start) <= 5*time.Second || !rate.ready(s, now) {
@@ -249,6 +250,11 @@ func netSimCases() []netSimCase {
 		{name: "notwcc-link8", opts: netOpts{link: 8_000_000, noTWCC: true}, d: 30 * s, from: 1 * s, frames: 0.9, p95: 200, target: [2]int{3, 8}},
 		{name: "notwcc-clean", opts: netOpts{noTWCC: true}, d: 32 * s, from: 1 * s, frames: 0.97, p95: 60, target: [2]int{20, 20}},
 		{name: "far-burst", opts: netOpts{loss: 0.007, burst: 3, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 150, target: [2]int{18, 20}},
+		// 13.4: Wi-Fi and mobile links lose packets in a row
+		{name: "far-burst5", opts: netOpts{loss: 0.004, burst: 5, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 90, target: [2]int{18, 20}},
+		{name: "burst4", opts: netOpts{loss: 0.005, burst: 4}, d: 30 * s, from: 4 * s, frames: 0.97, p95: 60, target: [2]int{18, 20}},
+		{name: "far-burst10mbit", opts: netOpts{link: 10_000_000, loss: 0.005, burst: 3, delay: 50 * time.Millisecond}, d: 30 * s, from: 4 * s, frames: 0.9, p95: 150, target: [2]int{4, 10}},
+		{name: "friend133-far-burst", opts: netOpts{loss: 0.007, burst: 3, delay: 50 * time.Millisecond, friend133: true}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 150, target: [2]int{18, 20}},
 		{name: "notwcc-loss3", opts: netOpts{loss: 0.03, noTWCC: true}, d: 30 * s, from: 4 * s, frames: 0.75, p95: 120, target: [2]int{8, 20}},
 		{name: "link8", opts: netOpts{link: 8_000_000}, d: 20 * s, from: 4 * s, short: true, frames: 0.95, p95: 150, target: [2]int{4, 8}},
 		{name: "link5loss1", opts: netOpts{link: 5_000_000, loss: 0.01}, d: 30 * s, from: 4 * s, frames: 0.95, p95: 80, target: [2]int{3, 5}},

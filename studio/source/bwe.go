@@ -106,9 +106,10 @@ type bweWatch struct {
 	recv       []bweRecv
 	lost, got  int
 	lossEMA    float64
-	first, dry int     // 13.2: packets reported and lost since the last loss()
-	est        float64 // bit/s
-	rate       float64 // 13.2: received lately, bit/s
+	runs       lossRuns // 13.4 (fecwide.go)
+	first, dry int      // 13.2: packets reported and lost since the last loss()
+	est        float64  // bit/s
+	rate       float64  // 13.2: received lately, bit/s
 	lastUpdate time.Time
 	lastDrop   time.Time
 	fellAt     time.Time
@@ -207,6 +208,7 @@ func (w *bweWatch) feedback(fb *rtcp.TransportLayerCC, now time.Time) {
 			deltas = deltas[1:]
 			slot.at = 0
 			if fresh && !p.lost {
+				w.runs.packet(false, now)
 				newest = max(newest, p.at)
 				w.got++
 				w.first++
@@ -217,6 +219,9 @@ func (w *bweWatch) feedback(fb *rtcp.TransportLayerCC, now time.Time) {
 			}
 		} else if fresh && !p.lost {
 			slot.lost = true
+			if !p.probe {
+				w.runs.packet(true, now)
+			}
 			w.lost++
 			w.first++
 			w.dry++
@@ -247,6 +252,16 @@ func (w *bweWatch) feedback(fb *rtcp.TransportLayerCC, now time.Time) {
 		}
 	}
 	w.control(now)
+}
+
+// lossRun (13.4) is how many packets are lost in a row (fecwide.go).
+func (w *bweWatch) lossRun(now time.Time) int {
+	if w == nil {
+		return 1
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.runs.length(now)
 }
 
 // roundTrip (13.2) is the current round trip by TWCC, 0 without feedback.

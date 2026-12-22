@@ -443,6 +443,7 @@ type netOpts struct {
 	jitter    time.Duration                                          // extra random delay per packet, up to
 	buffer    int64                                                  // the bottleneck buffer, bytes; 0 = 120 KB
 	legacy    bool                                                   // an owner before 13.1: no TWCC, no estimator
+	friend133 bool                                                   // 13.4: a 13.3 friend: parity of groups, not of whole frames
 	oldFriend bool                                                   // a 13.1 friend: SRTP window of 64, the owner's RTCP unread
 	fec       bool                                                   // 13.2: parity (fec.go), as with a real friend
 	onTrack   func(tr *rtc.TrackRemote, pli func(), fec *fecDecoder) // 13.2: instead of onPacket
@@ -563,7 +564,8 @@ func newNetLink(t *testing.T, o netOpts) *netLink {
 	var fec *fecEncoder
 	if o.fec {
 		fec = newFECEncoder()
-		fec.strong = !o.oldFriend && !o.legacy && !o.noTWCC
+		strong := !o.oldFriend && !o.legacy && !o.noTWCC
+		fec.protect(strong, strong && !o.friend133)
 		ir.Add(fec)
 	}
 	ir.Add(pace)
