@@ -146,7 +146,7 @@ func TestPeerJSReasons(t *testing.T) {
 	t.Setenv("VT_PEERJS", "ws://"+addr+"/")
 	tries := 0
 	start := time.Now()
-	_, err := dialPeerJSRetry(ctx, "vc10-000000", func(int) { tries++ })
+	_, err := dialMeetingRetry(ctx, "vc10-000000", func(int) { tries++ })
 	if err == nil || tries != 3 || time.Since(start) < 4*time.Second {
 		t.Fatal(err, tries)
 	}

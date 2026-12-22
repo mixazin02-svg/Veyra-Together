@@ -105,8 +105,8 @@ func writeReport(session []byte) (string, error) {
 		status, armed, active = b.status(), b.armed, b.active
 		b.Unlock()
 	}
-	info := fmt.Sprintf("Veyra Together %s\nВремя: %s\nСистема: %s/%s, %s, ЦП: %d\nGo: %s\nXbox V2: %s, управление передано: %v, ввод идёт: %v\n",
-		togetherVersion, time.Now().Format(time.RFC3339), runtime.GOOS, runtime.GOARCH, osVersion(), runtime.NumCPU(), runtime.Version(), status, armed, active)
+	info := fmt.Sprintf("Veyra Together %s\nВремя: %s\nСистема: %s/%s, %s, ЦП: %d\nGo: %s\nXbox V2: %s, управление передано: %v, ввод идёт: %v\nВстреча: %s\n",
+		togetherVersion, time.Now().Format(time.RFC3339), runtime.GOOS, runtime.GOARCH, osVersion(), runtime.NumCPU(), runtime.Version(), status, armed, active, meetNow())
 	add("report.txt", []byte(info))
 	add("session.json", session)
 	add("events.txt", []byte(strings.Join(eventLines(), "\n")+"\n"))

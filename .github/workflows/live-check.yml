@@ -1,0 +1,48 @@
+name: Live check
+# 14.1: two PCs meet over the real public MQTT servers and the real DHT
+# (studio/source/meet.go), and the media programs try the runner's own D3D11.
+# Nothing is published from here.
+on:
+  push:
+    branches: ['claude/optimistic-knuth-m14cu3']
+    paths: ['.github/workflows/live-check.yml','studio/source/mqtt*.go','studio/source/dht.go','studio/source/meet*.go','studio/media8/*.c']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  meet:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          persist-credentials: false
+      - name: Meet for real
+        working-directory: studio/source
+        shell: bash
+        env:
+          GOFLAGS: -mod=mod
+          CGO_ENABLED: '1'
+          VT_LIVE: '1'
+        run: go test -count=1 -timeout 8m -run 'TestLiveMeeting' -v .
+  media:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          persist-credentials: false
+      - name: Build and test VTEncode and VTPlay
+        shell: pwsh
+        run: ./studio/media8.ps1
+      - name: The GPU paths on this machine (for information)
+        shell: bash
+        run: |
+          cd stage6/Native6
+          ./VTEncode.exe scale || echo "scale: exit $?"
+          ./ffmpeg.exe -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=60 -t 1 -c:v libx264 -profile:v baseline -bf 0 -f mpegts t.ts
+          ./VTPlay.exe checkgpu < t.ts || echo "checkgpu: exit $?"

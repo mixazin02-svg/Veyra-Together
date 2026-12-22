@@ -39,16 +39,16 @@ type peerMsg struct {
 	Src     string          `json:"src,omitempty"`
 	Dst     string          `json:"dst,omitempty"`
 	Payload json.RawMessage `json:"payload,omitempty"`
+	pj      bool            // 14.1: it came through PeerJS (meet.go)
 }
 
 type peerJS struct {
-	backup bool
-	ws     *websocket.Conn
-	id     string
-	wmu    sync.Mutex
-	in     chan peerMsg
-	done   chan struct{}
-	once   sync.Once
+	ws   *websocket.Conn
+	id   string
+	wmu  sync.Mutex
+	in   chan peerMsg
+	done chan struct{}
+	once sync.Once
 }
 
 func randomHex(n int) string {
@@ -68,10 +68,7 @@ func randomUUID() string {
 
 var errPeerUnavailable = errors.New("peer-unavailable")
 
-// dialPeerJS registers id with the server and returns once it answered OPEN.
-func dialPeerJS(ctx context.Context, id string) (*peerJS, error) {
-	return dialWithBackup(ctx, id, peerJSBase(), backupServer())
-}
+// dialPeerAt registers id with a server and returns once it answered OPEN.
 func dialPeerAt(ctx context.Context, id, base string) (*peerJS, error) {
 	u := base + "peerjs?key=peerjs&id=" + url.QueryEscape(id) + "&token=" + randomHex(6) + "&version=" + peerJSVersion
 	d := websocket.Dialer{HandshakeTimeout: 10 * time.Second, Proxy: peerProxy}

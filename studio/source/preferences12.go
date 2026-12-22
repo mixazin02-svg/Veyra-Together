@@ -2,7 +2,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -11,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 )
 
 // Immutable snapshots keep the 1 kHz sender independent of filesystem latency.
@@ -183,20 +181,4 @@ func backupServer() string {
 		return strings.TrimRight(s, "/") + "/"
 	}
 	return ""
-}
-func dialWithBackup(ctx context.Context, id, primary, backup string) (*peerJS, error) {
-	if backup == "" || backup == primary {
-		return dialPeerAt(ctx, id, primary)
-	}
-	first, stop := context.WithTimeout(ctx, 4500*time.Millisecond)
-	p, err := dialPeerAt(first, id, primary)
-	stop()
-	if err == nil || ctx.Err() != nil || err.Error() == "unavailable-id" {
-		return p, err
-	}
-	p, err = dialPeerAt(ctx, id, backup)
-	if p != nil {
-		p.backup = true
-	}
-	return p, err
 }

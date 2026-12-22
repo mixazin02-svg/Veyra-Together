@@ -51,6 +51,7 @@ type guestState struct {
 	Rumble    int         `json:"rumbleState"`
 
 	Meeting string `json:"meeting"`
+	Ways    string `json:"ways"` // 14.1: where the friend can be found (meet.go)
 
 	Note    string  `json:"note"` // 10.5: the last quality request
 	Text    string  `json:"text"`
@@ -433,11 +434,10 @@ func (g *nativeGuest) regate() {
 // ---- session ------------------------------------------------------------------
 
 type guestConfig struct {
-	Backup bool
-	Code   string
-	Route  string // auto, lan, turn
-	GPU    bool
-	ICE    []rtc.ICEServer // turn: resolved once, kept for a resume
+	Code  string
+	Route string // auto, lan, turn
+	GPU   bool
+	ICE   []rtc.ICEServer // turn: resolved once, kept for a resume
 	// resume
 	Secret string
 	Count  int
@@ -485,7 +485,7 @@ func (g *nativeGuest) startRun(cfg guestConfig, previous *uint64) {
 	g.cancel = cancel
 	g.run++
 	run := g.run
-	g.st = guestState{Phase: "connecting", Text: "Подключение к PeerJS…", Room: cfg.Code, Input: "off", Slot: g.slot, Volume: int(g.volume.Load()), Muted: g.muted.Load(), Route: cfg.Route, Version: togetherVersion, Keyboard: g.keys.Load(), Relay: cfg.Route == "turn", InRate: int(g.rate.Load())}
+	g.st = guestState{Phase: "connecting", Text: "Ищем друга…", Room: cfg.Code, Input: "off", Slot: g.slot, Volume: int(g.volume.Load()), Muted: g.muted.Load(), Route: cfg.Route, Version: togetherVersion, Keyboard: g.keys.Load(), Relay: cfg.Route == "turn", InRate: int(g.rate.Load())}
 	if previous == nil {
 		g.game.reset()
 	}
@@ -724,25 +724,18 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 		})
 		return &guestConfig{Invite: cfg.Invite, Route: cfg.Route, GPU: cfg.GPU, ICE: cfg.ICE, Direct: true}
 	}
-	var pj *peerJS
+	var pj *meetPoint
 	var pjIn chan peerMsg
 	var signalLost <-chan struct{}
 	if cfg.Code != "" {
 		var err error
-		if cfg.Backup && backupServer() != "" {
-			pj, err = dialPeerAt(ctx, "vcg10-"+randomUUID(), backupServer())
-			if pj != nil {
-				pj.backup = true
+		pj, err = dialMeetingRetry(ctx, "vcg10-"+randomUUID(), func(n int) {
+			if n > 1 {
+				g.updateRun(run, func(s *guestState) {
+					s.Text = fmt.Sprintf("Серверы встреч не ответили · попытка %d из 3…", n)
+				})
 			}
-		} else {
-			pj, err = dialPeerJSRetry(ctx, "vcg10-"+randomUUID(), func(n int) {
-				if n > 1 {
-					g.updateRun(run, func(s *guestState) {
-						s.Text = fmt.Sprintf("Сервер встреч не ответил · попытка %d из 3…", n)
-					})
-				}
-			})
-		}
+		})
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -750,19 +743,15 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 			if next := fallback(peerJSReason(err)); next != nil {
 				return next
 			}
-			return resumeOrFail("Сервер встреч PeerJS недоступен: " + peerJSReason(err) + ". Попросите владельца прислать приглашение VC3 — оно работает без сервера.")
+			return resumeOrFail(noMeeting(err))
 		}
 		defer pj.close()
 		pjIn = pj.in
 		signalLost = pj.done
 	}
 	g.updateRun(run, func(x *guestState) {
-		if pj == nil {
-			x.Meeting = "offline"
-		} else if pj.backup {
-			x.Meeting = "backup"
-		} else {
-			x.Meeting = "primary"
+		if x.Meeting = "offline"; pj != nil {
+			x.Meeting, x.Ways = "primary", pj.ways()
 		}
 	})
 	pc, err := guestPC(cfg)
@@ -856,7 +845,7 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 			if next := fallback("offer send failed"); next != nil {
 				return next
 			}
-			return resumeOrFail("Сервер PeerJS недоступен.")
+			return resumeOrFail("Связь с серверами встреч прервалась. Проверьте интернет и начните заново.")
 		}
 		earlyMu.Lock()
 		offerSent.Store(true)
@@ -917,13 +906,15 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 
 	var remoteSet bool
 	var pending []rtc.ICECandidateInit
-	limit := 35 * time.Second
+	limit := 50 * time.Second // 14.1: the slowest way (dht.go) needs up to 20 s
+	slow := time.NewTimer(7 * time.Second)
+	defer slow.Stop()
 	var release <-chan time.Time
 	var copied chan struct{}
 	if cfg.Code == "" {
 		limit, release, copied = 10*time.Minute, time.After(45*time.Second), g.copied
 	} else if cfg.Invite != "" && cfg.Secret == "" {
-		limit = 15 * time.Second // the room did not answer: the invitation is next
+		limit = 25 * time.Second // the room did not answer: the invitation is next
 	}
 	deadline := time.NewTimer(limit)
 	defer deadline.Stop()
@@ -953,6 +944,14 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 				}
 				g.updateRun(run, func(x *guestState) { x.Note = text })
 			}
+		case <-slow.C:
+			if cfg.Code != "" && !remoteSet && !s.open && cfg.Secret == "" {
+				g.updateRun(run, func(x *guestState) {
+					if x.Phase == "connecting" {
+						x.Text = "Ищем друга и запасными путями, это может занять до 20 секунд…"
+					}
+				})
+			}
 		case <-copied:
 			copied = nil
 			release = time.After(5 * time.Second)
@@ -980,7 +979,7 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 				if next := fallback("meeting server disconnected"); next != nil {
 					return next
 				}
-				return resumeOrFail("Связь с PeerJS прервалась до ответа владельца. Запросите новое приглашение.")
+				return resumeOrFail("Связь с серверами встреч прервалась. Проверьте интернет и начните заново.")
 			}
 		case m := <-pjIn:
 			switch m.Type {
@@ -1012,22 +1011,21 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 				}
 			case "EXPIRE":
 				if !s.open && !remoteSet {
-					if !cfg.Backup && !pj.backup && backupServer() != "" {
-						cfg.Backup = true
-						return &cfg
-					}
 					if cfg.Secret != "" {
 						return resumeOrFail("Второй ПК не вернулся. Начните новый сеанс.")
 					}
 					if next := fallback("the room is not on the server"); next != nil {
 						return next
 					}
-					return fail("Проверьте приглашение: комнаты с таким кодом нет. Попросите владельца пригласить вас заново.")
+					return fail("Показ с таким кодом не найден. Проверьте цифры. Код действует, пока у друга открыт экран с ним; на обоих ПК нужна Veyra Together 14.1 или новее.")
 				}
 			}
 		case <-opened:
 			opened = nil
 			deadline.Stop()
+			if pj != nil {
+				time.AfterFunc(5*time.Second, pj.close) // 14.1: met; a lost session looks for a room again
+			}
 			if !s.connected() {
 				return fail("Не удалось согласовать соединение.")
 			}
@@ -1062,7 +1060,7 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 			if cfg.Code == "" {
 				return fail("Соединение не установлено. Проверьте, что владелец вставил ответ VR3; если не помогает, нужен TURN.")
 			}
-			return fail("Не удалось связать два ПК. Проверьте сеть, доступность PeerJS и ограничения NAT.")
+			return fail("Не удалось связать два ПК. Проверьте интернет на обоих; если не помогает, нужен TURN или Tailscale («Сеть»).")
 		case <-ping.C:
 			if !s.open {
 				continue
@@ -1101,6 +1099,7 @@ type guestSession struct {
 	approved       bool
 	armed          bool
 	farewell       bool
+	peerMeets      bool // 14.1: the owner opens rooms outside PeerJS too
 	resumed        bool
 	secret         string
 	prints         string
@@ -1258,8 +1257,12 @@ func (s *guestSession) checkProof(proof string) {
 // lost resumes a verified session that already showed video, as the panel does.
 func (s *guestSession) lost(reason string) *guestConfig {
 	count := s.cfg.Count
-	if s.ready && s.secret != "" && !s.farewell && count < 3 && s.cfg.Code != "" {
-		next := guestConfig{Code: s.cfg.Code, Route: s.cfg.Route, GPU: s.cfg.GPU, ICE: s.cfg.ICE, Secret: s.secret, Count: count + 1, Since: time.Now(), Friend: s.cfg.Friend}
+	if s.ready && s.secret != "" && !s.farewell && count < 3 && (s.cfg.Code != "" || s.peerMeets) {
+		code := s.cfg.Code
+		if code == "" {
+			code = friendRoom(s.secret) // 14.1: both know it, although they met without a server
+		}
+		next := guestConfig{Code: code, Route: s.cfg.Route, GPU: s.cfg.GPU, ICE: s.cfg.ICE, Secret: s.secret, Count: count + 1, Since: time.Now(), Friend: s.cfg.Friend}
 		s.g.updateRun(s.run, func(x *guestState) {
 			x.Phase, x.Armed = "resuming", false
 			x.Text = reason + " Переподключаемся автоматически…"
@@ -1328,6 +1331,7 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 		json.Unmarshal(raw, &c)
 		version, age := peerVersion(c.Version) // 13.3
 		logEvent("guest: owner's version %q %s", version, age)
+		s.peerMeets = meetsAnywhere(version)
 		s.g.updateRun(s.run, func(x *guestState) { x.Peer, x.PeerAge = version, age })
 		noteFriendVersion(s.cfg.Secret, version)
 		s.ownerInput = c.Input

@@ -152,7 +152,7 @@ func TestFriendCallKnock(t *testing.T) {
 	}
 	// Миша presses «Позвать»: his room answers the knock.
 	ctx, cancel := context.WithCancel(context.Background())
-	room, err := dialPeerJS(ctx, "vc10-"+friendRoom(key))
+	room, err := dialMeeting(ctx, "vc10-"+friendRoom(key))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,9 +267,8 @@ func TestFriendCode(t *testing.T) {
 // and friend requests to its code arrive again.
 func TestFriendInboxReclaim(t *testing.T) {
 	fakePeerJS(t)
-	old := reclaimEvery
-	reclaimEvery = 200 * time.Millisecond
-	t.Cleanup(func() { reclaimEvery = old })
+	old := reclaimEvery.Swap(int64(200 * time.Millisecond))
+	t.Cleanup(func() { reclaimEvery.Store(old) })
 	stale, err := dialPeerJS(context.Background(), inboxID("K7QM4XHT"))
 	if err != nil {
 		t.Fatal(err)
@@ -373,6 +372,6 @@ func TestFriendCodeWaitsForServer(t *testing.T) {
 	hc.request("K7QM-4XHT")
 	waitFor(t, "the reason", 5*time.Second, func() bool {
 		n := viewMap(hc.view(nil, "")).get("callNote")
-		return strings.Contains(n, "Нет связи с сервером встреч 127.0.0.1") && strings.Contains(n, "отказал")
+		return strings.Contains(n, "Нет связи ни с одним сервером встреч") && strings.Contains(n, "отказал")
 	})
 }

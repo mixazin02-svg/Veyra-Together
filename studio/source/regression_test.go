@@ -66,7 +66,10 @@ func TestRegressionOwnerLosesRoom(t *testing.T) {
 	regressionPeer(t, func(ws *websocket.Conn) {
 		ws.WriteJSON(peerMsg{Type: "OPEN"})
 		ws.WriteJSON(peerMsg{Type: "HEARTBEAT"})
+		time.Sleep(300 * time.Millisecond)
 	})
+	defer func(d time.Duration) { meetLost = d }(meetLost)
+	meetLost = time.Second // 14.1: a point waits for the server to come back
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	o := &nativeOwner{run: 1}

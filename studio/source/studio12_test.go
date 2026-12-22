@@ -151,13 +151,17 @@ func TestStudio12PeerBackup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	base := "ws" + strings.TrimPrefix(good.URL, "http") + "/"
-	peer, e := dialWithBackup(ctx, "test", base+"bad/", base)
+	t.Setenv("VT_PEERJS", base+"bad/")
+	old := loadStudio()
+	prefs12.Store(&studioPrefs{Backup: base})
+	defer prefs12.Store(old)
+	peer, e := dialMeeting(ctx, "test")
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer peer.close()
-	if !peer.backup {
-		t.Fatal("expected second server")
+	if w := peer.ways(); w != "свой сервер" {
+		t.Fatal("expected second server", w)
 	}
 }
 

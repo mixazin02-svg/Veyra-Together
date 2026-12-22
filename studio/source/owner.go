@@ -71,6 +71,7 @@ type ownerState struct {
 	FellBack   bool    `json:"fellBack"` // 13.0: "frame" was chosen, the window is shown
 	Available  bool    `json:"available"`
 	Version    string  `json:"version"`
+	Ways       string  `json:"ways"`   // 14.1: where the friend can find us (meet.go)
 	Mode       string  `json:"mode"`   // 10.3: room (six digits over PeerJS) or invite (VC3, no server)
 	Invite     string  `json:"invite"` // the VC3 text while the owner waits for VR3
 	// 10.5: quality during the stream and the encoder in use
@@ -543,6 +544,7 @@ type ownerSession struct {
 	invitePC  *rtc.PeerConnection // VC3 offer of the invitation
 	roomPC    *rtc.PeerConnection // the guest who came through the room
 	direct    bool                // the session runs on the VC3 connection
+	peerMeets bool                // 14.1: the friend finds rooms without PeerJS
 	inviteID  string              // VC3: the id the VR3 answer must carry
 	answered  bool                // VC3: the answer was applied
 	connectBy time.Time           // VC3: give up when the channel is not open by then
@@ -609,53 +611,23 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 		}
 		cfg.ICE = ice
 	}
-	var pj *peerJS
+	var pj *meetPoint
 	var pjIn chan peerMsg
 	var signalLost <-chan struct{}
-	// 10.4: the invitation also opens the room on the meeting server, in
-	// parallel with gathering the VC3 offer; at most 12 s for both.
-	type dialResult struct {
-		pj   *peerJS
-		err  error
-		code string
-	}
-	var dialed chan dialResult
-	if cfg.Invite && cfg.Route == "lan" {
-		dialed = make(chan dialResult, 1)
-		dialed <- dialResult{err: fmt.Errorf("offline")}
-	} else if cfg.Invite {
-		dialed = make(chan dialResult)
-		go func(code string) {
-			dctx, stop := context.WithTimeout(ctx, 12*time.Second)
-			defer stop()
-			var r dialResult
-			for attempt := 0; attempt < 3; attempt++ {
-				r.pj, r.err = dialPeerJS(dctx, "vc10-"+code)
-				r.code = code
-				if r.err == nil || r.err.Error() != "unavailable-id" {
-					break
-				}
-				code = roomCode()
-			}
-			if r.err != nil {
-				logEvent("owner: room for the invitation: %v", r.err)
-			}
-			select {
-			case dialed <- r:
-			case <-ctx.Done():
-				if r.pj != nil {
-					r.pj.close()
-				}
-			}
-		}(cfg.Code)
-	}
+	unset := func() {} // takes our call back from the friend's screen
+	defer func() {
+		unset()
+		if pj != nil {
+			pj.close()
+		}
+	}()
 	if !cfg.Invite {
 		var err error
 		for attempt := 0; attempt < 3; attempt++ {
-			pj, err = dialPeerJSRetry(ctx, "vc10-"+cfg.Code, func(n int) {
+			pj, err = dialMeetingRetry(ctx, "vc10-"+cfg.Code, func(n int) {
 				if n > 1 {
 					o.updateRun(run, func(s *ownerState) {
-						s.Text = fmt.Sprintf("Сервер встреч не ответил · попытка %d из 3…", n)
+						s.Text = fmt.Sprintf("Серверы встреч не ответили · попытка %d из 3…", n)
 					})
 				}
 			})
@@ -672,10 +644,12 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 			if cfg.Secret != "" && time.Since(cfg.Since) < 90*time.Second {
 				return &cfg // the old room id may still be held by the server
 			}
-			return fail("Сервер встреч PeerJS недоступен: " + peerJSReason(err) + ". Создайте новое приглашение.")
+			return fail(noMeeting(err))
 		}
-		defer pj.close()
 		pjIn = pj.in
+		if cfg.Friend != "" { // 14.1: he sees the call now (pairs.go)
+			unset = friendCalls.board.set(cfg.Secret, "host")
+		}
 		signalLost = pj.done
 		if cfg.Secret == "" {
 			o.updateRun(run, func(s *ownerState) {
@@ -693,9 +667,9 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 	}
 	s := &ownerSession{o: o, run: run, cfg: cfg, ctx: ctx, post: post, secret: cfg.Secret}
 	defer s.close()
-	var conn, peer string
+	var conn string
 	var remoteSet bool
-	var pending []rtc.ICECandidateInit
+	pending := map[string][]rtc.ICECandidateInit{} // by connection: a candidate may overtake its offer
 	opened := make(chan struct{})
 	closed := make(chan struct{})
 	var closeOnce sync.Once
@@ -758,54 +732,87 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 			wait = time.After(friendHold)
 		}
 	}
+	// 14.1: the friend needs six digits only, and they are there as soon as one
+	// way to meet works (meet.go). The long invitation, which needs no server but
+	// an answer from the friend, is gathered meanwhile for the case that none does.
+	inviteText := func(x *ownerState) {
+		switch {
+		case cfg.Route == "lan":
+			x.Text = "Локальное приглашение. Отправьте его другу и вставьте ответ VR3."
+		case cfg.Code != "":
+			x.Text = "Скажите другу код или отправьте в чат: он введёт его в Veyra Together и подключится."
+		default:
+			x.Text = "Серверы встреч не отвечают, поэтому короткого кода нет. Отправьте другу большое приглашение и вставьте его ответ ниже."
+		}
+	}
 	if cfg.Invite {
-		vc3, msg := s.makeInvite(ctx, bind, watch)
-		var r dialResult
-		select {
-		case r = <-dialed:
-		case <-ctx.Done():
-		}
-		if ctx.Err() != nil {
-			if r.pj != nil {
-				r.pj.close()
+		wait = time.After(10 * time.Minute)
+		want := cfg.Code
+		cfg.Code, s.cfg.Code = "", ""
+		met := cfg.Route == "lan" // whether the servers have had their say
+		show := func() {
+			if !met || cfg.Code == "" && vc3Offer == "" {
+				return
 			}
-			return nil
-		}
-		if msg != "" {
-			if r.pj != nil {
-				r.pj.close()
+			if s.dc != nil || s.answered {
+				return
 			}
+			o.updateRun(run, func(x *ownerState) {
+				x.Phase, x.Code, x.Error = "invite", cfg.Code, ""
+				if vc3Offer != "" {
+					x.Invite = makeInvitation(cfg.Code, vc3Offer)
+				}
+				inviteText(x)
+			})
+		}
+		if msg := s.makeInvite(ctx, bind, watch, func(vc3 string, err error) {
+			if err != nil {
+				s.done, s.failed = err.Error(), true
+				return
+			}
+			vc3Offer = vc3
+			logEvent("owner: invitation ready, room=%v (%d chars)", cfg.Code != "", len(vc3))
+			show()
+		}); msg != "" {
 			return fail(msg)
 		}
-		room := ""
-		if r.err == nil {
-			pj, pjIn, room = r.pj, r.pj.in, r.code
-			signalLost = pj.done
-			defer pj.close()
+		if !met {
+			go func(code string) {
+				defer guard("owner-room")
+				var p *meetPoint
+				var err error
+				for attempt := 0; attempt < 3; attempt++ {
+					p, err = dialMeeting(ctx, "vc10-"+code)
+					if err == nil || err.Error() != "unavailable-id" {
+						break
+					}
+					code = roomCode()
+				}
+				select {
+				case events <- func() {
+					met = true
+					if err != nil {
+						logEvent("owner: room for the invitation: %v", err)
+					} else if s.dc != nil { // the big invitation was faster
+						p.close()
+					} else {
+						pj, pjIn, signalLost = p, p.in, p.done
+						cfg.Code, s.cfg.Code = code, code
+						o.updateRun(run, func(x *ownerState) { x.Meeting, x.Ways = "primary", p.ways() })
+					}
+					show()
+				}:
+				case <-ctx.Done():
+					if p != nil {
+						p.close()
+					}
+				}
+			}(want)
 		}
-		cfg.Code, s.cfg.Code = room, room
-		vc3Offer = vc3
-		text := makeInvitation(room, vc3)
-		o.updateRun(run, func(x *ownerState) {
-			x.Phase, x.Invite, x.Code, x.Error = "invite", text, room, ""
-			if cfg.Route == "lan" {
-				x.Text = "Локальное приглашение. Отправьте его другу и вставьте ответ VR3."
-			} else if room != "" {
-				x.Text = "Отправьте приглашение другу в чат. Обычно больше ничего не нужно: друг вставит его и подключится."
-			} else {
-				x.Text = "Сервер встреч недоступен (" + peerJSReason(r.err) + "), поэтому другу нужно будет прислать ответ. Отправьте приглашение и вставьте его ответ ниже."
-			}
-		})
-		logEvent("owner: invitation ready, room=%v (%d chars)", room != "", len(text))
-		wait = time.After(10 * time.Minute)
 	}
 	o.updateRun(run, func(x *ownerState) {
-		if pj == nil {
-			x.Meeting = "offline"
-		} else if pj.backup {
-			x.Meeting = "backup"
-		} else {
-			x.Meeting = "primary"
+		if x.Meeting = "offline"; pj != nil {
+			x.Meeting, x.Ways = "primary", pj.ways()
 		}
 	})
 	ping := time.NewTicker(1500 * time.Millisecond)
@@ -841,16 +848,18 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 				// Keep the gathered VC3 offer usable even when the optional code expires.
 				cfg.Code, s.cfg.Code = "", ""
 				o.updateRun(run, func(x *ownerState) {
-					x.Meeting = "offline"
-					x.Code, x.Invite = "", makeInvitation("", vc3Offer)
-					x.Text = "Связь с PeerJS прервалась. Отправьте приглашение без сервера и вставьте ответ VR3."
+					x.Meeting, x.Ways, x.Code = "offline", "", ""
+					if vc3Offer != "" {
+						x.Invite = makeInvitation("", vc3Offer)
+					}
+					inviteText(x)
 				})
 				continue
 			}
 			if cfg.Secret != "" && time.Since(cfg.Since) < 90*time.Second {
 				return &cfg
 			}
-			return fail("Связь с PeerJS прервалась. Создайте новое приглашение.")
+			return fail("Связь с серверами встреч прервалась. Проверьте интернет и начните заново.")
 		case m := <-pjIn:
 			switch m.Type {
 			case "OFFER":
@@ -865,8 +874,12 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 				if json.Unmarshal(m.Payload, &off) != nil || off.Label != "vc10" || off.SDP.Type != "offer" || len(off.SDP.SDP) > 65536 {
 					continue
 				}
-				if s.roomPC != nil || s.dc != nil {
+				if s.dc != nil || s.roomPC != nil && off.ConnectionID == conn {
 					continue // one guest per room; a lost guest comes back to a new room run
+				}
+				if s.roomPC != nil { // 14.1: the friend tries again, the first try did not get through
+					s.roomPC.Close()
+					remoteSet = false
 				}
 				pc, err := ownerPC(cfg)
 				if err != nil {
@@ -876,13 +889,14 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 				if !cfg.Invite {
 					s.connectBy = time.Now().Add(50 * time.Second)
 				}
-				conn, peer = off.ConnectionID, m.Src
+				conn = off.ConnectionID
+				peer, id := m.Src, conn
 				pc.OnICECandidate(func(c *rtc.ICECandidate) {
 					if c == nil {
 						return
 					}
 					raw, _ := json.Marshal(c.ToJSON())
-					payload, _ := json.Marshal(pjCandidate{Candidate: raw, Type: "data", ConnectionID: conn})
+					payload, _ := json.Marshal(pjCandidate{Candidate: raw, Type: "data", ConnectionID: id})
 					pj.send(peerMsg{Type: "CANDIDATE", Payload: payload, Dst: peer})
 				})
 				pc.OnDataChannel(func(dc *rtc.DataChannel) {
@@ -905,23 +919,23 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 				payload, _ := json.Marshal(pjAnswer{SDP: pjSDP{Type: "answer", SDP: answer.SDP}, Type: "data", ConnectionID: conn})
 				pj.send(peerMsg{Type: "ANSWER", Payload: payload, Dst: peer})
 				remoteSet = true
-				for _, c := range pending {
+				for _, c := range pending[conn] {
 					pc.AddICECandidate(c)
 				}
-				pending = nil
+				pending = map[string][]rtc.ICECandidateInit{}
 				o.updateRun(run, func(x *ownerState) { x.Text = "Друг подключается…" })
 			case "CANDIDATE":
 				var c struct {
 					Candidate    rtc.ICECandidateInit `json:"candidate"`
 					ConnectionID string               `json:"connectionId"`
 				}
-				if json.Unmarshal(m.Payload, &c) != nil || (conn != "" && c.ConnectionID != conn) {
+				if json.Unmarshal(m.Payload, &c) != nil || s.dc != nil && c.ConnectionID != conn {
 					continue
 				}
-				if remoteSet {
+				if remoteSet && c.ConnectionID == conn {
 					s.roomPC.AddICECandidate(c.Candidate)
-				} else if len(pending) < 64 {
-					pending = append(pending, c.Candidate)
+				} else if q := pending[c.ConnectionID]; len(q) < 64 && len(pending) < 8 {
+					pending[c.ConnectionID] = append(q, c.Candidate)
 				}
 			}
 		case <-opened:
@@ -929,6 +943,12 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 			wait = nil
 			if !s.connected() {
 				return fail("Не удалось согласовать соединение.")
+			}
+			// 14.1: met. The last candidates may still be on their way; then the
+			// servers are left alone until a lost friend must be found again.
+			unset()
+			if pj != nil {
+				time.AfterFunc(5*time.Second, pj.close)
 			}
 		case f := <-events:
 			f()
@@ -1015,8 +1035,11 @@ func (s *ownerSession) lost(reason string) *ownerConfig {
 	}
 	clearOwnerInput()
 	s.o.mu.Unlock()
-	if s.ready && s.secret != "" && !s.farewell && s.cfg.Count < 3 && !s.direct && s.cfg.Code != "" {
+	if s.ready && s.secret != "" && !s.farewell && s.cfg.Count < 3 && (!s.direct && s.cfg.Code != "" || s.peerMeets) {
 		next := s.cfg
+		if s.direct || next.Code == "" {
+			next.Code = friendRoom(s.secret) // 14.1: both know it, although they met without a server
+		}
 		next.Secret, next.Count, next.Since = s.secret, s.cfg.Count+1, time.Now()
 		next.Invite = false // the guest comes back through the room
 		s.o.updateRun(s.run, func(x *ownerState) {
@@ -1192,6 +1215,7 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 		s.copies.follow(s.sound2, 0)
 		version, age := peerVersion(c.Version) // 13.3
 		logEvent("owner: friend's version %q %s", version, age)
+		s.peerMeets = meetsAnywhere(version)
 		s.o.updateRun(s.run, func(x *ownerState) { x.Peer, x.PeerAge = version, age })
 		noteFriendVersion(s.cfg.Secret, version)
 		return
@@ -1739,16 +1763,18 @@ func (s *ownerSession) second() {
 }
 
 // makeInvite prepares the VC3 offer. It returns a message on failure.
-func (s *ownerSession) makeInvite(ctx context.Context, bind func(*rtc.PeerConnection, *rtc.DataChannel), watch func(*rtc.PeerConnection)) (string, string) {
+// 14.1: the addresses are gathered in the background; ready runs on the
+// session's thread with the invitation. The string returned is an error text.
+func (s *ownerSession) makeInvite(ctx context.Context, bind func(*rtc.PeerConnection, *rtc.DataChannel), watch func(*rtc.PeerConnection), ready func(vc3 string, err error)) string {
 	pc, err := ownerPC(s.cfg)
 	if err != nil {
-		return "", "Ошибка native WebRTC"
+		return "Ошибка native WebRTC"
 	}
 	s.invitePC = pc
 	watch(pc)
 	dc, err := sessionChannel(pc)
 	if err != nil {
-		return "", "Ошибка native WebRTC"
+		return "Ошибка native WebRTC"
 	}
 	bind(pc, dc)
 	offer, err := pc.CreateOffer(nil)
@@ -1756,15 +1782,24 @@ func (s *ownerSession) makeInvite(ctx context.Context, bind func(*rtc.PeerConnec
 		err = pc.SetLocalDescription(offer)
 	}
 	if err != nil {
-		return "", "Не удалось согласовать соединение."
+		return "Не удалось согласовать соединение."
 	}
-	s.o.updateRun(s.run, func(x *ownerState) { x.Text = "Готовим приглашение, до 12 секунд…" })
-	sdp, err := gatherAll(ctx, pc, s.cfg.Route == "turn")
-	if err != nil {
-		return "", err.Error()
-	}
-	s.inviteID = randomHex(8)
-	return packInvite("VC3", s.inviteID, sdp), ""
+	go func() {
+		defer guard("owner-invite")
+		sdp, err := gatherAll(ctx, pc, s.cfg.Route == "turn")
+		s.post(func() {
+			if s.dc != nil { // the friend came through the room meanwhile
+				return
+			}
+			if err != nil {
+				ready("", err)
+				return
+			}
+			s.inviteID = randomHex(8)
+			ready(packInvite("VC3", s.inviteID, sdp), nil)
+		})
+	}()
+	return ""
 }
 
 // reply applies the guest's VR3 answer to the VC3 invitation.

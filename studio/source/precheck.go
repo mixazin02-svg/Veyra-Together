@@ -270,13 +270,33 @@ func checkMeeting(route string) func(ctx context.Context) checkItem {
 	return func(ctx context.Context) checkItem {
 		ctx, cancel := context.WithTimeout(ctx, 11*time.Second)
 		defer cancel()
-		p, err := dialPeerJS(ctx, "vt-check-"+randomHex(8))
-		if err == nil {
-			p.close()
-			return checkItem{State: "ok", Text: "Сервер встреч отвечает: друзья вас найдут."}
-		}
-		return checkItem{State: "warn", Text: "Сервер встреч недоступен: кнопки друзей не сработают. Подойдёт обычное приглашение с ответом.", Fix: "net", Note: peerJSReason(err)}
+		return meetVerdict(tryWays(ctx, false))
 	}
+}
+
+// meetVerdict says whether friends will find us. note names the silent ways.
+func meetVerdict(list []wayState) checkItem {
+	var good, bad []string
+	fast, old := false, false
+	for _, w := range list {
+		if !w.OK {
+			bad = append(bad, w.Name+": "+w.Err)
+			continue
+		}
+		good = append(good, w.Name)
+		fast = fast || w.Name != "DHT" && w.Name != "PeerJS"
+		old = old || w.Name == "PeerJS"
+	}
+	note := strings.Join(bad, "; ")
+	switch {
+	case len(good) == 0:
+		return checkItem{State: "warn", Text: "Ни один сервер встреч не отвечает: короткий код и кнопки друзей не сработают. Подойдёт большое приглашение с ответом.", Fix: "net", Note: note}
+	case fast:
+		return checkItem{State: "ok", Text: "Друзья вас найдут.", Note: strings.Join(good, ", ")}
+	case old:
+		return checkItem{State: "ok", Text: "Друзья вас найдут, но отвечает только один сервер встреч.", Note: note}
+	}
+	return checkItem{State: "ok", Text: "Друзья вас найдут запасным путём: это займёт до 20 секунд.", Note: note}
 }
 
 // checkPath says whether two PCs can talk directly from here.

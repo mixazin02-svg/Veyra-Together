@@ -14,7 +14,6 @@ import (
 	"os"
 	"strings"
 	"syscall"
-	"time"
 )
 
 // 10.3: the room server is reached the way WebView2 reaches it. Go reads
@@ -169,30 +168,4 @@ func shortErr(err error) string {
 		s = s[:80]
 	}
 	return s
-}
-
-// dialPeerJSRetry tries three times with a pause, except when the id is
-// taken (the caller picks another one) or the run was cancelled.
-func dialPeerJSRetry(ctx context.Context, id string, try func(n int)) (*peerJS, error) {
-	var err error
-	for n := 1; n <= 3; n++ {
-		if try != nil {
-			try(n)
-		}
-		var p *peerJS
-		p, err = dialPeerJS(ctx, id)
-		if err == nil {
-			return p, nil
-		}
-		logEvent("peerjs: try %d: %v", n, err)
-		if ctx.Err() != nil || err.Error() == "unavailable-id" || n == 3 {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(time.Duration(n) * 1500 * time.Millisecond):
-		}
-	}
-	return nil, err
 }

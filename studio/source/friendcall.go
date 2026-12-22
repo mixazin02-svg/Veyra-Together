@@ -18,8 +18,9 @@ import (
 
 // 11.3: friends without messages.
 //
-// Calls. While Veyra Together is open and no session runs, it knocks every
-// few seconds on the rooms of its friends through the PeerJS server: the room
+// Calls. Since 14.1 friends tell each other themselves (pairs.go). Friends up
+// to 14.0 are knocked: while Veyra Together is open and no session runs, every
+// few seconds on their rooms through the PeerJS server: the room
 // a friend opens with «Позвать» (friendRoom) and the room a friend waits in
 // after «Подключиться» (wantRoom). A room that is there answers the knock, so
 // "«Миша» зовёт играть — Подключиться" or "«Миша» хочет поиграть — Позвать"
@@ -150,7 +151,8 @@ type callHub struct {
 	started   bool
 	online    bool
 	inbox     bool // false when another copy of the app holds our inbox
-	pj        *peerJS
+	pj        *meetPoint
+	board     *pairBoard            // 14.1 (pairs.go)
 	calls     map[string]friendCall // friend id
 	hidden    map[string]time.Time  // friend id → until when its call is not shown
 	knocks    map[string]string     // connection id → friend id
@@ -173,6 +175,7 @@ var friendCalls = newCallHub()
 
 func newCallHub() *callHub {
 	return &callHub{
+		board: newPairBoard(),
 		calls: map[string]friendCall{}, hidden: map[string]time.Time{}, knocks: map[string]string{},
 		wants: map[string]context.CancelFunc{}, seen: map[string]bool{}, kick: make(chan struct{}, 1),
 		friendsFn: func() ([]friendEntry, string, string) {
@@ -232,16 +235,14 @@ func (h *callHub) stop() {
 func (h *callHub) loop(ctx context.Context) {
 	defer guard("friend-calls")
 	backoff := 5 * time.Second
+	go h.board.run(ctx, h) // 14.1: friends with 14.1 (pairs.go)
 	for ctx.Err() == nil {
 		_, _, code := h.friendsFn()
-		pj, err := dialPeerJS(ctx, inboxID(code))
-		inbox := err == nil
-		if err != nil && err.Error() == "unavailable-id" {
-			// another copy of Together is open: knock, but leave the inbox to it
-			pj, err = dialPeerJS(ctx, "vck-"+randomUUID())
-		}
+		pj, err := dialMeeting(ctx, inboxID(code))
 		if err != nil {
-			logEvent("friends: knocker: %v", err)
+			if ctx.Err() == nil {
+				logEvent("friends: %v", err)
+			}
 			h.mu.Lock()
 			h.lastErr = peerJSReason(err)
 			h.mu.Unlock()
@@ -257,9 +258,9 @@ func (h *callHub) loop(ctx context.Context) {
 		}
 		backoff = 5 * time.Second
 		h.mu.Lock()
-		h.pj, h.online, h.inbox, h.lastErr = pj, true, inbox, ""
+		h.pj, h.online, h.inbox, h.lastErr = pj, true, pj.listed(), ""
 		h.mu.Unlock()
-		pj = h.serve(ctx, pj)
+		h.serve(ctx, pj)
 		pj.close()
 		h.mu.Lock()
 		h.pj, h.online = nil, false
@@ -268,77 +269,36 @@ func (h *callHub) loop(ctx context.Context) {
 	}
 }
 
-// reclaimEvery: how often a knocker without its inbox asks for it again.
-// 11.10.1: after a restart or an update the server still holds the old
-// connection for a while, so the new one came up under a temporary id and
-// friend requests to this code went nowhere until Together was restarted.
-var reclaimEvery = 30 * time.Second
-
-// serve knocks and reads answers until the connection ends; the
-// connection it returns is the one in use at the end (a reclaimed inbox
-// replaces the temporary one). 12.1: the inbox is dialled in the
-// background, so knocks and answers are not held up meanwhile.
-func (h *callHub) serve(ctx context.Context, pj *peerJS) *peerJS {
+// serve knocks and reads answers until the meeting point is given up.
+func (h *callHub) serve(ctx context.Context, pj *meetPoint) {
 	tick := time.NewTicker(knockEvery)
 	defer tick.Stop()
-	reclaim := time.NewTicker(reclaimEvery)
-	defer reclaim.Stop()
-	got := make(chan *peerJS, 1)
-	trying := false
-	defer func() {
-		if trying { // a late reclaim is closed, not leaked
-			go func() {
-				if np := <-got; np != nil {
-					np.close()
-				}
-			}()
-		}
-	}()
+	look := time.NewTicker(200 * time.Millisecond)
+	defer look.Stop()
 	h.knock(pj)
 	for {
 		select {
 		case <-ctx.Done():
-			return pj
+			return
 		case <-pj.done:
-			return pj
+			return
 		case <-tick.C:
 			h.knock(pj)
+		case <-look.C:
+			on, in := pj.ready(), pj.listed()
+			h.mu.Lock()
+			h.online, h.inbox = on, on && in
+			h.mu.Unlock()
 		case m := <-pj.in:
 			h.handle(pj, m)
-		case <-reclaim.C:
-			h.mu.Lock()
-			has := h.inbox
-			h.mu.Unlock()
-			if !has && !trying {
-				trying = true
-				_, _, code := h.friendsFn()
-				go func() {
-					np, err := dialPeerJS(ctx, inboxID(code))
-					if err != nil {
-						np = nil
-					}
-					got <- np
-				}()
-			}
-		case np := <-got:
-			trying = false
-			if np == nil {
-				continue
-			}
-			logEvent("friends: inbox reclaimed")
-			h.mu.Lock()
-			h.pj, h.inbox = np, true
-			h.mu.Unlock()
-			old := pj
-			pj = np
-			old.close()
-			h.knock(pj)
 		}
 	}
 }
 
 // knock asks each friend's rooms whether someone is there.
-func (h *callHub) knock(pj *peerJS) {
+// 14.1: only over PeerJS, for friends with Together up to 14.0; the others
+// say by themselves when they call (pairs.go).
+func (h *callHub) knock(pj *meetPoint) {
 	now := time.Now()
 	h.mu.Lock()
 	for id, c := range h.calls {
@@ -366,21 +326,12 @@ func (h *callHub) knock(pj *peerJS) {
 		h.mu.Unlock()
 		return
 	}
-	list, _, _ := h.friendsFn()
-	list = append([]friendEntry(nil), list...)
-	sort.SliceStable(list, func(i, j int) bool {
-		if list[i].Fav != list[j].Fav {
-			return list[i].Fav
-		}
-		return list[i].Last > list[j].Last
-	})
-	n := 0
-	for _, f := range list {
-		if f.Blocked || !validKey(f.Key) {
-			continue
-		}
-		if n++; n > knockMax {
-			break
+	if len(pj.peers()) == 0 {
+		return
+	}
+	for _, f := range h.callable(knockMax) {
+		if h.board.met(f.Key) {
+			continue // answers on the new ways: no need to knock
 		}
 		for _, k := range []struct{ kind, room string }{{"host", friendRoom(f.Key)}, {"want", wantRoom(f.Key)}} {
 			conn := k.kind + "-" + randomHex(6)
@@ -388,12 +339,53 @@ func (h *callHub) knock(pj *peerJS) {
 			h.knocks[conn] = f.ID
 			h.mu.Unlock()
 			payload, _ := json.Marshal(knockPayload{Type: "data", Label: knockLabel, ConnectionID: conn})
-			pj.send(peerMsg{Type: "OFFER", Dst: "vc10-" + k.room, Payload: payload})
+			pj.sendPeerJS(peerMsg{Type: "OFFER", Dst: "vc10-" + k.room, Payload: payload})
 		}
 	}
 }
 
-func (h *callHub) handle(pj *peerJS, m peerMsg) {
+// callable lists the friends who may call, favourites and the latest first.
+func (h *callHub) callable(most int) []friendEntry {
+	list, _, _ := h.friendsFn()
+	out := make([]friendEntry, 0, len(list))
+	for _, f := range list {
+		if !f.Blocked && validKey(f.Key) {
+			out = append(out, f)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Fav != out[j].Fav {
+			return out[i].Fav
+		}
+		return out[i].Last > out[j].Last
+	})
+	return out[:min(len(out), most)]
+}
+
+// called notes that a friend shares ("host") or waits for us to ("want").
+func (h *callHub) called(id, kind string) {
+	h.mu.Lock()
+	fresh := false
+	if _, was := h.calls[id]; !was && !h.seen[kind+id] {
+		h.alertSeq++
+		fresh = true
+	}
+	h.seen[kind+id] = true
+	h.calls[id] = friendCall{Kind: kind, Seen: time.Now()}
+	h.mu.Unlock()
+	if fresh { // 11.7: a Windows notification as well (notify.go)
+		name := ""
+		list, _, _ := h.friendsFn()
+		for _, f := range list {
+			if f.ID == id {
+				name = f.Name
+			}
+		}
+		h.notifyFriend(callNote(kind, name, notifyEnglish.Load()))
+	}
+}
+
+func (h *callHub) handle(pj *meetPoint, m peerMsg) {
 	var p knockPayload
 	if m.Type != "EXPIRE" && json.Unmarshal(m.Payload, &p) != nil {
 		return
@@ -401,29 +393,12 @@ func (h *callHub) handle(pj *peerJS, m peerMsg) {
 	switch {
 	case m.Type == "ANSWER" && p.Label == knockLabel:
 		h.mu.Lock()
-		if id, ok := h.knocks[p.ConnectionID]; ok {
-			kind, _, _ := strings.Cut(p.ConnectionID, "-")
-			fresh := false
-			if _, was := h.calls[id]; !was && !h.seen[kind+id] {
-				h.alertSeq++
-				fresh = true
-			}
-			h.seen[kind+id] = true
-			h.calls[id] = friendCall{Kind: kind, Seen: time.Now()}
-			h.mu.Unlock()
-			if fresh { // 11.7: a Windows notification as well (notify.go)
-				name := ""
-				list, _, _ := h.friendsFn()
-				for _, f := range list {
-					if f.ID == id {
-						name = f.Name
-					}
-				}
-				h.notifyFriend(callNote(kind, name, notifyEnglish.Load()))
-			}
-			return
-		}
+		id, ok := h.knocks[p.ConnectionID]
 		h.mu.Unlock()
+		if ok {
+			kind, _, _ := strings.Cut(p.ConnectionID, "-")
+			h.called(id, kind)
+		}
 	case m.Type == "OFFER" && p.Label == knockLabel:
 		answerKnock(pj, m) // our inbox is no room; answering does no harm
 	case m.Type == "OFFER" && p.Label == requestLabel:
@@ -489,13 +464,13 @@ func (h *callHub) handle(pj *peerJS, m peerMsg) {
 }
 
 // answerKnock tells a knocking friend that this room is here.
-func answerKnock(pj *peerJS, m peerMsg) {
+func answerKnock(pj *meetPoint, m peerMsg) {
 	var p knockPayload
 	if json.Unmarshal(m.Payload, &p) != nil || p.Label != knockLabel || p.ConnectionID == "" || len(p.ConnectionID) > 64 || m.Src == "" {
 		return
 	}
 	payload, _ := json.Marshal(knockPayload{Type: "data", Label: knockLabel, ConnectionID: p.ConnectionID})
-	pj.send(peerMsg{Type: "ANSWER", Dst: m.Src, Payload: payload})
+	pj.sendPeerJS(peerMsg{Type: "ANSWER", Dst: m.Src, Payload: payload})
 }
 
 // isKnock: an OFFER on a room that only asks whether someone is there.
@@ -519,7 +494,8 @@ func (h *callHub) want(key string) {
 	go func() {
 		defer guard("friend-want")
 		defer cancel()
-		pj, err := dialPeerJS(ctx, "vc10-"+wantRoom(key))
+		defer h.board.set(key, "want")()
+		pj, err := dialMeeting(ctx, "vc10-"+wantRoom(key))
 		if err != nil {
 			logEvent("friends: want room: %v", err)
 			return
@@ -581,7 +557,7 @@ func (h *callHub) request(code string) error {
 	if pj == nil {
 		// 11.8.1: the app may have opened a moment ago, or the server just
 		// dropped us: try again at once and wait a little, off the UI thread.
-		h.note = "Подключаемся к серверу встреч…"
+		h.note = "Подключаемся к серверам встреч…"
 		started := h.started
 		// 11.9.2: one wait at a time; another «→» meanwhile replaces the
 		// code it sends, so the friend gets one request, not one per click.
@@ -638,10 +614,10 @@ func noServerNote(reason string) string {
 	if reason == "" {
 		reason = "сервер не ответил"
 	}
-	return "Нет связи с сервером встреч " + peerJSHost() + ": " + reason + ". Проверьте интернет, VPN или прокси и нажмите ещё раз."
+	return "Нет связи ни с одним сервером встреч: " + reason + ". Проверьте интернет, VPN или прокси и нажмите ещё раз."
 }
 
-func (h *callHub) sendRequest(pj *peerJS, code, me string, priv *ecdh.PrivateKey) error {
+func (h *callHub) sendRequest(pj *meetPoint, code, me string, priv *ecdh.PrivateKey) error {
 	h.mu.Lock()
 	out := &outgoingRequest{dst: inboxID(code), conn: "req-" + randomHex(8), code: code, priv: priv, at: time.Now()}
 	h.out = out
@@ -654,6 +630,11 @@ func (h *callHub) sendRequest(pj *peerJS, code, me string, priv *ecdh.PrivateKey
 // answer accepts or declines a friend request that came to our inbox.
 func (h *callHub) answer(conn string, ok bool) {
 	h.mu.Lock()
+	if h.pj == nil { // 14.1: the request stays until the answer can go out
+		h.note = noServerNote(h.lastErr)
+		h.mu.Unlock()
+		return
+	}
 	var r *friendRequest
 	keep := h.requests[:0]
 	for i := range h.requests {
@@ -667,7 +648,7 @@ func (h *callHub) answer(conn string, ok bool) {
 	h.requests = keep
 	pj := h.pj
 	h.mu.Unlock()
-	if r == nil || pj == nil {
+	if r == nil {
 		return
 	}
 	_, me, _ := h.friendsFn()
@@ -725,6 +706,7 @@ func (h *callHub) view(list []friendEntry, code string) map[string]any {
 			names[f.ID] = f.Name
 		}
 	}
+	here := h.board.here() // 14.1: who has Together open, and who plays
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := time.Now()
@@ -747,7 +729,7 @@ func (h *callHub) view(list []friendEntry, code string) map[string]any {
 		reqs = append(reqs, requestView{ID: r.Conn, Name: r.Name})
 	}
 	return map[string]any{
-		"code": showCode(code), "online": h.online, "inbox": h.inbox, "calls": calls, "status": status,
+		"code": showCode(code), "online": h.online, "inbox": h.inbox, "calls": calls, "status": status, "here": here,
 		"requests": reqs, "asking": h.out != nil, "callNote": h.note, "alert": h.alertSeq,
 	}
 }
