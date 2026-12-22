@@ -14,6 +14,18 @@ import (
 	"time"
 )
 
+// testHome moves the user's folders of Linux and Windows into a temporary one.
+func testHome(t *testing.T) string {
+	home := t.TempDir()
+	for _, k := range []string{"HOME", "USERPROFILE"} {
+		t.Setenv(k, home)
+	}
+	for _, k := range []string{"XDG_CACHE_HOME", "LOCALAPPDATA"} {
+		t.Setenv(k, filepath.Join(home, "cache"))
+	}
+	return home
+}
+
 func TestAssistReleases(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `[{"tag_name":"v9.3.3-alpha.1","name":"9.3.3","body":"notes","html_url":"https://github.com/mixazin02-svg/Veyra-Together/releases/tag/v9.3.3-alpha.1","prerelease":true,"assets":[{"name":"a.zip","size":5}]},
@@ -34,9 +46,7 @@ func TestAssistReleases(t *testing.T) {
 }
 
 func TestAssistViewAndReport(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	home := testHome(t)
 	os.MkdirAll(filepath.Join(home, "Downloads"), 0700)
 	setViewTheme("light")
 	setViewLang("en")
@@ -85,9 +95,7 @@ func TestAssistViewAndReport(t *testing.T) {
 
 // The Qt button: one report at a time, no codes or invitations inside.
 func TestReportButton(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	home := testHome(t)
 	os.MkdirAll(filepath.Join(home, "Downloads"), 0700)
 	guest.update(func(s *guestState) { s.Room, s.Reply, s.Error = "482716", "VR3.SECRET", "проверка" })
 	defer guest.update(func(s *guestState) { s.Room, s.Reply, s.Error = "", "", "" })
@@ -123,9 +131,7 @@ func TestReportButton(t *testing.T) {
 // theme; the theme switch and the accent keep it.
 // 13.4: the accent is chosen on the Qt settings page; the rest of the view stays.
 func TestViewAccent(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	testHome(t)
 	setViewTheme("light")
 	setViewAccent("b9a5ff")
 	setViewAccent("red")
@@ -135,9 +141,7 @@ func TestViewAccent(t *testing.T) {
 }
 
 func TestViewMotion(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	testHome(t)
 	if string(viewMotion("")) != `{"less":false}` {
 		t.Fatal("default")
 	}
