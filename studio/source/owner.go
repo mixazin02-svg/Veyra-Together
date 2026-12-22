@@ -1186,6 +1186,7 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 		version, age := peerVersion(c.Version) // 13.3
 		logEvent("owner: friend's version %q %s", version, age)
 		s.o.updateRun(s.run, func(x *ownerState) { x.Peer, x.PeerAge = version, age })
+		noteFriendVersion(s.cfg.Secret, version)
 		return
 	}
 	if raw, ok := m["ni"]; ok {

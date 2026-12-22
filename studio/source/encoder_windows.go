@@ -14,6 +14,8 @@ var (
 	encoderAt     time.Time
 )
 
+func init() { checkEncoder = pickEncoder } // 13.4 (precheck.go)
+
 // pickEncoder probes the GPU encoders with a short test clip. VT_ENCODER
 // (nvenc, amf, qsv, x264) overrides the probe for testing. 11.9.2: NVENC is
 // kept once found; anything else is probed again after a minute, since an

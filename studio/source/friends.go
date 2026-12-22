@@ -41,6 +41,7 @@ type friendEntry struct {
 	Blocked bool          `json:"blocked,omitempty"` // 11.0: no room for or with them
 	Count   int           `json:"count,omitempty"`   // 11.0: sessions together
 	History []friendVisit `json:"history,omitempty"` // 11.0: the last ten
+	Ver     string        `json:"ver,omitempty"`     // 13.4: their Together, as last seen (precheck.go)
 }
 
 // friendVisit is one session with a friend: when and who shared.
@@ -65,6 +66,8 @@ type friendView struct {
 	Blocked bool          `json:"blocked"`
 	Count   int           `json:"count"`
 	History []friendVisit `json:"history"`
+	Ver     string        `json:"ver"` // 13.4
+	Old     bool          `json:"old"` // 13.4: older than this PC's
 }
 
 type friendOffer struct {
@@ -423,7 +426,7 @@ func (h *friendHub) state() []byte {
 		if h == nil {
 			h = []friendVisit{}
 		}
-		list = append(list, friendView{ID: x.ID, Name: x.Name, Last: x.Last, Fav: x.Fav, Blocked: x.Blocked, Count: x.Count, History: h})
+		list = append(list, friendView{ID: x.ID, Name: x.Name, Last: x.Last, Fav: x.Fav, Blocked: x.Blocked, Count: x.Count, History: h, Ver: x.Ver, Old: x.Ver != "" && newerVersion(togetherVersion, x.Ver)})
 	}
 	// favourites, then the friends seen most recently; blocked ones last
 	sort.SliceStable(list, func(i, j int) bool {

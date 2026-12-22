@@ -164,6 +164,9 @@ func (g *nativeGuest) command(raw []byte) []byte {
 	if strings.HasPrefix(c.Op, "owner-") {
 		return hostNative.command(raw) // 10.2: the native owner (owner.go)
 	}
+	if strings.HasPrefix(c.Op, "check-") {
+		return checks.command(raw) // 13.4: the check before a game (precheck.go)
+	}
 	if c.Op == "friends" || (strings.HasPrefix(c.Op, "friend-") && c.Op != "friend-join") {
 		return friends.command(raw) // 10.7 (friends.go)
 	}
@@ -1318,6 +1321,7 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 		version, age := peerVersion(c.Version) // 13.3
 		logEvent("guest: owner's version %q %s", version, age)
 		s.g.updateRun(s.run, func(x *guestState) { x.Peer, x.PeerAge = version, age })
+		noteFriendVersion(s.cfg.Secret, version)
 		s.ownerInput = c.Input
 		if c.Native && !s.nativeWant {
 			s.nativeWant = true
