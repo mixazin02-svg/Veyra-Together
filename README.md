@@ -1,4 +1,4 @@
-# Veyra Together · 13.4.0 Alpha
+# Veyra Together · 13.4.1 Alpha
 
 ![Главный экран](studio/home.png)
 

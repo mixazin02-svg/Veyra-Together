@@ -357,6 +357,7 @@ func (b *bridge) oberonAPI(body []byte) oberonState {
 	if req.Slot != nil && *req.Slot >= 0 && *req.Slot <= 3 {
 		b.setSlot(*req.Slot)
 	}
+	st.Slot = b.slot // 13.4.1: Xbox V2 has the choice too
 	if o := b.oberon; o != nil {
 		st.On, st.Via = true, "oberon"
 		st.Ready = o.ready()
@@ -386,9 +387,12 @@ func (d *oberonPad) write(p report) bool {
 func (d *oberonPad) neutral() { d.link.release() }
 func (d *oberonPad) close()   { d.link.release() }
 
-// setSlot picks the console gamepad for the guest. Oberon switches at once
-// (the old slot is released); Xbox V2 takes it at the next /prepare. Caller holds b.
+// setSlot picks the console gamepad for the guest. The old one is released at
+// once; without control given yet, Xbox V2 takes it in give(). Caller holds b.
 func (b *bridge) setSlot(slot int) {
+	if _, v2 := b.pad.(*xboxV2); v2 && b.armed && b.client != nil && b.slot != slot {
+		b.client.sendSlot(slot)
+	}
 	b.slot = slot
 	if o := b.oberon; o != nil {
 		o.mu.Lock()

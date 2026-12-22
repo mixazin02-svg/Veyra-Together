@@ -101,6 +101,13 @@ GridLayout {
                 Btn { objectName: "ownOberonToggle"; implicitHeight: 38; glyph: "link"; text: hub.ow.oberon && hub.ow.oberon.on ? hub.tr("Выключить Oberon") : "Oberon"; onClicked: hub.ownCall({ op: "owner-oberon", on: !(hub.ow.oberon && hub.ow.oberon.on) }) }
                 Btn { visible: !!hub.ow.armed; implicitHeight: 38; glyph: "layers"; text: hub.ow.background ? hub.tr("Управление в фоне: вкл") : hub.tr("Управление в фоне: выкл"); onClicked: hub.ownCall({ op: "owner-background", on: !hub.ow.background }) }
             }
+            // 13.4.1: the friend's number on the console, for Xbox V2 as well as Oberon
+            Choice { objectName: "ownSlot"; label: hub.tr("Игрок"); options: [{ v: 0, t: "1" }, { v: 1, t: "2" }, { v: 2, t: "3" }, { v: 3, t: "4" }]; current: hub.ow.oberon ? hub.ow.oberon.slot : 0; onPicked: v => hub.ownCall({ op: "owner-oberon", slot: v }) }
+            LabelText {
+                visible: !!hub.ow.oberon && hub.ow.oberon.slot > 0
+                width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.sub
+                text: hub.tr("Друг — отдельный игрок на Xbox, ваш геймпад может работать одновременно. Это проба: поддержка зависит от консоли и игры.")
+            }
             // 10.5: Oberon Remote Input without the panel (oberon.go)
             Column {
                 objectName: "ownOberon"
@@ -111,7 +118,6 @@ GridLayout {
                     text: hub.ow.oberon && hub.ow.oberon.ready ? hub.tr("Oberon на Xbox подключён и принимает ввод.")
                         : hub.tr("В приложении Oberon Remote Input на Xbox введите адрес этого ПК: ") + ((hub.ow.oberon && hub.ow.oberon.addresses || []).join(hub.tr(" или ")) || "—") + hub.tr(", порт ") + (hub.ow.oberon ? hub.ow.oberon.port : 26401) + "."
                 }
-                Choice { label: hub.tr("Игрок"); options: [{ v: 0, t: "1" }, { v: 1, t: "2" }, { v: 2, t: "3" }, { v: 3, t: "4" }]; current: hub.ow.oberon ? hub.ow.oberon.slot : 0; onPicked: v => hub.ownCall({ op: "owner-oberon", slot: v }) }
             }
         }
         CheckCard { role: "owner"; visible: hub.ownLive && !op.running }

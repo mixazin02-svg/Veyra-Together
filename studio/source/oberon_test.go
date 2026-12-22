@@ -4,6 +4,9 @@ package main
 import (
 	"encoding/binary"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,6 +109,59 @@ func TestOberonLink(t *testing.T) {
 	if !ok || fb[0] != 200 || fb[1] != 100 || binary.LittleEndian.Uint16(fb[2:]) == 0 {
 		t.Fatalf("rumble %v %v", fb, ok)
 	}
+}
+
+// 13.4.1: the friend's player number works over Xbox V2 too: kept before
+// control is given, sent with it, and changed at once during the game.
+func TestSlotXboxV2(t *testing.T) {
+	got := make(chan string, 8)
+	up := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		for {
+			_, m, err := c.ReadMessage()
+			if err != nil {
+				return
+			}
+			got <- string(m)
+		}
+	}))
+	defer srv.Close()
+	c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	want := func(s string) {
+		t.Helper()
+		select {
+		case m := <-got:
+			if m != s {
+				t.Fatalf("%q, want %q", m, s)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("no %q", s)
+		}
+	}
+	b := &bridge{client: &player{conn: c, ready: true}}
+	b.pad = &xboxV2{b.client}
+	if st := b.oberonAPI([]byte(`{"slot":1}`)); st.On || st.Slot != 1 {
+		t.Fatalf("%+v", st)
+	}
+	b.client.sendSlot(b.slot) // as give() does
+	want("slot 1")
+	b.armed = true
+	if st := b.oberonAPI([]byte(`{"slot":2}`)); st.Slot != 2 {
+		t.Fatalf("%+v", st)
+	}
+	want("slot 2")
+	b.oberonAPI([]byte(`{"slot":2}`))
+	b.oberonAPI([]byte(`{"slot":0}`))
+	want("slot 0")
 }
 
 func TestOberonRejectsPublicPeers(t *testing.T) {

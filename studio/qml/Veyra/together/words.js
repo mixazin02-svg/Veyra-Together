@@ -222,6 +222,7 @@ var en = {
     "Звук у вас": "Your sound",
     "Звук: запас ": "Sound: buffer ",
     "Игра окончена": "Game over",
+    "Друг — отдельный игрок на Xbox, ваш геймпад может работать одновременно. Это проба: поддержка зависит от консоли и игры.": "Your friend is a separate player on the Xbox, and your own gamepad can work at the same time. This is a trial: it depends on the console and the game.",
     "Играет владелец": "The owner is playing",
     "Играет через": "Plays on",
     "Играть вместе снова": "Play together again",

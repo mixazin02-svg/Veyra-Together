@@ -36,7 +36,7 @@ probe=b'''
         property int step: -1
         readonly property var checks: [
             ["home","chooseHost","chooseGuest","checkCard"], ["play","chooseHost"],
-            ["owner","ownStart","ownQuality"], ["guest","guestConnect","guestCode"],
+            ["owner","ownStart","ownSlot","ownQuality"], ["guest","guestConnect","guestCode"],
             ["friends","friendsCard"], ["devices","devPads"], ["pad","padCheckCard"],
             ["video","videoOwner","videoGuest"], ["net","netRoute","backupServer"],
             ["diag","diagNone","diagReport"], ["updates","updInfo"], ["settings","setLook","setLang","setAccent","setRenderer","setVeyra"]
