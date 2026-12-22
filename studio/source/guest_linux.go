@@ -21,6 +21,10 @@ var openAudioSink = func(ctx context.Context, volume int) (io.WriteCloser, error
 	return nil, errors.New("no audio")
 }
 
+var runSpeaker = func(ctx context.Context, opened func(), fill func([]float32)) error {
+	return errors.New("no audio")
+}
+
 var receiveNativeRTP = func(ctx context.Context, b *bridge, sdp string, gpu bool, route string, relay []rtc.ICEServer, emit func(any) bool) {
 	emit(map[string]any{"error": "Native RTP недоступен"})
 }

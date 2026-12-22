@@ -61,6 +61,7 @@ type updateManifest struct {
 	Pack   string `json:"pack"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
+	Files  string `json:"files"` // 13.4: SHA-256 of the file list
 }
 
 // verifyManifest checks the signature of a manifest and reads it.
@@ -95,6 +96,7 @@ func fetchSmall(url string) ([]byte, error) {
 
 var tagPattern = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[a-z]+\.\d+)?$`)
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var listHashPattern = regexp.MustCompile(`SHA-256 списка файлов · ([0-9a-f]{64})`)
 var packHashPattern = regexp.MustCompile(`SHA-256 пакета обновления · ([0-9a-f]{64})`)
 
 type updateState struct {
@@ -102,6 +104,7 @@ type updateState struct {
 	Tag   string `json:"tag,omitempty"`
 	Got   int64  `json:"got"`
 	Total int64  `json:"total"`
+	Full  int64  `json:"full,omitempty"` // 13.4: the whole pack, when only its changed files are taken
 	Files int    `json:"files,omitempty"`
 	Error string `json:"error,omitempty"`
 }
@@ -174,6 +177,16 @@ type packAsset struct {
 	Name, URL string
 	Size      int64
 	Hash      string
+
+	Tag  string
+	List fileListAsset        // 13.4: the list of the pack's files (updatelist.go)
+	All  map[string]packAsset // the release's files by name
+}
+
+type fileListAsset struct {
+	URL  string
+	Size int64
+	Hash string
 }
 
 func findPack(tag string) (packAsset, error) {
@@ -209,17 +222,31 @@ func findPack(tag string) (packAsset, error) {
 		notes = m[1]
 	}
 	urls := map[string]string{}
+	all := map[string]packAsset{}
 	var pack packAsset
+	var list fileListAsset
 	for _, a := range rel.Assets {
 		if !strings.HasPrefix(a.URL, downloadPrefix+tag+"/") {
 			continue
 		}
 		urls[a.Name] = a.URL
+		all[a.Name] = packAsset{Name: a.Name, URL: a.URL, Size: a.Size}
+		if strings.HasSuffix(a.Name, listSuffix) && a.Size > 0 && a.Size <= maxListSize {
+			list = fileListAsset{URL: a.URL, Size: a.Size}
+			d, _ := strings.CutPrefix(a.Digest, "sha256:")
+			m := listHashPattern.FindStringSubmatch(rel.Body)
+			switch {
+			case m != nil && (d == "" || d == m[1]): // the notes and GitHub must agree
+				list.Hash = m[1]
+			case m == nil && sha256Hex.MatchString(d):
+				list.Hash = d
+			}
+		}
 		if strings.HasSuffix(a.Name, "-update.zip") {
 			if a.Size <= 0 || a.Size > maxPackSize {
 				return packAsset{}, errors.New("Неверный размер пакета.")
 			}
-			pack = packAsset{a.Name, a.URL, a.Size, notes}
+			pack = packAsset{Name: a.Name, URL: a.URL, Size: a.Size, Hash: notes}
 			if d, ok := strings.CutPrefix(a.Digest, "sha256:"); ok && sha256Hex.MatchString(d) {
 				if notes != "" && notes != d {
 					return packAsset{}, errors.New("Контрольная сумма в описании релиза не совпадает с GitHub. Пакет не установлен.")
@@ -231,6 +258,7 @@ func findPack(tag string) (packAsset, error) {
 	if pack.URL == "" {
 		return packAsset{}, errors.New("В релизе нет пакета обновления.")
 	}
+	pack.Tag, pack.List, pack.All = tag, list, all
 	if updateSignKey == "" {
 		if pack.Hash == "" {
 			return packAsset{}, errors.New("В описании релиза нет контрольной суммы пакета. Скачайте его вручную.")
@@ -257,51 +285,26 @@ func findPack(tag string) (packAsset, error) {
 		return packAsset{}, errors.New("Манифест обновления не совпадает с релизом. Пакет не установлен.")
 	}
 	pack.Hash = man.SHA256
+	pack.List.Hash = man.Files // 13.4: signed too, else the full pack
 	return pack, nil
 }
 
-// download saves the pack and checks its hash.
+// download saves the pack and checks its hash. 13.4: a broken connection goes
+// on from where it stopped.
 func download(a packAsset, to string) error {
-	res, err := (&http.Client{Timeout: 30 * time.Minute}).Get(a.URL)
-	if err != nil {
-		return errors.New("Загрузка прервалась: нет связи.")
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return fmt.Errorf("Загрузка: GitHub ответил %d.", res.StatusCode)
-	}
 	f, err := os.Create(to)
 	if err != nil {
 		return errors.New("Не удалось записать файл обновления.")
 	}
 	h := sha256.New()
-	buf := make([]byte, 256<<10)
-	var got int64
-	for {
-		n, err := res.Body.Read(buf)
-		if n > 0 {
-			got += int64(n)
-			if got > a.Size {
-				f.Close()
-				return errors.New("Пакет больше заявленного размера.")
-			}
-			h.Write(buf[:n])
-			if _, e := f.Write(buf[:n]); e != nil {
-				f.Close()
-				return errors.New("Не хватает места на диске.")
-			}
-			setUpdate(func(s *updateState) { s.Got = got })
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			f.Close()
-			return errors.New("Загрузка прервалась.")
-		}
+	err = fetchRange(a.URL, 0, a.Size, false, io.MultiWriter(f, h), func(n int64) {
+		setUpdate(func(s *updateState) { s.Got = n })
+	})
+	if e := f.Close(); err == nil && e != nil {
+		err = errDisk
 	}
-	if f.Close() != nil || got != a.Size {
-		return errors.New("Пакет скачан не полностью.")
+	if err != nil {
+		return err
 	}
 	if hex.EncodeToString(h.Sum(nil)) != a.Hash {
 		return errors.New("Контрольная сумма не совпала. Пакет не установлен.")
@@ -319,29 +322,44 @@ func packFiles(z *zip.Reader) (map[string]*zip.File, error) {
 			continue
 		}
 		rel, ok := strings.CutPrefix(f.Name, packPrefix)
-		clean := path.Clean(rel)
-		if !ok || rel == "" || clean == "." || clean == ".." || clean != rel || strings.HasPrefix(clean, "../") || strings.Contains(rel, "\\") || strings.Contains(rel, ":") || path.IsAbs(rel) {
+		if !ok {
 			return nil, fmt.Errorf("Недопустимый путь в пакете: %s", f.Name)
 		}
 		if f.Mode()&fs.ModeSymlink != 0 {
 			return nil, fmt.Errorf("Ссылка в пакете: %s", f.Name)
 		}
-		key := strings.ToLower(rel)
-		if seen[key] || f.UncompressedSize64 > maxPackSize || strings.HasPrefix(key, "my-pads/") || key == "my-pads" {
+		if f.UncompressedSize64 > maxPackSize {
 			return nil, fmt.Errorf("Недопустимый файл обновления: %s", f.Name)
 		}
-		for _, part := range strings.Split(key, "/") {
-			if strings.TrimRight(part, ". ") != part || oldFilePattern.MatchString(part) || strings.HasPrefix(part, ".vt-update-") {
-				return nil, fmt.Errorf("Недопустимое имя файла: %s", f.Name)
-			}
+		if err := packPath(rel, seen); err != nil {
+			return nil, err
 		}
-		seen[key] = true
 		out[rel] = f
 	}
 	if out["app/VeyraLink.dll"] == nil {
 		return nil, errors.New("Это не пакет обновления Veyra Together.")
 	}
 	return out, nil
+}
+
+// packPath refuses a path outside the installation, a repeated one and the
+// names the updater keeps for itself.
+func packPath(rel string, seen map[string]bool) error {
+	clean := path.Clean(rel)
+	if rel == "" || clean == "." || clean == ".." || clean != rel || strings.HasPrefix(clean, "../") || strings.Contains(rel, "\\") || strings.Contains(rel, ":") || path.IsAbs(rel) {
+		return fmt.Errorf("Недопустимый путь в пакете: %s", rel)
+	}
+	key := strings.ToLower(rel)
+	if seen[key] || strings.HasPrefix(key, "my-pads/") || key == "my-pads" {
+		return fmt.Errorf("Недопустимый файл обновления: %s", rel)
+	}
+	for _, part := range strings.Split(key, "/") {
+		if strings.TrimRight(part, ". ") != part || oldFilePattern.MatchString(part) || strings.HasPrefix(part, ".vt-update-") {
+			return fmt.Errorf("Недопустимое имя файла: %s", rel)
+		}
+	}
+	seen[key] = true
+	return nil
 }
 
 // install unpacks into a staging folder inside root, then swaps every file.
@@ -355,12 +373,14 @@ func install(root, packPath string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	stage, err := os.MkdirTemp(filepath.Join(root, "app"), ".vt-update-")
+	stage, err := stageDir(root)
 	if err != nil {
-		return 0, errors.New("Нет доступа на запись в папку Veyra.")
+		return 0, err
 	}
 	defer os.RemoveAll(stage)
+	var names []string
 	for rel, f := range files {
+		names = append(names, rel)
 		dst := filepath.Join(stage, filepath.FromSlash(rel))
 		if os.MkdirAll(filepath.Dir(dst), 0o755) != nil {
 			return 0, errors.New("Нет доступа на запись в папку Veyra.")
@@ -385,6 +405,35 @@ func install(root, packPath string) (int, error) {
 			return 0, errors.New("Не удалось распаковать пакет: нет места или доступа.")
 		}
 	}
+	return swapIn(root, stage, names)
+}
+
+func stageDir(root string) (string, error) {
+	stage, err := os.MkdirTemp(filepath.Join(root, "app"), ".vt-update-")
+	if err != nil {
+		return "", errors.New("Нет доступа на запись в папку Veyra.")
+	}
+	return stage, nil
+}
+
+// installParts (13.4) installs only the files that changed; errNoList when
+// the release does not allow it.
+func installParts(root string, a packAsset) (int, error) {
+	stage, err := stageDir(root)
+	if err != nil {
+		return 0, err
+	}
+	defer os.RemoveAll(stage)
+	names, err := updateParts(root, stage, a)
+	if err != nil {
+		return 0, err
+	}
+	setUpdate(func(s *updateState) { s.Phase = "installing" })
+	return swapIn(root, stage, names)
+}
+
+// swapIn moves the staged files into place, all or none.
+func swapIn(root, stage string, names []string) (int, error) {
 	type swap struct{ dst, old string }
 	var done []swap
 	undo := func() {
@@ -396,7 +445,7 @@ func install(root, packPath string) (int, error) {
 			}
 		}
 	}
-	for rel := range files {
+	for _, rel := range names {
 		dst := filepath.Join(root, filepath.FromSlash(rel))
 		src := filepath.Join(stage, filepath.FromSlash(rel))
 		if os.MkdirAll(filepath.Dir(dst), 0o755) != nil {
@@ -492,6 +541,18 @@ func startUpdate(tag string) error {
 			return
 		}
 		setUpdate(func(s *updateState) { s.Total = a.Size })
+		switch n, err := installParts(root, a); {
+		case err == nil:
+			logEvent("update %s installed: %d changed files, %d of %d bytes", tag, n, updateStatus().Total, a.Size)
+			setUpdate(func(s *updateState) { s.Phase, s.Files = "ready", n })
+			return
+		case !errors.Is(err, errNoList) && !errors.Is(err, errNoRange):
+			fail(err)
+			return
+		default:
+			logEvent("update %s: the full pack (%v)", tag, err)
+			setUpdate(func(s *updateState) { s.Got, s.Total, s.Full = 0, a.Size, 0 })
+		}
 		dir, err := togetherDir()
 		if err == nil {
 			err = os.MkdirAll(dir, 0o700)

@@ -4,7 +4,7 @@
 // workflow, and makes the key pair once:
 //
 //	go run ./tools/sign keygen            prints the secret seed and the public key
-//	go run ./tools/sign TAG PACK.zip      writes update-manifest.json and .sig
+//	go run ./tools/sign TAG PACK.zip [FILES.json]  writes update-manifest.json and .sig
 //
 // The seed comes from VT_SIGN_KEY (base64, 32 bytes); it never leaves the
 // GitHub secret. The public key goes into updateSignKey (updater.go).
@@ -33,8 +33,8 @@ func main() {
 		fmt.Println("updateSignKey (public):", base64.StdEncoding.EncodeToString(pub))
 		return
 	}
-	if len(os.Args) != 3 {
-		fail(fmt.Errorf("usage: sign keygen | sign TAG PACK.zip"))
+	if len(os.Args) != 3 && len(os.Args) != 4 {
+		fail(fmt.Errorf("usage: sign keygen | sign TAG PACK.zip [FILES.json]"))
 	}
 	seed, err := base64.StdEncoding.DecodeString(os.Getenv("VT_SIGN_KEY"))
 	if err != nil || len(seed) != ed25519.SeedSize {
@@ -50,7 +50,16 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	data, _ := json.MarshalIndent(map[string]any{"tag": os.Args[1], "pack": filepath.Base(os.Args[2]), "size": n, "sha256": hex.EncodeToString(h.Sum(nil))}, "", " ")
+	m := map[string]any{"tag": os.Args[1], "pack": filepath.Base(os.Args[2]), "size": n, "sha256": hex.EncodeToString(h.Sum(nil))}
+	if len(os.Args) == 4 { // 13.4: the list of files for small updates
+		b, err := os.ReadFile(os.Args[3])
+		if err != nil {
+			fail(err)
+		}
+		s := sha256.Sum256(b)
+		m["files"] = hex.EncodeToString(s[:])
+	}
+	data, _ := json.MarshalIndent(m, "", " ")
 	sig := ed25519.Sign(ed25519.NewKeyFromSeed(seed), data)
 	dir := filepath.Dir(os.Args[2])
 	if err := os.WriteFile(filepath.Join(dir, "update-manifest.json"), data, 0o644); err != nil {

@@ -52,8 +52,9 @@ func TestGuestCheckAndProof(t *testing.T) {
 	}
 }
 
-// Opus from the owner's browser track reaches the audio sink as Ogg; mute
-// drops packets and a volume change restarts the sink.
+// Without an output of our own (runSpeaker fails on Linux) Opus from the
+// owner reaches ffplay as Ogg; mute drops packets and a volume change
+// restarts the sink.
 func TestGuestAudio(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -126,8 +127,11 @@ func TestGuestAudio(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("no audio track")
 	}
-	sendFor(500 * time.Millisecond)
+	sendFor(2500 * time.Millisecond) // three tries of our own output
 	mu.Lock()
+	if len(sinks) == 0 {
+		t.Fatal("no fallback to ffplay")
+	}
 	first := sinks[0].bytes()
 	mu.Unlock()
 	if !bytes.HasPrefix(first, []byte("OggS")) || !bytes.Contains(first, []byte("OpusHead")) || bytes.Count(first, []byte("OggS")) < 10 {

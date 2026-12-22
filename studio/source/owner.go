@@ -523,6 +523,8 @@ type ownerSession struct {
 	video        context.CancelFunc
 	videoIn      chan vidRequest
 	audio        *rtc.TrackLocalStaticRTP
+	sound2       bool        // 13.4: the friend takes the second copy (soundcopy.go)
+	copies       soundCopies // how many go out
 	stopSink     func()
 	cleanup      []func()
 
@@ -1119,6 +1121,9 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 				x.GuestNet = msg.Net
 				x.GuestRumble = msg.Rumble
 			})
+			if msg.Net != nil {
+				s.copies.follow(s.sound2, msg.Net.Loss)
+			}
 			if s.vt6 == "playing" && !s.cfg.Manual && s.videoIn != nil && s.slow.report(msg.View, time.Now()) {
 				s.o.updateRun(s.run, func(x *ownerState) {
 					x.Note = "У друга не успевает декодер — уменьшаем картинку."
@@ -1158,8 +1163,11 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 	if raw, ok := m["caps"]; ok {
 		var c struct {
 			Version string `json:"version"`
+			Sound2  bool   `json:"sound2"`
 		}
 		json.Unmarshal(raw, &c)
+		s.sound2 = c.Sound2
+		s.copies.follow(s.sound2, 0)
 		version, age := peerVersion(c.Version) // 13.3
 		logEvent("owner: friend's version %q %s", version, age)
 		s.o.updateRun(s.run, func(x *ownerState) { x.Peer, x.PeerAge = version, age })
@@ -1495,7 +1503,7 @@ func (s *ownerSession) offerMedia() {
 	if s.offered {
 		return
 	}
-	if track := ownerAudio(context.WithValue(s.ctx, meterKey{}, &s.meter)); track != nil {
+	if track := ownerAudio(context.WithValue(context.WithValue(s.ctx, meterKey{}, &s.meter), soundCopyKey{}, &s.copies)); track != nil {
 		if _, err := s.pc.AddTransceiverFromTrack(track, rtc.RTPTransceiverInit{Direction: rtc.RTPTransceiverDirectionSendonly}); err == nil {
 			s.audio = track
 			s.o.updateRun(s.run, func(x *ownerState) { x.Audio = true })

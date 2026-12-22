@@ -89,10 +89,7 @@ func ownerAudio(ctx context.Context) *rtc.TrackLocalStaticRTP {
 			func() {
 				procCtx, stop := context.WithCancel(ctx)
 				defer stop()
-				cmd := nativeExe(procCtx, "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0",
-					"-c:a", "libopus", "-b:a", "128k", "-application", "lowdelay", "-frame_duration", "10",
-					"-f", "rtp", "-payload_type", "111", fmt.Sprintf("rtp://127.0.0.1:%d?pkt_size=1200", port))
-
+				cmd := nativeExe(procCtx, "ffmpeg", opusArgs(fmt.Sprintf("rtp://127.0.0.1:%d?pkt_size=1200", port))...)
 				stdin, e := cmd.StdinPipe()
 				if e != nil {
 					return
@@ -103,6 +100,9 @@ func ownerAudio(ctx context.Context) *rtc.TrackLocalStaticRTP {
 				}
 				exited := make(chan struct{})
 				go func() { cmd.Wait(); close(exited) }()
+				if _, e = stdin.Write(pcmHeader()); e != nil {
+					return
+				}
 				for {
 					select {
 					case <-done:
@@ -203,6 +203,11 @@ func ownerAudio(ctx context.Context) *rtc.TrackLocalStaticRTP {
 		defer guard("owner-audio-rtp")
 		var seq uint16
 		var stamp uint32
+		copies, _ := ctx.Value(soundCopyKey{}).(*soundCopies)
+		if copies == nil {
+			copies = &soundCopies{}
+		}
+		out := soundSender{copies: copies, write: track.WriteRTP}
 		buf := make([]byte, 1500)
 		for {
 			n, _, err := udp.ReadFrom(buf)
@@ -216,7 +221,7 @@ func ownerAudio(ctx context.Context) *rtc.TrackLocalStaticRTP {
 				stamp += 480
 				p.SequenceNumber = seq
 				p.Timestamp = stamp
-				track.WriteRTP(&p)
+				out.send(p.Clone())
 			}
 		}
 	}()

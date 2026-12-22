@@ -21,9 +21,7 @@ import (
 
 	"github.com/pion/interceptor"
 	"github.com/pion/interceptor/pkg/nack"
-	"github.com/pion/rtp"
 	rtc "github.com/pion/webrtc/v4"
-	"github.com/pion/webrtc/v4/pkg/media/oggwriter"
 )
 
 // Native guest (10.0, stage 1 of the plan "Veyra Together без WebView2").
@@ -92,7 +90,8 @@ type guestState struct {
 	Profile  string     `json:"profile"`  // 11.0: the owner's quality profile
 	Path     string     `json:"path"`     // 11.0: lan, p2p or turn: the selected ICE pair
 	// 11.0: the video's numbers for the diagnostics page; absent while unknown
-	Diag map[string]any `json:"diag,omitempty"`
+	Diag  map[string]any `json:"diag,omitempty"`
+	Sound *soundReport   `json:"sound,omitempty"` // 13.4 (soundbox.go)
 	// 13.3 (nethealth.go): the network of the last seconds, what holds the
 	// picture back, and the owner's version against this PC ("old", "new")
 	Net     *netReport `json:"net,omitempty"`
@@ -1095,8 +1094,11 @@ type guestSession struct {
 	rtpCancel  context.CancelFunc
 	video      *videoFeed
 	audio      context.CancelFunc
-	audioPkts  atomic.Uint64 // written to the speakers
-	audioRx    atomic.Uint64 // 12.1: received, muted or not
+	audioPkts  atomic.Uint64            // written to the speakers
+	audioRx    atomic.Uint64            // 12.1: received, muted or not
+	box        atomic.Pointer[soundBox] // 13.4 (guestsound.go)
+	oldSound   atomic.Bool              // ffplay plays: our own output did not open
+	soundPast  []soundSample
 	lastBytes  uint64
 	lastFrames uint64
 	vt6        string    // invite phase: accepted, connecting, playing
@@ -1193,7 +1195,7 @@ func (s *guestSession) connected() bool {
 		}
 	})
 	logEvent("guest: connected check=%s", check)
-	s.send(map[string]any{"caps": map[string]any{"input": 2, "native": true, "version": togetherVersion}})
+	s.send(map[string]any{"caps": map[string]any{"input": 2, "native": true, "sound2": true, "version": togetherVersion}})
 	if s.cfg.Secret != "" {
 		s.send(map[string]any{"resumeProof": resumeProofHex(s.cfg.Secret, "guest", prints)})
 		if s.proof != "" {
@@ -1458,80 +1460,6 @@ func (s *guestSession) track(t *rtc.TrackRemote) {
 				}
 			}
 		}()
-	}
-}
-
-// playAudio writes the owner's Opus packets as Ogg into the audio sink.
-// Mute drops packets; a volume change restarts the sink with the new level.
-func (s *guestSession) playAudio(ctx context.Context, t *rtc.TrackRemote) {
-	defer guard("guest-audio")
-	packets := make(chan *rtp.Packet, 12)
-	go func() {
-		defer close(packets)
-		for {
-			p, _, err := t.ReadRTP()
-			if err != nil {
-				return
-			}
-			s.audioRx.Add(1)
-			select {
-			case packets <- p:
-			default: // the sink is behind: drop rather than add delay
-			}
-		}
-	}()
-	for ctx.Err() == nil {
-		sink, err := openAudioSink(ctx, int(s.g.volume.Load()))
-		if err != nil {
-			s.g.updateRun(s.run, func(x *guestState) { x.Audio = false })
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Second):
-			}
-			continue
-		}
-		s.g.updateRun(s.run, func(x *guestState) { x.Audio = true })
-		ogg, err := oggwriter.NewWith(sink, 48000, 2)
-		if err != nil {
-			sink.Close()
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Second):
-			}
-			continue
-		}
-		restart := false
-		for !restart {
-			select {
-			case <-ctx.Done():
-				ogg.Close()
-				return
-			case <-s.g.audioUp:
-				restart = true
-			case p, ok := <-packets:
-				if !ok {
-					ogg.Close()
-					return
-				}
-				if s.g.muted.Load() {
-					continue
-				}
-				if ogg.WriteRTP(p) != nil {
-					restart = true
-					select {
-					case <-ctx.Done():
-						ogg.Close()
-						return
-					case <-time.After(250 * time.Millisecond):
-					}
-					continue
-				}
-				s.audioPkts.Add(1)
-			}
-		}
-		ogg.Close()
 	}
 }
 
@@ -1846,7 +1774,9 @@ func (s *guestSession) second() {
 			})
 		}
 	}
+	sound := s.soundNow(time.Now())
 	s.g.updateRun(s.run, func(x *guestState) {
+		x.Sound = sound
 		count, rx := s.audioPkts.Load(), s.audioRx.Load()
 		x.AudioPlay = count > s.lastAudioCount
 		x.AudioFlow = rx > s.lastAudioRx
