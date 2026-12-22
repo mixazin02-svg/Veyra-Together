@@ -150,34 +150,6 @@ func readFrames(src io.Reader, codec string, write frameWriter) error {
 	}
 }
 
-type rateState struct{ rate, limit, bad, good int }
-
-func (s *rateState) feedback(loss uint8) bool {
-	if loss >= 5 {
-		s.bad++
-		s.good = 0
-	} else if loss <= 1 {
-		s.good++
-		s.bad = 0
-	} else {
-		s.good = 0
-		s.bad = 0
-	}
-	next := s.rate
-	if s.bad >= 2 {
-		next = max(3, s.rate*3/4)
-	} else if s.good >= 15 || s.good >= 8 && s.rate*4 <= s.limit*3 { // 11.4: back faster from a deep cut
-		next = min(s.limit, s.rate+max(1, s.rate/5))
-	}
-	if next == s.rate {
-		return false
-	}
-	s.rate = next
-	s.good = 0
-	s.bad = 0
-	return true
-}
-
 // Read complete encoded access units with a strict size bound. The sender
 // never queues an extra GOP or scans for a following slice to delimit one.
 func readLive(src io.Reader, elapsed *atomic.Uint64, write frameWriter, onHost ...func(uint32)) error {

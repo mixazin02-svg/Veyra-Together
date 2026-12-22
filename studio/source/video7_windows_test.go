@@ -16,16 +16,6 @@ import (
 )
 
 func TestNative6RTP(t *testing.T) {
-	s := rateState{rate: 16, limit: 16}
-	if s.feedback(8) || !s.feedback(8) || s.rate != 12 {
-		t.Fatal(s)
-	}
-	for i := 0; i < 60; i++ {
-		s.feedback(0)
-	}
-	if s.rate != 16 {
-		t.Fatal(s)
-	}
 	for _, c := range []string{"h264", "av1"} {
 		t.Run(c, func(t *testing.T) {
 			args, e := encoderArgs(vidRequest{RTP: true, HWND: 1, Height: 1080, FPS: 120, Rate: 30, Codec: c})
