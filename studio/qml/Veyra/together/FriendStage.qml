@@ -18,7 +18,8 @@ Card {
     // the side you were on the last time is the likely one now
     readonly property bool visits: { const h = one.history || []; return h.length > 0 && h[h.length - 1].role === "guest" }
     onCallerChanged: if (caller) picked = "" // a call comes to the middle by itself
-    onWhoChanged: if (hub.motion) change.restart()
+    onWhoChanged: { if (who !== picked) moved.restart(); if (hub.motion) change.restart() }
+    Timer { id: moved; interval: 500 } // a call has just taken the middle: this click was meant for the friend before
     Layout.fillWidth: true
     Layout.preferredWidth: 1.45
     Layout.preferredHeight: 478
@@ -59,14 +60,14 @@ Card {
                 visible: fs.st !== "host"
                 glyph: "cast"; text: hub.tr("Позвать"); caption: hub.tr("на мою консоль")
                 live: fs.st === "want"; highlight: !fs.visits
-                onClicked: hub.friendShow(fs.who)
+                onClicked: if (!moved.running) hub.friendShow(fs.who)
             }
             Btn {
                 objectName: "stageJoin"; Layout.fillWidth: true; Layout.preferredWidth: 1
                 visible: fs.st !== "want"
                 glyph: "pad"; text: hub.tr("Подключиться"); caption: hub.tr("к консоли друга")
                 live: fs.st === "host"; highlight: fs.visits
-                onClicked: hub.friendJoin(fs.who)
+                onClicked: if (!moved.running) hub.friendJoin(fs.who)
             }
             Btn { visible: fs.st !== ""; Layout.fillWidth: true; Layout.preferredWidth: 1; caption: hub.tr("скрыть приглашение"); glyph: "clock"; text: hub.tr("Позже"); onClicked: hub.frCall({ op: "friend-hide", id: fs.who }) }
         }

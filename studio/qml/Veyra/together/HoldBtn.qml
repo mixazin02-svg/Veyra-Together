@@ -13,12 +13,23 @@ Btn {
     signal held()
     text: hinted ? hub.tr("Удерживайте кнопку") : rest
     Accessible.description: hub.tr("Удерживайте кнопку")
-    onPressed: { if (hub.motion) { back.stop(); go.duration = hold * (1 - fill); go.start() } }
-    onReleased: if (go.running) { go.stop(); hinted = true; hintOff.restart(); back.start() }
-    onCanceled: { go.stop(); back.start() }
+    function begin() { if (!hub.motion) return; back.stop(); go.duration = hold * (1 - fill); go.start() }
+    function letGo() { if (!go.running) return; go.stop(); hinted = true; hintOff.restart(); back.start() }
+    // sliding off the button lets go of it as well
+    onPressedChanged: if (pressed) begin(); else letGo()
+    onActiveFocusChanged: if (!activeFocus && !pressed) letGo()
     onClicked: if (!hub.motion) held()
-    Keys.onReturnPressed: event => { if (!event.isAutoRepeat && hub.motion) { back.stop(); go.duration = hold * (1 - fill); go.start() } else if (!hub.motion) held() }
-    Keys.onReleased: event => { if (event.key === Qt.Key_Return && !event.isAutoRepeat && go.running) { go.stop(); hinted = true; hintOff.restart(); back.start() } }
+    Keys.onPressed: event => {
+        if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+        event.accepted = true
+        if (event.isAutoRepeat) return
+        if (hub.motion) begin(); else held()
+    }
+    Keys.onReleased: event => {
+        if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+        event.accepted = true
+        if (!event.isAutoRepeat) letGo()
+    }
     onVisibleChanged: { go.stop(); back.stop(); fill = 0; hinted = false }
     NumberAnimation { id: go; target: h; property: "fill"; to: 1; easing.type: Easing.InOutQuad; onFinished: { h.fill = 0; h.held() } }
     NumberAnimation { id: back; target: h; property: "fill"; to: 0; duration: 260; easing.type: Easing.OutCubic }
