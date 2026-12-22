@@ -22,7 +22,7 @@ if (stage/'Native6/VTEncode.exe').is_file():
 # into HomePage.qml by studio/qml/sync_home.py), not from the old patch.
 import subprocess, sys
 subprocess.run([sys.executable,'studio/qml/sync_home.py','--check'],check=True)
-subprocess.run([sys.executable,'studio/i18n/build.py','--check'],check=True)
+subprocess.run([sys.executable,'studio/qml/check_words.py','--check'],check=True) # 13.4: English texts
 for name in ['HomePage.qml','Main.qml','TopDock.qml']: # 10.5: the dock opens the Together screen
     updates['app/qml/Veyra/'+name]=Path('studio/qml/Veyra/'+name).read_bytes()
 # 10.6: pictures of the gamepad check (studio/pads/build_pads.js), next to HomePage.qml

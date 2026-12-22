@@ -196,7 +196,7 @@ func TestShortPressesUnderLoss(t *testing.T) {
 				if tick < 3 {
 					st.Buttons = 1 // A, held for 12 ms
 				}
-				s.testStep([]sdlState{st}, now, send)
+				s.build([]sdlState{st}, true, now, func(p []byte) bool { send(p); return true })
 				now = now.Add(4 * time.Millisecond)
 			}
 		}

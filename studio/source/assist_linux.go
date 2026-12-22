@@ -3,6 +3,5 @@ package main
 
 import "errors"
 
-func openURL(string) error { return errors.New("not supported") }
-func reveal(string) error  { return errors.New("not supported") }
-func osVersion() string    { return "Linux (test)" }
+func reveal(string) error { return errors.New("not supported") }
+func osVersion() string   { return "Linux (test)" }

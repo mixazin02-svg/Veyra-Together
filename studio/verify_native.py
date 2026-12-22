@@ -1,4 +1,4 @@
-"""Smoke-test the actual packaged Windows DLL and its authenticated UI."""
+"""Smoke-test the packaged VeyraLink.dll: its socket and the screens' commands."""
 import ctypes as C
 from pathlib import Path
 from urllib.request import build_opener, ProxyHandler, Request
@@ -8,26 +8,25 @@ app=Path(sys.argv[1]).resolve()/'app'
 dll=C.CDLL(str(app/'VeyraLink.dll'))
 out=C.create_string_buffer(256)
 assert dll.VeyraStart(out,len(out))==1
-origin,key=out.value.decode().splitlines()[0].split('/#')
+address,port,key=out.value.decode().splitlines()
+assert address=='http://127.0.0.1:%s/'%port and len(key)==64
+# 13.4: the old panel is gone; only Veyra's Xbox V2 player may connect (/v2).
 client=build_opener(ProxyHandler({}))
-def request(path,auth=None):
-    req=Request(origin+'/'+path)
-    if auth is not None:
-        req.add_header('Origin',origin)
-        req.add_header('X-VC',auth)
-        req.data=b'{}'
-    return client.open(req,timeout=5).read()
-assert b'nativeOptions' in request('')
-assert b'renderFeed' in request('') and b'answerRTP' in request('native6.js')
-assert b'live8' in request('') and b'player8' in request('')
-assert b'native-preview' in request('native6.js')
-assert isinstance(json.loads(request('native-windows',key)),list)
-for path,auth,status in [('native-windows','wrong',403),('native-preview',key,400)]:
+for path,data in [('',None),('index.html',None),('ng',b'{"op":"state"}'),('view',b'{}'),('arm',b'')]:
     try:
-        request(path,auth)
+        client.open(Request(address+path,data=data),timeout=5)
     except HTTPError as e:
-        assert e.code==status,e.code
+        assert e.code==403,(path,e.code)
     else:
-        raise AssertionError('unexpected access')
+        raise AssertionError('answered '+path)
+def ask(**cmd):
+    buf=C.create_string_buffer(65536)
+    assert dll.VeyraGuest(json.dumps(cmd).encode(),buf,len(buf))>0,cmd
+    return json.loads(buf.value)
+assert 'phase' in ask(op='state')
+assert 'phase' in ask(op='owner-state')
+assert ask(op='owner-pad')['ageMs']==-1
+assert ask(op='update')['current']
+assert set(ask(op='report-state'))=={'busy','file','error'}
 dll.VeyraPanel(0)
-print('Packaged native bridge and capture guards OK')
+print('Packaged native bridge OK, no panel')

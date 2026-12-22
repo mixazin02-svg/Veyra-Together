@@ -136,7 +136,7 @@ func TestRTPGuestFECLoopback(t *testing.T) {
 		close(opened)
 	})
 
-	guest, err := rtpGuestPC(true)
+	guest, err := rtpGuestWithConfig(true, false, mediaConfig(true, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

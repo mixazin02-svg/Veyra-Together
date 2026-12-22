@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const togetherVersion = "13.3.0-alpha.1"
+const togetherVersion = "13.4.0-alpha.1"
 
 const releasesAPI = "https://api.github.com/repos/mixazin02-svg/Veyra-Together/releases?per_page=8"
 const releasesPage = "https://github.com/mixazin02-svg/Veyra-Together/releases"
@@ -98,24 +98,6 @@ var releaseCache struct {
 
 var releasesURL = releasesAPI
 
-func releases(w http.ResponseWriter) {
-	releaseCache.Lock()
-	defer releaseCache.Unlock()
-	w.Header().Set("Content-Type", "application/json")
-	if releaseCache.data != nil && time.Since(releaseCache.at) < time.Hour {
-		w.Write(releaseCache.data)
-		return
-	}
-	data, e := fetchReleases()
-	if e != nil {
-		logEvent("release check: %v", e)
-		http.Error(w, "Не удалось проверить обновления: нет связи с GitHub.", 502)
-		return
-	}
-	releaseCache.at, releaseCache.data = time.Now(), data
-	w.Write(data)
-}
-
 func fetchReleases() ([]byte, error) {
 	req, _ := http.NewRequest("GET", releasesURL, nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -165,41 +147,9 @@ func fetchReleases() ([]byte, error) {
 	return json.Marshal(map[string]any{"current": togetherVersion, "releases": out})
 }
 
-// openRelease opens only pages of this project's releases in the default browser.
-func openRelease(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 512))
-	url := strings.TrimSpace(string(body))
-	if url != releasesPage && !regexp.MustCompile(`^https://github\.com/mixazin02-svg/Veyra-Together/releases/tag/[A-Za-z0-9._-]+$`).MatchString(url) {
-		http.Error(w, "Адрес не относится к релизам Veyra Together.", 400)
-		return
-	}
-	if e := openURL(url); e != nil {
-		http.Error(w, "Не удалось открыть браузер.", 500)
-		return
-	}
-	fmt.Fprint(w, "ok")
-}
-
 // ---- look: theme and accent for the Qt screen and VTPlay ---------------------
 
-var viewAccent atomic.Value // "rrggbb"
-
 var accentPattern = regexp.MustCompile(`^[0-9a-f]{6}$`)
-
-func saveView(w http.ResponseWriter, r *http.Request) {
-	var v viewFile
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&v) != nil || !accentPattern.MatchString(v.Color) || (v.Theme != "dark" && v.Theme != "light") {
-		http.Error(w, "Некорректные настройки вида.", 400)
-		return
-	}
-	if v.Lang != "en" {
-		v.Lang = "ru"
-	}
-	viewAccent.Store(v.Color)
-	v.Motion = readView().Motion // the panel does not know this setting
-	writeView(v)
-	fmt.Fprint(w, "ok")
-}
 
 type viewFile struct {
 	Theme  string `json:"theme"`
@@ -240,7 +190,6 @@ func setViewAccent(color string) {
 	v := readView()
 	v.Color, v.Accent = color, ""
 	writeView(v)
-	viewAccent.Store(color)
 }
 
 func readView() viewFile {
@@ -279,7 +228,7 @@ func setViewLang(lang string) {
 // playerEnv hands the accent colour to VTPlay.
 func playerEnv() []string {
 	env := os.Environ()
-	if c, _ := viewAccent.Load().(string); c != "" {
+	if c := readView().Color; accentPattern.MatchString(c) {
 		env = append(env, "VT_ACCENT="+c)
 	}
 	return env
@@ -304,22 +253,6 @@ func reportDir() string {
 
 var secretKeys = regexp.MustCompile(`(?i)"(apiKey|turnPass|turnUser|credential|password|secret|resume|sdp|invite|proof|key)"\s*:\s*"[^"]*"`)
 
-// problemReport is the same for the panel (report.go).
-func (b *bridge) problemReport(w http.ResponseWriter, r *http.Request) {
-	panel, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if e != nil || !json.Valid(panel) {
-		http.Error(w, "Некорректные данные отчёта.", 400)
-		return
-	}
-	path, e := writeReport(panel)
-	if e != nil {
-		http.Error(w, e.Error(), 500)
-		return
-	}
-	lastReport.Store(path)
-	fmt.Fprint(w, path)
-}
-
 // readTail returns at most limit bytes from the end of a file.
 func readTail(path string, limit int64) ([]byte, error) {
 	f, e := os.Open(path)
@@ -335,46 +268,4 @@ func readTail(path string, limit int64) ([]byte, error) {
 		f.Seek(st.Size()-limit, io.SeekStart)
 	}
 	return io.ReadAll(io.LimitReader(f, limit))
-}
-
-func revealReport(w http.ResponseWriter) {
-	path, _ := lastReport.Load().(string)
-	if path == "" {
-		http.Error(w, "Отчёт ещё не сохранён.", 409)
-		return
-	}
-	if e := reveal(path); e != nil {
-		http.Error(w, "Не удалось открыть папку.", 500)
-		return
-	}
-	fmt.Fprint(w, "ok")
-}
-
-// assistRoutes serves the routes above; false when the path is not one of them.
-func (b *bridge) assistRoutes(w http.ResponseWriter, r *http.Request) bool {
-	switch r.URL.Path {
-	case "/releases":
-		releases(w)
-	case "/open-release":
-		openRelease(w, r)
-	case "/view":
-		saveView(w, r)
-	case "/report":
-		b.problemReport(w, r)
-	case "/report-reveal":
-		revealReport(w)
-	case "/update":
-		updateAPI(w, r)
-	case "/ng":
-		body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
-		w.Header().Set("Content-Type", "application/json")
-		w.Write(guest.command(body))
-	case "/log":
-		body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 2048))
-		logEvent("panel: %s", strings.ToValidUTF8(string(body), "?"))
-		fmt.Fprint(w, "ok")
-	default:
-		return false
-	}
-	return true
 }

@@ -28,7 +28,7 @@ func TestNative6RTP(t *testing.T) {
 	}
 	for _, c := range []string{"h264", "av1"} {
 		t.Run(c, func(t *testing.T) {
-			args, e := encoderArgs(vidRequest{RTP: true, HWND: 1, Height: 1080, FPS: 120, Rate: 30, Codec: c}, false)
+			args, e := encoderArgs(vidRequest{RTP: true, HWND: 1, Height: 1080, FPS: 120, Rate: 30, Codec: c})
 			if e != nil || !strings.Contains(strings.Join(args, " "), "max_framerate=120") {
 				t.Fatal(args, e)
 			}
@@ -45,12 +45,12 @@ func TestNative6RTP(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			a, track, _, e := mediaPC(true, c)
+			a, track, _, _, e := mediaPCStamped(true, true, false, c, nil, newPacer(), nil)
 			if e != nil {
 				t.Fatal(e)
 			}
 			defer a.Close()
-			b, e := nativePC(true)
+			b, e := rtpGuestWithConfig(true, false, mediaConfig(true, nil))
 			if e != nil {
 				t.Fatal(e)
 			}

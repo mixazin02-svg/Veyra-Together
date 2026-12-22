@@ -1,7 +1,8 @@
 package main
 
 import (
-	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -10,18 +11,11 @@ func TestNative6Eco(t *testing.T) {
 	temp := t.TempDir()
 	t.Setenv("LOCALAPPDATA", temp)
 	t.Setenv("XDG_CACHE_HOME", temp)
-	for _, cmd := range []string{"on", "on", "", "off", "off", "invalid"} {
-		w := httptest.NewRecorder()
-		xboxEco(w, httptest.NewRequest("POST", "/xbox-eco", strings.NewReader(cmd)))
-		if cmd == "invalid" {
-			if w.Code != 400 {
-				t.Fatal(w.Code)
-			}
-			continue
-		}
-		if w.Code != 200 || ecoEnabled() != (cmd != "off") {
-			t.Fatal(cmd, w.Code, w.Body.String())
-		}
+	if ecoEnabled() {
+		t.Fatal("on without the flag")
+	}
+	if os.MkdirAll(filepath.Dir(ecoFile()), 0700) != nil || os.WriteFile(ecoFile(), nil, 0600) != nil || !ecoEnabled() {
+		t.Fatal("flag of an older version ignored")
 	}
 	if strings.Count(adapter, "e.videoBitrate&&h.setVideoBitrate(e.videoBitrate)") != 1 {
 		t.Fatal("Xbox SDK changed")

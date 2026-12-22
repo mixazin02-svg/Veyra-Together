@@ -1,0 +1,51 @@
+name: Sound on a virtual card
+# 13.4: the runner has no sound device, so TestSpeakerWindows skips there. This
+# job installs the Scream virtual card (MS-PL, test machine only, nothing of it
+# ships) and plays through our own output for real. It publishes nothing.
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - .github/workflows/sound-card.yml
+      - studio/source/soundout_windows.go
+      - studio/source/soundout_windows_test.go
+      - studio/source/sound_windows.go
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sound:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          persist-credentials: false
+      - name: Install the virtual card
+        run: |
+          curl.exe -fsSL --retry 3 https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip -o scream.zip
+          Write-Host "SHA-256 $((Get-FileHash scream.zip).Hash.ToLower())"
+          7z x -bso0 scream.zip -oscream -y
+          $inf = Get-ChildItem scream -Recurse -Filter Scream.inf | Where-Object FullName -match 'x64' | Select-Object -First 1
+          $sys = Get-ChildItem $inf.Directory -Filter Scream.sys | Select-Object -First 1
+          $cert = (Get-AuthenticodeSignature $sys.FullName).SignerCertificate
+          $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher','LocalMachine')
+          $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
+          $devcon = Get-ChildItem scream -Recurse -Filter 'devcon-x64.exe' | Select-Object -First 1
+          & $devcon.FullName install $inf.FullName '*Scream'
+          Set-Service Audiosrv -StartupType Automatic
+          Start-Service AudioEndpointBuilder, Audiosrv
+          Start-Sleep 5
+          Get-CimInstance Win32_SoundDevice | Format-Table Name, Status | Out-String | Write-Host
+      - name: Play through our output and hear it back
+        working-directory: studio/source
+        env:
+          GOFLAGS: -mod=mod
+          CGO_ENABLED: '1'
+        run: |
+          go test -count=1 -run 'SpeakerWindows' -v . | Tee-Object -Variable out
+          if ($LASTEXITCODE) { exit 1 }
+          if ($out -match '--- SKIP') { Write-Host '::warning::The virtual card did not open: nothing was checked' }

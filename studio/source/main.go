@@ -2,22 +2,14 @@ package main
 
 import (
 	"crypto/rand"
-	"embed"
 	"encoding/hex"
-	"encoding/json"
-	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 	"time"
 )
-
-//go:embed web/*
-var assets embed.FS
 
 type report [12]byte
 type bridge struct {
@@ -56,7 +48,36 @@ func (b *bridge) stop() {
 	}
 }
 
-// feedback forwards console rumble to the owner panel while the grant is live.
+// give starts a new grant of control, takeBack ends it: buttons released,
+// background permission gone. Caller holds b.
+func (b *bridge) give() {
+	b.grant++
+	b.armed = true
+	b.engine.reset()
+	b.status8 = ""
+	b.seenAt = time.Time{} // «Геймпад друга» starts empty
+}
+func (b *bridge) takeBack() {
+	b.grant++
+	b.armed, b.background = false, false
+	b.neutral()
+	b.engine.reset()
+	b.status8 = ""
+}
+
+// setBackground lets the friend play while Veyra is not the active window. Caller holds b.
+func (b *bridge) setBackground(on bool) bool {
+	if !b.armed || b.pad == nil || !b.pad.ready() {
+		return false
+	}
+	b.background = on
+	if !b.focusOK() {
+		b.neutral()
+	}
+	return true
+}
+
+// feedback forwards console rumble to the friend while the grant is live.
 func (b *bridge) feedback(msg [4]byte) {
 	if b.pad != nil && b.pad.ready() && b.armed && b.active && !b.ended && b.focusOK() && time.Since(b.last) < 300*time.Millisecond {
 		b.sink.buzz(msg)
@@ -69,17 +90,9 @@ func (b *bridge) feed(src uint8, pkt []byte) (string, bool) {
 		return "wait", true
 	}
 	now := time.Now()
-	var reports []report
-	if src == srcLegacy {
-		if len(pkt) != len(report{}) {
-			return "", false
-		}
-		reports = []report{report(pkt)}
-	} else {
-		var ok bool
-		if reports, ok = b.engine.accept(src, pkt, now); !ok {
-			return "", false
-		}
+	reports, ok := b.engine.accept(src, pkt, now)
+	if !ok {
+		return "", false
 	}
 	status := b.status8
 	for _, r := range reports {
@@ -113,10 +126,6 @@ func (b *bridge) tick(now time.Time) {
 			b.status8 = "wait"
 			b.sink.state("wait")
 		}
-	}
-	if !b.seenAt.IsZero() {
-		b.sink.show(b.seen)
-		b.seenAt = time.Time{}
 	}
 }
 
@@ -154,93 +163,9 @@ func (b *bridge) prepare() string {
 	return ""
 }
 
-func (b *bridge) api(w http.ResponseWriter, r *http.Request) {
-	var p []byte
-	if r.URL.Path == "/pad" {
-		if r.ContentLength != 12 && (r.ContentLength < packetV1 || r.ContentLength > packetV1+1+maxEdges*edgeSize) {
-			http.Error(w, "size", 400)
-			return
-		}
-		p = make([]byte, r.ContentLength)
-		if _, err := io.ReadFull(r.Body, p); err != nil {
-			http.Error(w, "body", 400)
-			return
-		}
-	}
-	b.Lock()
-	defer b.Unlock()
-	b.beat = time.Now()
-	if b.ended {
-		fmt.Fprint(w, "end")
-		return
-	}
-	switch r.URL.Path {
-	case "/beat":
-	case "/status":
-		fmt.Fprint(w, b.status())
-		return
-	case "/prepare":
-		if msg := b.prepare(); msg != "" {
-			http.Error(w, msg, 409)
-			return
-		}
-	case "/arm":
-		if b.pad == nil {
-			http.Error(w, "Сначала подключи приёмник.", 409)
-			return
-		}
-		b.grant++
-		b.armed = true
-		b.engine.reset()
-		b.status8 = ""
-	case "/background-on", "/background-off":
-		if !b.armed || b.pad == nil || !b.pad.ready() {
-			http.Error(w, "Сначала передай управление.", 409)
-			return
-		}
-		b.background = r.URL.Path == "/background-on"
-		if !b.focusOK() {
-			b.neutral()
-		}
-	case "/pause":
-		b.grant++
-		b.armed = false
-		b.background = false
-		b.neutral()
-		b.engine.reset()
-		b.status8 = ""
-	case "/stop":
-		b.stop()
-	case "/pad":
-		if b.pad == nil {
-			http.Error(w, "Сеанс Xbox V2 завершён. Подключи консоль заново.", 409)
-			return
-		}
-		src := srcPanel
-		if len(p) == 12 {
-			src = srcLegacy
-		}
-		status, ok := b.feed(src, p)
-		if !ok {
-			http.Error(w, "packet", 400)
-			return
-		}
-		if status == "lost" {
-			http.Error(w, "Связь с приёмником потеряна.", 503)
-			return
-		}
-		fmt.Fprint(w, status)
-		return
-	default:
-		http.NotFound(w, r)
-		return
-	}
-	fmt.Fprint(w, "ok")
-}
-
 var current *bridge
 var startOnce sync.Once
-var uiURL, playerPort, playerSecret string
+var playerPort, playerSecret string
 
 func start() {
 	portableWebView()
@@ -249,14 +174,12 @@ func start() {
 		return
 	}
 	addr := l.Addr().String()
-	origin := "http://" + addr
-	keys := make([]byte, 64)
+	keys := make([]byte, 32)
 	if _, err = rand.Read(keys); err != nil {
 		l.Close()
 		return
 	}
-	secret := hex.EncodeToString(keys[:32])
-	playerSecret = hex.EncodeToString(keys[32:])
+	playerSecret = hex.EncodeToString(keys)
 	_, playerPort, _ = net.SplitHostPort(addr)
 	installPlayer(playerPort, playerSecret)
 	if root, err := updateRoot(); err == nil {
@@ -265,107 +188,15 @@ func start() {
 			cleanupOld(root)
 		}()
 	}
-	uiURL = origin + "/#" + secret
 	b := &bridge{beat: time.Now(), playerKey: playerSecret}
 	current = b
 	owner.Store(uint32(os.Getpid()))
-	root, _ := fs.Sub(assets, "web")
-	files := http.FileServer(http.FS(root))
+	// 13.4: the old panel is gone. What is left is the socket of Veyra's Xbox V2
+	// player (player.js), which proves itself with playerSecret.
 	srv := http.Server{ReadTimeout: 3 * time.Second, WriteTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' ws://"+addr+" wss://0.peerjs.com https://0.peerjs.com https://*.metered.live; media-src 'self' blob:; img-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
-		if r.Host == addr {
-			if r.URL.Path == "/native6" {
-				b.nativeSocket(w, r, origin, secret)
-				return
-			}
-			if r.URL.Path == "/controllers" {
-				localControllers(w, r, origin, secret)
-				return
-			}
-			if r.URL.Path == "/sound" {
-				soundSocket(w, r, origin, secret)
-				return
-			}
-			if r.URL.Path == "/input" {
-				b.inputSocket(w, r, origin, secret)
-				return
-			}
-			if r.URL.Path == "/fastpad" {
-				b.fastSocket(w, r, origin, secret)
-				return
-			}
-			if r.URL.Path == "/v2" {
-				b.socket(w, r)
-				return
-			}
-			if r.URL.Path == "/favicon.ico" {
-				w.WriteHeader(204)
-				return
-			}
-			if r.Method == "GET" {
-				// The Windows registry may map .js to anything; every script is JavaScript.
-				if strings.HasSuffix(r.URL.Path, ".js") {
-					w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-				}
-				files.ServeHTTP(w, r)
-				return
-			}
-			if r.Method == "POST" && r.Header.Get("Origin") == origin && r.Header.Get("X-VC") == secret {
-				if r.URL.Path == "/xbox-eco" {
-					xboxEco(w, r)
-					return
-				}
-				if r.URL.Path == "/native-windows" {
-					videoWindows(w)
-					return
-				}
-				if r.URL.Path == "/native-preview" {
-					previewNative(w, r)
-					return
-				}
-				if r.URL.Path == "/friends-read" || r.URL.Path == "/friends-write" {
-					contacts(w, r)
-					return
-				}
-				if r.URL.Path == "/input-stats" {
-					inputStatsAPI(w, r)
-					return
-				}
-				if r.URL.Path == "/apps" {
-					soundList(w)
-					return
-				}
-				if r.URL.Path == "/xbox-slot" {
-					body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 64))
-					var req struct{ Slot int }
-					if json.Unmarshal(body, &req) != nil || req.Slot < 0 || req.Slot > 3 {
-						http.Error(w, "slot", 400)
-						return
-					}
-					b.Lock()
-					b.setSlot(req.Slot)
-					b.Unlock()
-					fmt.Fprint(w, "ok")
-					return
-				}
-				if r.URL.Path == "/oberon" {
-					body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 256))
-					b.Lock()
-					st := b.oberonAPI(body)
-					b.Unlock()
-					w.Header().Set("Content-Type", "application/json")
-					json.NewEncoder(w).Encode(st)
-					return
-				}
-				if b.assistRoutes(w, r) {
-					return
-				}
-				b.api(w, r)
-				return
-			}
+		if r.Host == addr && r.URL.Path == "/v2" {
+			b.socket(w, r)
+			return
 		}
 		refuse(w, r)
 	})}

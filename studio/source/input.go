@@ -36,9 +36,8 @@ type edge struct {
 }
 
 const (
-	srcPanel  uint8 = iota // owner panel: WebRTC DataChannel → JavaScript → /input
+	srcPanel  uint8 = iota // the friend's session channel (42), when the fast one is not up
 	srcNative              // owner Go: native Pion DataChannel
-	srcLegacy              // 12-byte reports without a sequence number
 )
 
 func newer(a, b uint32) bool { return int32(a-b) > 0 }

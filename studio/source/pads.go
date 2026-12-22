@@ -4,8 +4,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"github.com/ebitengine/purego"
-	"github.com/gorilla/websocket"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -178,54 +176,11 @@ func (reader *padReader) close() {
 var padBusy atomic.Bool
 var padLoop atomic.Bool // the SDL3 thread drives the native sender
 
-func localControllers(w http.ResponseWriter, r *http.Request, origin, secret string) {
-	upgrader := websocket.Upgrader{CheckOrigin: func(req *http.Request) bool { return req.Header.Get("Origin") == origin }, HandshakeTimeout: 2 * time.Second}
-	ws, err := upgrader.Upgrade(w, r, nil)
-	if err != nil {
-		return
-	}
-	defer ws.Close()
-	ws.SetReadLimit(64)
-	ws.SetReadDeadline(time.Now().Add(2 * time.Second))
-	kind, b, err := ws.ReadMessage()
-	if err != nil || kind != 1 || string(b) != secret {
-		return
-	}
-	ws.SetReadDeadline(time.Time{})
-	if !padBusy.CompareAndSwap(false, true) {
-		return
-	}
-	defer padBusy.Store(false)
-	done := make(chan struct{})
-	effects := make(chan [8]byte, 1)
-	go func() {
-		defer close(done)
-		for {
-			typ, buf, err := ws.ReadMessage()
-			if err != nil || typ != websocket.BinaryMessage || len(buf) != 8 {
-				return
-			}
-			select {
-			case <-effects:
-			default:
-			}
-			effects <- [8]byte(buf)
-		}
-	}()
-	runPads(done, effects, func(state []sdlState) bool {
-		ws.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
-		return ws.WriteJSON(state) == nil
-	}, func(slot uint32, ok bool) bool {
-		ws.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
-		return ws.WriteJSON(map[string]any{"effect": slot, "ok": ok}) == nil
-	})
-}
-
 // runPads owns SDL3 on a locked OS thread until done closes: it polls the
 // gamepads, drives the native input sender and plays rumble effects
 // (slot u32 LE | low u8 | high u8 | ms u16 LE). publish gets every changed
-// list of gamepads; returning false stops the loop. Used by the panel's
-// /controllers socket and by the native guest (10.0).
+// list of gamepads; returning false stops the loop. Used by the
+// native guest (10.0).
 func runPads(done <-chan struct{}, effects <-chan [8]byte, publish func([]sdlState) bool, effected func(uint32, bool) bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

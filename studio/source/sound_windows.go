@@ -5,10 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"runtime"
-	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -17,20 +14,14 @@ import (
 
 var (
 	kernel       = syscall.NewLazyDLL("kernel32.dll")
-	imageName    = kernel.NewProc("QueryFullProcessImageNameW")
 	processTimes = kernel.NewProc("GetProcessTimes")
 	waitObject   = kernel.NewProc("WaitForSingleObject")
 	createEvent  = kernel.NewProc("CreateEventW")
-	visible      = user.NewProc("IsWindowVisible")
-	windowTitle  = user.NewProc("GetWindowTextW")
-	enumWindows  = user.NewProc("EnumWindows")
 	ole          = syscall.NewLazyDLL("ole32.dll")
 	coInit       = ole.NewProc("CoInitializeEx")
 	coEnd        = ole.NewProc("CoUninitialize")
 	activate     = syscall.NewLazyDLL("mmdevapi.dll").NewProc("ActivateAudioInterfaceAsync")
 )
-
-type appQuery struct{ apps map[uint32]soundApp }
 
 func processID(handle syscall.Handle, id uint32) string {
 	var times [4]uint64
@@ -39,58 +30,6 @@ func processID(handle syscall.Handle, id uint32) string {
 		return ""
 	}
 	return fmt.Sprintf("%d-%x", id, times[0])
-}
-
-var enumApp = syscall.NewCallback(func(hwnd uintptr, q *appQuery) uintptr {
-	if ok, _, _ := visible.Call(hwnd); ok == 0 {
-		return 1
-	}
-	var id uint32
-	pidFor.Call(hwnd, uintptr(unsafe.Pointer(&id)))
-	if id == 0 || q.apps[id].ID != "" {
-		return 1
-	}
-	var title [384]uint16
-	if n, _, _ := windowTitle.Call(hwnd, uintptr(unsafe.Pointer(&title[0])), uintptr(len(title))); n == 0 {
-		return 1
-	}
-	h, err := syscall.OpenProcess(0x1000, false, id)
-	if err != nil {
-		return 1
-	}
-	defer syscall.CloseHandle(h)
-	key := processID(h, id)
-	if key == "" {
-		return 1
-	}
-	var name [1024]uint16
-	size := uint32(len(name))
-	if ok, _, _ := imageName.Call(uintptr(h), 0, uintptr(unsafe.Pointer(&name[0])), uintptr(unsafe.Pointer(&size))); ok == 0 {
-		return 1
-	}
-	app := filepath.Base(syscall.UTF16ToString(name[:]))
-	q.apps[id] = soundApp{key, fmt.Sprintf("%s · %d · %s", app, id, syscall.UTF16ToString(title[:]))}
-	return 1
-})
-
-func listApps() ([]soundApp, error) {
-	if activate.Find() != nil {
-		return nil, errors.New("Нужна Windows 11 с поддержкой звука приложения.")
-	}
-	q := &appQuery{map[uint32]soundApp{}}
-	enumWindows.Call(enumApp, uintptr(unsafe.Pointer(q)))
-	out := make([]soundApp, 0, len(q.apps))
-	for _, a := range q.apps {
-		out = append(out, a)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
-		if strings.HasPrefix(a, "veyra.exe") != strings.HasPrefix(b, "veyra.exe") {
-			return strings.HasPrefix(a, "veyra.exe")
-		}
-		return a < b
-	})
-	return out, nil
 }
 
 type guid syscall.GUID

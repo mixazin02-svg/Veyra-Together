@@ -12,7 +12,8 @@ func VeyraStart(out *C.char, capacity C.int) C.int {
 		start()
 		tapEarly() // 11.4: Veyra's sound for "Не слышать игру у себя" (audiotap_windows.c)
 	})
-	data := uiURL + "\n" + playerPort + "\n" + playerSecret
+	// The Qt module (Panel.cpp) expects an address first; until 13.4 it was the panel's.
+	data := "http://127.0.0.1:" + playerPort + "/\n" + playerPort + "\n" + playerSecret
 	if current == nil || out == nil || int(capacity) <= len(data) {
 		return 0
 	}

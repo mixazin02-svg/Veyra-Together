@@ -18,13 +18,6 @@ import (
 	"github.com/pion/webrtc/v4/pkg/media/h264reader"
 )
 
-// Keep only a single primary codec in the offer. Pion default interceptors
-// handle NACK retransmission. Audio and input stay on the paired session.
-func mediaPC(local bool, codec string) (*rtc.PeerConnection, *rtc.TrackLocalStaticSample, *rtc.RTPSender, error) {
-	pc, track, sender, _, e := mediaPCStamped(local, local, false, codec, nil, newPacer(), nil)
-	return pc, track, sender, e
-}
-
 // mediaPCStamped also returns the 10.1 owner-time stamper (hostext.go).
 // With fec, video packets are also protected by parity (fec.go); with pace
 // (11.1, pacer.go) they leave at an even rate.
@@ -235,7 +228,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		}
 	}
 	emit(map[string]any{"codec": r.Codec})
-	if _, e := encoderArgs(r, false); e != nil {
+	if _, e := encoderArgs(r); e != nil {
 		fail(e.Error())
 		return
 	}
@@ -393,7 +386,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			emit(map[string]any{"fellBack": true, "note": "Камера Veyra не включилась, поэтому показываем окно Veyra. Включите виртуальную камеру в настройках записи Veyra и выберите «Кадр Veyra» снова."})
 		}
 		r.Rate = rate.rate
-		args, e := encoderArgs(r, false)
+		args, e := encoderArgs(r)
 		if e != nil {
 			return e
 		}
@@ -423,7 +416,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				kill()
 				return e
 			}
-			cmd = nativeExe(sub, "ffmpeg", feed.args(r, false, args)...)
+			cmd = nativeExe(sub, "ffmpeg", feed.args(r, args)...)
 			cmd.Stdin = feed
 		}
 		pipe, e := cmd.StdoutPipe()

@@ -132,11 +132,8 @@ func (r *renderReader) Read(b []byte) (int, error) {
 	r.remaining = r.remaining[n:]
 	return n, nil
 }
-func (r *renderReader) args(v vidRequest, preview bool, base []string) []string {
+func (r *renderReader) args(v vidRequest, base []string) []string {
 	a := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", fmt.Sprintf("%dx%d", r.feed.width, r.feed.height), "-framerate", fmt.Sprint(v.FPS), "-i", "pipe:0"}
-	if preview {
-		return append(a, "-vf", "scale=640:360", "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1")
-	}
 	for i, x := range base {
 		if x == "-an" {
 			a = append(a, "-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12", v.Height*16/9, v.Height, v.Height*16/9, v.Height))

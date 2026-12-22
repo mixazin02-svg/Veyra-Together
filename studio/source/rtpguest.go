@@ -116,12 +116,9 @@ func h264Capability() rtc.RTPCodecCapability {
 	return rtc.RTPCodecCapability{MimeType: rtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", RTCPFeedback: []rtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}}}
 }
 
-// rtpGuestPC receives one H.264 or (11.9) H.265 track: the owner offers the
+// rtpGuestWithConfig receives one H.264 or (11.9) H.265 track: the owner offers the
 // one it encodes. NACKs go out every nackEvery so a lost packet usually returns
 // well inside rtpLossWait.
-func rtpGuestPC(local bool, relay ...rtc.ICEServer) (*rtc.PeerConnection, error) {
-	return rtpGuestWithConfig(local, false, mediaConfig(local, relay))
-}
 func rtpGuestWithConfig(local, tailscale bool, cfg rtc.Configuration) (*rtc.PeerConnection, error) {
 	me := &rtc.MediaEngine{}
 	if e := me.RegisterCodec(rtc.RTPCodecParameters{RTPCodecCapability: h264Capability(), PayloadType: 105}, rtc.RTPCodecTypeVideo); e != nil {

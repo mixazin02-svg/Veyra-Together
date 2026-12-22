@@ -22,10 +22,6 @@ func systemTool(name string, args ...string) *exec.Cmd {
 	return exec.Command(path, args...)
 }
 
-func openURL(url string) error {
-	return systemTool("rundll32.exe", "url.dll,FileProtocolHandler", url).Start()
-}
-
 func reveal(path string) error {
 	cmd := systemTool("explorer.exe")
 	// explorer parses its own command line: /select,"path"

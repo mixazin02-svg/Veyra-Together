@@ -273,7 +273,7 @@ func rtpLoopback(t *testing.T, codec string, units [][]byte) {
 			}
 		}
 	}()
-	guest, err := rtpGuestPC(true)
+	guest, err := rtpGuestWithConfig(true, false, mediaConfig(true, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

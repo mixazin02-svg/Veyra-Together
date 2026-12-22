@@ -110,7 +110,7 @@ func TestZoneTriggersAndGate(t *testing.T) {
 	var sent [][]byte
 	st.Slot = 3
 	st.Axes = [6]int16{6000, 0, 0, 0, 0, 0} // 18 % < 20 % radial
-	s.testStep([]sdlState{st}, time.Now(), func(p []byte) { sent = append(sent, p) })
+	s.build([]sdlState{st}, true, time.Now(), func(p []byte) bool { sent = append(sent, p); return true })
 	if len(sent) != 1 || axisOf(report(sent[0][4:16]), 0) != 0 {
 		t.Fatal("zone not applied on the native path", sent)
 	}

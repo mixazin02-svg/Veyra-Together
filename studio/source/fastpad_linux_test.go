@@ -1,13 +1,9 @@
 package main
 
 import (
-	"net/http"
-	"net/http/httptest"
-	"strings"
+	"context"
 	"testing"
 	"time"
-
-	"github.com/gorilla/websocket"
 )
 
 // Two Pion peers in one process: the guest's SDL sample reaches the owner's
@@ -17,47 +13,42 @@ func TestNativeInputPath(t *testing.T) {
 	padLoop.Store(true) // the test plays the SDL3 thread
 	defer func() { fastLoopback = false; padLoop.Store(false) }()
 	stats.reset()
-	const origin = "http://127.0.0.1:1"
 	rec := &recorder{}
 	owner := &bridge{pad: rec, armed: true}
-	guest := &bridge{}
-	serve := func(b *bridge) *websocket.Conn {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { b.fastSocket(w, r, origin, "k") }))
-		t.Cleanup(srv.Close)
-		c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), http.Header{"Origin": {origin}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { c.Close() })
-		c.WriteMessage(websocket.TextMessage, []byte("k"))
-		return c
+	// serve runs one side; the returned channels stand in for the session.
+	serve := func(b *bridge, req fastRequest) (chan fastRequest, chan map[string]string, context.CancelFunc) {
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		in, out := make(chan fastRequest, 4), make(chan map[string]string, 16)
+		go b.fastLink(ctx, req, func(v any) bool {
+			if m, ok := v.(map[string]string); ok {
+				out <- m
+			}
+			return true
+		}, in)
+		return in, out, cancel
 	}
-	read := func(c *websocket.Conn, key string) string {
-		c.SetReadDeadline(time.Now().Add(15 * time.Second))
+	read := func(out chan map[string]string, key string) string {
+		end := time.After(15 * time.Second)
 		for {
-			var m map[string]any
-			if err := c.ReadJSON(&m); err != nil {
-				t.Fatal(key, err)
-			}
-			if v, ok := m[key]; ok {
-				if s, ok := v.(string); ok {
-					return s
+			select {
+			case m := <-out:
+				if m[key] != "" {
+					return m[key]
 				}
-				return "present"
+			case <-end:
+				t.Fatal(key)
 			}
 		}
 	}
-	h, g := serve(owner), serve(guest)
-	h.WriteJSON(map[string]any{"op": "host"})
-	offer := read(h, "sdp")
-	g.WriteJSON(map[string]any{"op": "guest", "sdp": offer})
-	answer := read(g, "sdp")
-	h.WriteJSON(map[string]any{"op": "answer", "sdp": answer})
+	hIn, h, _ := serve(owner, fastRequest{Op: "host"})
+	gIn, g, leave := serve(&bridge{}, fastRequest{Op: "guest", SDP: read(h, "sdp")})
+	hIn <- fastRequest{Op: "answer", SDP: read(g, "sdp")}
 	if read(h, "state") != "open" || read(g, "state") != "open" {
 		t.Fatal("channel did not open")
 	}
-	g.WriteJSON(map[string]any{"op": "gate", "on": true, "slot": 3, "rate": 1000})
-	g.WriteMessage(websocket.BinaryMessage, state(8192, 0).slice()) // keyboard B
+	gIn <- fastRequest{Op: "gate", On: true, Slot: 3, Rate: 1000}
+	sender.setOverlay(state(8192, 0)) // keyboard B
 	wait := func(cond func() bool, what string) {
 		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 			if cond() {
@@ -80,7 +71,7 @@ func TestNativeInputPath(t *testing.T) {
 		sender.step([]sdlState{press}, true, time.Now())
 		return buttonsOf(last()) == 4096|8192
 	}, "press over native channel")
-	g.WriteMessage(websocket.BinaryMessage, report{}.slice())
+	sender.setOverlay(report{})
 	wait(func() bool {
 		sender.step([]sdlState{{Slot: 3}}, true, time.Now())
 		return buttonsOf(last()) == 0
@@ -91,7 +82,7 @@ func TestNativeInputPath(t *testing.T) {
 		defer stats.Unlock()
 		return stats.rtt.n > 0
 	}, "echo RTT")
-	g.Close()
+	leave()
 	if read(h, "state") != "closed" {
 		t.Fatal("owner did not see the guest leave")
 	}

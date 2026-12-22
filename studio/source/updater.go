@@ -579,19 +579,6 @@ func startUpdate(tag string) error {
 	return nil
 }
 
-// updateAPI: POST /update with a tag starts; an empty body reads the state.
-func updateAPI(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 64))
-	if tag := strings.TrimSpace(string(body)); tag != "" {
-		if err := startUpdate(tag); err != nil {
-			http.Error(w, err.Error(), 409)
-			return
-		}
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(updateStatus())
-}
-
 var refreshing atomic.Bool
 
 // latestRelease returns the newest release above this version from the

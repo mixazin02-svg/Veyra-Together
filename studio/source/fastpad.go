@@ -4,16 +4,13 @@ package main
 import (
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"math"
-	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/gorilla/websocket"
 	rtc "github.com/pion/webrtc/v4"
 )
 
@@ -115,62 +112,7 @@ func fastRemote(pc *rtc.PeerConnection, offer bool, s string) error {
 	return pc.SetRemoteDescription(rtc.SessionDescription{Type: kind, SDP: s})
 }
 
-// fastSocket is the panel's control channel for the native input path, on either side.
-func (b *bridge) fastSocket(w http.ResponseWriter, r *http.Request, origin, secret string) {
-	up := websocket.Upgrader{HandshakeTimeout: 2 * time.Second, CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == origin }}
-	ws, err := up.Upgrade(w, r, nil)
-	if err != nil {
-		return
-	}
-	defer ws.Close()
-	ws.SetReadLimit(65536)
-	ws.SetReadDeadline(time.Now().Add(3 * time.Second))
-	kind, msg, err := ws.ReadMessage()
-	if err != nil || kind != websocket.TextMessage || string(msg) != secret {
-		return
-	}
-	var req fastRequest
-	if ws.ReadJSON(&req) != nil || req.Op != "host" && req.Op != "guest" {
-		return
-	}
-	ws.SetReadDeadline(time.Time{})
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	var wmu sync.Mutex
-	emit := func(v any) bool {
-		wmu.Lock()
-		defer wmu.Unlock()
-		ws.SetWriteDeadline(time.Now().Add(time.Second))
-		return ws.WriteJSON(v) == nil
-	}
-	host := req.Op == "host"
-	in := make(chan fastRequest, 4)
-	go func() {
-		defer cancel()
-		for {
-			typ, data, err := ws.ReadMessage()
-			if err != nil {
-				return
-			}
-			if typ == websocket.BinaryMessage && len(data) == len(report{}) && !host {
-				sender.setOverlay(report(data))
-				continue
-			}
-			var m fastRequest
-			if typ != websocket.TextMessage || json.Unmarshal(data, &m) != nil {
-				return
-			}
-			select {
-			case in <- m:
-			default:
-			}
-		}
-	}()
-	b.fastLink(ctx, req, emit, in)
-}
-
-// fastLink runs one native input connection for the panel's WebSocket or for
-// the native guest (10.0). emit receives {"sdp"}, {"state"} and {"stats"};
+// fastLink runs one native input connection (10.0). emit receives {"sdp"}, {"state"} and {"stats"};
 // in carries the answer (owner) and gate changes (guest).
 func (b *bridge) fastLink(ctx context.Context, req fastRequest, emit func(any) bool, in <-chan fastRequest) {
 	role := 0
@@ -469,9 +411,6 @@ func (s *padSender) step(states []sdlState, active bool, now time.Time) {
 	}
 	dc := s.dc
 	s.build(states, active, now, func(pkt []byte) bool { return dc.Send(pkt) == nil })
-}
-func (s *padSender) testStep(states []sdlState, now time.Time, send func([]byte)) {
-	s.build(states, true, now, func(pkt []byte) bool { send(pkt); return true })
 }
 func (s *padSender) build(states []sdlState, active bool, now time.Time, send func([]byte) bool) {
 	var r report

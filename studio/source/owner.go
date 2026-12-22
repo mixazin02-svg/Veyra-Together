@@ -486,11 +486,7 @@ func ownerRelease() {
 func clearOwnerInput() {
 	if b := current; b != nil {
 		b.Lock()
-		b.grant++
-		b.armed, b.background = false, false
-		b.neutral()
-		b.engine.reset()
-		b.status8 = ""
+		b.takeBack()
 		b.Unlock()
 	}
 }
@@ -1621,10 +1617,7 @@ func (s *ownerSession) arm(on bool) {
 			s.o.updateRun(s.run, func(x *ownerState) { x.Error = msg })
 			return
 		}
-		b.grant++
-		b.armed = true
-		b.engine.reset()
-		b.status8 = ""
+		b.give()
 		if b.sink == nil || s.stopSink == nil {
 			sink := newSink()
 			b.sink = sink
@@ -1639,11 +1632,7 @@ func (s *ownerSession) arm(on bool) {
 			go s.drain(sink, stop)
 		}
 	} else {
-		b.grant++
-		b.armed, b.background = false, false
-		b.neutral()
-		b.engine.reset()
-		b.status8 = ""
+		b.takeBack()
 	}
 	b.beat = time.Now()
 	b.Unlock()
@@ -1663,12 +1652,8 @@ func (s *ownerSession) background(on bool) {
 	b := current
 	b.Lock()
 	defer b.Unlock()
-	if s.ctx.Err() != nil || !b.armed || b.pad == nil || !b.pad.ready() {
-		return
-	}
-	b.background = on
-	if !b.focusOK() {
-		b.neutral()
+	if s.ctx.Err() == nil {
+		b.setBackground(on)
 	}
 }
 
@@ -1680,7 +1665,7 @@ func (s *ownerSession) drain(sink *hostSink, stop chan struct{}) {
 			return
 		case <-sink.wake:
 		}
-		status, rumble, _ := sink.take()
+		status, rumble := sink.take()
 		s.post(func() {
 			if status == "ok" || status == "wait" {
 				s.send(map[string]any{"focused": status == "ok"})

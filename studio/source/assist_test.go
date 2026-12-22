@@ -23,25 +23,13 @@ func TestAssistReleases(t *testing.T) {
 	defer srv.Close()
 	releasesURL = srv.URL
 	defer func() { releasesURL = releasesAPI }()
-	releaseCache.data = nil
-	rec := httptest.NewRecorder()
-	releases(rec)
+	data, err := fetchReleases()
 	var out struct {
 		Current  string        `json:"current"`
 		Releases []releaseInfo `json:"releases"`
 	}
-	if json.Unmarshal(rec.Body.Bytes(), &out) != nil || out.Current != togetherVersion || len(out.Releases) != 1 || out.Releases[0].Tag != "v9.3.3-alpha.1" || out.Releases[0].Assets[0].Size != 5 {
-		t.Fatalf("releases: %s", rec.Body)
-	}
-}
-
-func TestAssistOpenReleaseRejectsOtherURLs(t *testing.T) {
-	for _, u := range []string{"https://evil.example", "https://github.com/mixazin02-svg/Veyra-Together/releases/tag/v1 & calc", "file:///c:/x"} {
-		rec := httptest.NewRecorder()
-		openRelease(rec, httptest.NewRequest("POST", "/open-release", strings.NewReader(u)))
-		if rec.Code != 400 {
-			t.Fatalf("%q accepted", u)
-		}
+	if err != nil || json.Unmarshal(data, &out) != nil || out.Current != togetherVersion || len(out.Releases) != 1 || out.Releases[0].Tag != "v9.3.3-alpha.1" || out.Releases[0].Assets[0].Size != 5 {
+		t.Fatalf("releases: %s %v", data, err)
 	}
 }
 
@@ -50,28 +38,21 @@ func TestAssistViewAndReport(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	os.MkdirAll(filepath.Join(home, "Downloads"), 0700)
-	bad := httptest.NewRecorder()
-	saveView(bad, httptest.NewRequest("POST", "/view", strings.NewReader(`{"theme":"x","color":"zz"}`)))
-	if bad.Code != 400 {
-		t.Fatal("bad view accepted")
-	}
-	rec := httptest.NewRecorder()
-	saveView(rec, httptest.NewRequest("POST", "/view", strings.NewReader(`{"theme":"light","accent":"blue","color":"9cc3ff","lang":"en"}`)))
-	if rec.Code != 200 || !strings.Contains(strings.Join(playerEnv(), " "), "VT_ACCENT=9cc3ff") {
-		t.Fatalf("view: %d", rec.Code)
+	setViewTheme("light")
+	setViewLang("en")
+	setViewAccent("9cc3ff")
+	if !strings.Contains(strings.Join(playerEnv(), " "), "VT_ACCENT=9cc3ff") {
+		t.Fatal("the player does not get the accent")
 	}
 	if data, e := os.ReadFile(filepath.Join(home, "cache", "VeyraTogether", "view.json")); e != nil || !strings.Contains(string(data), `"lang":"en"`) {
 		t.Fatalf("view.json: %s %v", data, e)
 	}
 	func() { defer guard("test"); panic("boom") }()
 	logEvent("hello %d", 42)
-	b := &bridge{}
-	rep := httptest.NewRecorder()
-	b.problemReport(rep, httptest.NewRequest("POST", "/report", strings.NewReader(`{"note":"тест","settings":{"apiKey":"SECRET1","turnPass":"SECRET2"}}`)))
-	if rep.Code != 200 {
-		t.Fatalf("report: %d %s", rep.Code, rep.Body)
+	path, e := writeReport([]byte(`{"note":"тест","settings":{"apiKey":"SECRET1","turnPass":"SECRET2"}}`))
+	if e != nil {
+		t.Fatal(e)
 	}
-	path := rep.Body.String()
 	if filepath.Dir(path) != filepath.Join(home, "Downloads") {
 		t.Fatalf("report path %s", path)
 	}
@@ -139,7 +120,7 @@ func TestReportButton(t *testing.T) {
 }
 
 // TestViewMotion (11.2): "Меньше анимаций" is kept in view.json next to the
-// theme; the theme switch and the panel's view save keep it.
+// theme; the theme switch and the accent keep it.
 // 13.4: the accent is chosen on the Qt settings page; the rest of the view stays.
 func TestViewAccent(t *testing.T) {
 	home := t.TempDir()
@@ -164,10 +145,9 @@ func TestViewMotion(t *testing.T) {
 		t.Fatal("set")
 	}
 	setViewTheme("light")
-	rec := httptest.NewRecorder()
-	saveView(rec, httptest.NewRequest("POST", "/view", strings.NewReader(`{"theme":"dark","color":"9cc3ff"}`)))
-	if rec.Code != 200 || string(viewMotion("other")) != `{"less":true}` {
-		t.Fatal("lost", rec.Code)
+	setViewAccent("9cc3ff")
+	if string(viewMotion("other")) != `{"less":true}` {
+		t.Fatal("lost")
 	}
 	if string(viewMotion("full")) != `{"less":false}` {
 		t.Fatal("unset")
