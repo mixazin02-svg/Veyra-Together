@@ -143,10 +143,11 @@ func TestPreCheck(t *testing.T) {
 
 func TestFriendVersion(t *testing.T) {
 	emptyFriends(t)
-	if err := addFriend("00112233445566778899aabbccddeeff", "Петя"); err != nil {
+	key := randomHex(32)
+	if err := addFriend(key, "Петя"); err != nil {
 		t.Fatal(err)
 	}
-	noteFriendVersion("00112233445566778899aabbccddeeff", "13.2.0")
+	noteFriendVersion(key, "13.2.0")
 	noteFriendVersion("ffff", "1.0.0")
 	if f := loadFriends().Friends; len(f) != 1 || f[0].Ver != "13.2.0" {
 		t.Fatal(f)
