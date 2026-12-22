@@ -254,15 +254,14 @@ Rectangle {
         if ((m = /^Не удалось сохранить друга: (.*)$/.exec(s))) return "Could not save the friend: " + m[1]
         if ((m = /^(.*) Переподключаемся автоматически…$/.exec(s))) return trGo(m[1]) + " Reconnecting automatically…"
         if ((m = /^(.*) Ждём друга в той же комнате…$/.exec(s))) return trGo(m[1]) + " Waiting for your friend in the same room…"
-        if ((m = /^Сервер встреч недоступен \((.*)\), поэтому другу нужно будет прислать ответ\./.exec(s))) return "The meeting server is unreachable (" + m[1] + "), so your friend will need to send an answer. Send the invitation and paste the answer below."
         if ((m = /^Захват видео остановлен \((.*)\)\. Попробуйте другой источник или размер\.$/.exec(s))) return "Video capture stopped (" + m[1] + "). Try another source or size."
         if ((m = /^Ошибка запуска кодировщика (.*)$/.exec(s))) return "Could not start the encoder " + m[1]
-        if ((m = /^Сервер встреч не ответил · попытка (\d) из 3…$/.exec(s))) return "The meeting server did not answer · try " + m[1] + " of 3…"
-        if ((m = /^Сервер встреч PeerJS недоступен: (.*)\. (Выберите|Попросите)/.exec(s))) {
+        if ((m = /^Серверы встреч не ответили · попытка (\d) из 3…$/.exec(s))) return "The meeting servers did not answer · try " + m[1] + " of 3…"
+        if ((m = /^Нет связи ни с одним сервером встреч: (.*)\. Проверьте интернет, VPN (?:и|или) прокси( и нажмите ещё раз)?\.$/.exec(s))) {
             const why = { "сервер отклонил регистрацию комнаты": "the server refused the room", "сервер не ответил за 10 секунд": "no answer in 10 seconds", "ошибка защищённого соединения (TLS): антивирус, прокси или провайдер подменяет сертификат": "secure connection (TLS) failed: an antivirus, proxy or provider replaces the certificate", "сервер отказал в подключении": "the server refused the connection", "соединение сброшено: сервер или провайдер блокирует его": "the connection was reset: the server or the provider blocks it", "прокси Windows не пропустил соединение": "the Windows proxy blocked the connection" }
             const h = /^сервер ответил ошибкой HTTP (\d+)(.*)$/.exec(m[1])
             const r = h ? "the server answered HTTP " + h[1] + h[2] : why[m[1]] || (/^не найден адрес (.*) \(DNS\)$/.test(m[1]) ? "address not found (DNS)" : m[1].replace(/^нет связи с сервером/, "no connection to the server"))
-            return "The PeerJS meeting server is unreachable: " + r + ". " + (m[2] === "Выберите" ? "Choose the “Invitation” method: it works without a server." : "Ask the owner for a VC3 invitation: it works without a server.")
+            return "No meeting server answers: " + r + ". Check the Internet, VPN and proxy" + (m[2] ? " and press again." : ".")
         }
         return s
     }
@@ -348,8 +347,13 @@ Rectangle {
         running: hub.visible && hub.nativeGuest
         onTriggered: hub.frCall({ op: "friends", lang: hub.en ? "en" : "ru" }) // 11.7: lang for the Windows notifications
     }
+    // 14.1: who has Together open now (pairs.go): "here", "play" or nothing
+    function friendHere(f) { return f && !f.blocked && fr.here ? fr.here[f.id] || "" : "" }
+    function friendDot(f) { const h = friendHere(f); return !h ? "transparent" : h === "play" ? warnInk : mintInk }
     // 11.0: "играли вчера · сеансов: 5" under a friend's name
     function friendSeen(f) {
+        const h = friendHere(f)
+        if (h) return h === "play" ? tr("сейчас играет") : tr("в сети")
         if (!f.last) return tr("ещё не играли")
         const days = Math.floor((Date.now() / 1000 - f.last) / 86400)
         const when = days <= 0 ? tr("сегодня") : days === 1 ? tr("вчера") : days < 60 ? days + tr(" дн. назад") : tr("давно")

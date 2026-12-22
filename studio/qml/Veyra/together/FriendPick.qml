@@ -30,12 +30,12 @@ Column {
                 Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } }
             }
             contentItem: Item {
-                Avatar { id: face; x: 10; anchors.verticalCenter: parent.verticalCenter; size: 42; name: modelData.name; ring: one.waits }
+                Avatar { id: face; x: 10; anchors.verticalCenter: parent.verticalCenter; size: 42; name: modelData.name; ring: one.waits; dot: hub.friendDot(modelData) }
                 Column {
                     anchors { left: face.right; leftMargin: 13; right: act.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
                     spacing: 1
                     LabelText { width: parent.width; text: modelData.name; font.weight: Font.DemiBold; font.pixelSize: 15 }
-                    LabelText { width: parent.width; font.pixelSize: 12; color: one.st ? hub.mintInk : hub.dim; text: one.st === "host" ? hub.tr("зовёт играть") : one.st === "want" ? hub.tr("хочет поиграть") : hub.friendSeen(modelData) }
+                    LabelText { width: parent.width; font.pixelSize: 12; color: one.st || hub.friendHere(modelData) === "here" ? hub.mintInk : hub.dim; text: one.st === "host" ? hub.tr("зовёт играть") : one.st === "want" ? hub.tr("хочет поиграть") : hub.friendSeen(modelData) }
                 }
                 Rectangle {
                     id: act

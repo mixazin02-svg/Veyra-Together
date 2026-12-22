@@ -56,12 +56,12 @@ ColumnLayout {
         title: hub.tr("Сейчас")
         SetRow { label: hub.tr("Маршрут"); LabelText { text: hub.routeName; font.weight: Font.DemiBold } }
         SetRow { label: hub.tr("Пинг"); LabelText { text: hub.num(hub.sessionUp ? (hub.owning ? hub.ow.rtt : hub.gs.rtt) : undefined, " мс"); font.weight: Font.DemiBold } }
-        SetRow { label: hub.tr("Сервер встреч"); LabelText { font.weight: Font.DemiBold; text: { const m = hub.owning ? hub.ow.meeting : hub.gs.meeting; return !hub.sessionUp ? "—" : m === "offline" ? hub.tr("не нужен (приглашение)") : m === "backup" ? (hub.en ? "Backup" : "Резервный") : m === "primary" ? "PeerJS" : "—" } } }
+        SetRow { label: hub.tr("Где встретились"); LabelText { font.weight: Font.DemiBold; text: { const s = hub.owning ? hub.ow : hub.gs; return !hub.sessionUp ? "—" : s.meeting === "offline" ? hub.tr("без сервера") : hub.trGo(s.ways || "—") } } }
     }
     SetGroup {
         objectName: "backupServer"
-        title: hub.en ? "Backup PeerJS server" : "Резервный сервер PeerJS"
-        note: hub.en ? "Optional. Set the same trusted WSS base URL on both PCs. Leave blank for the default service. You can also exchange invitations manually." : "Необязательно. Укажите на обоих ПК одинаковый базовый адрес доверенного сервера WSS. Пустое поле оставляет стандартный сервис. Без сервера можно обменяться приглашением и ответом."
+        title: hub.en ? "Your own meeting server" : "Свой сервер встреч"
+        note: hub.en ? "Optional. Together already looks for your friend through several public servers at once. If you run a PeerJS server, set its WSS address on both PCs." : "Необязательно: Together и так ищет друга сразу через несколько общих серверов. Если у вас есть свой сервер PeerJS, укажите его адрес WSS на обоих ПК."
         RowLayout {
             width: parent.width; spacing: 10
             Field { id: backup; Layout.fillWidth: true; placeholderText: "wss://example.org/"; maximumLength: 240; text: hub.nativeGuest ? (hub.studioAction({op:"studio-read"}).backup || "") : ""; onTextEdited: backupResult.text = "" }

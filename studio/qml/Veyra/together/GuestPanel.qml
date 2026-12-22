@@ -20,15 +20,17 @@ GridLayout {
             visible: !hub.guestLive
             title: hub.tr("К кому идём?")
             FriendPick { host: false }
-            Or { visible: (hub.fr.list || []).length > 0; text: hub.tr("или по приглашению") }
+            Or { visible: (hub.fr.list || []).length > 0; text: hub.tr("или по коду") }
             TextField {
                 id: codeField
                 objectName: "guestCode"
                 // 10.3: six digits, or a whole VC3 invitation pasted from the chat
                 readonly property bool invite: /^\s*(VT4|VC3)/i.test(text)
+                // 14.1: the friend's own code (K7QM-4XHT) typed here is a friend request
+                readonly property bool person: /^[A-HJ-NP-Z2-9]{8}$/i.test(text.replace(/[\s-]/g, ""))
                 readonly property bool digits: !invite && /^[\d\s-]+$/.test(text)
                 width: parent.width; height: 54
-                placeholderText: hub.tr("Вставьте приглашение от друга")
+                placeholderText: hub.tr("Код от друга")
                 font.family: hub.face; font.pixelSize: digits ? 24 : 14; font.weight: Font.DemiBold; font.letterSpacing: digits ? 5 : 0
                 color: hub.ink
                 placeholderTextColor: hub.light ? "#8a93a0" : "#69727e"
@@ -41,9 +43,17 @@ GridLayout {
                 id: connectBtn
                 objectName: "guestConnect"
                 width: parent.width; implicitHeight: 48
-                highlight: true; glyph: "right"; text: hub.tr("Подключиться")
-                enabled: (codeField.invite ? codeField.text.length > 40 : codeField.text.replace(/\D/g, "").length === 6) && (hub.guestRoute !== "turn" || !!hub.gs.turn)
-                onClicked: hub.guestCall({ op: "start", code: codeField.text, route: hub.guestRoute })
+                highlight: true; glyph: codeField.person ? "plus" : "right"; text: codeField.person ? hub.tr("Добавить в друзья") : hub.tr("Подключиться")
+                enabled: codeField.person || (codeField.invite ? codeField.text.length > 40 : /^[\d\s-]+$/.test(codeField.text) && codeField.text.replace(/\D/g, "").length === 6) && (hub.guestRoute !== "turn" || !!hub.gs.turn)
+                onClicked: {
+                    if (!codeField.person) return hub.guestCall({ op: "start", code: codeField.text, route: hub.guestRoute })
+                    hub.frCall({ op: "friend-add", code: codeField.text }); codeField.text = ""; hub.go("friends")
+                }
+            }
+            LabelText {
+                visible: codeField.person
+                width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.dim
+                text: hub.tr("Это личный код друга. Отправим ему запрос: когда он нажмёт «Принять», вы будете звать друг друга одной кнопкой.")
             }
             Fold {
                 width: parent.width; title: hub.tr("Как соединяемся")

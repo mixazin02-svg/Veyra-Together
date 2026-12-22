@@ -394,7 +394,7 @@ func (o *nativeOwner) startRun(cfg ownerConfig, previous *uint64) {
 	}
 	o.st = ownerState{Phase: "opening", Text: "Открываем комнату…", Code: cfg.Code, Route: cfg.Route, Height: cfg.Height, Bitrate: cfg.Rate, Source: cfg.Source, Version: togetherVersion, Mode: "room", FPS: cfg.FPS, Auto: !cfg.Manual, Profile: cfg.Profile, Codec: cfg.Codec, Oberon: o.st.Oberon}
 	if cfg.Invite {
-		o.st.Code, o.st.Mode, o.st.Text = "", "invite", "Готовим приглашение…"
+		o.st.Code, o.st.Mode, o.st.Text = "", "invite", "Открываем комнату для друга…"
 	}
 	if cfg.Secret != "" {
 		o.st.Phase, o.st.Text = "resuming", "Ждём друга в той же комнате…"
@@ -738,7 +738,7 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 	inviteText := func(x *ownerState) {
 		switch {
 		case cfg.Route == "lan":
-			x.Text = "Локальное приглашение. Отправьте его другу и вставьте ответ VR3."
+			x.Text = "Приглашение для локальной сети. Отправьте его другу и вставьте ответ VR3."
 		case cfg.Code != "":
 			x.Text = "Скажите другу код или отправьте в чат: он введёт его в Veyra Together и подключится."
 		default:

@@ -210,7 +210,7 @@ func sessionTest(t *testing.T) {
 	fastLoopback = true
 	old := current
 	if old == nil {
-		current = &bridge{pad: &recorder{}}
+		current = &bridge{}
 	}
 	t.Cleanup(func() { fastLoopback = false; current = old })
 }

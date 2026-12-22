@@ -16,7 +16,8 @@ Card {
     readonly property bool checking: st.phase === "check" && !!st.check
     readonly property bool wide: width >= 620
     readonly property bool inviting: own && (hub.ow.phase === "invite" || !hub.ow.friend && ["opening", "waiting"].indexOf(hub.ow.phase) >= 0)
-    readonly property string code: inviting && hub.ow.mode !== "invite" && hub.ow.phase !== "invite" ? hub.ow.code || "" : ""
+    // 14.1: six digits are all a new friend needs; the long invitation is for the case that no server answers
+    readonly property string code: inviting ? hub.ow.code || "" : ""
     readonly property color tone: st.error ? hub.badInk : hub.stateTone
     readonly property color toneInk: st.error ? hub.badInk : hub.trouble ? hub.warnInk : live ? hub.mintInk : hub.violetInk
     function flash() { burst.restart() }
@@ -80,7 +81,7 @@ Card {
             width: parent.width; horizontalAlignment: Text.AlignHCenter
             font.pixelSize: hero.wide ? 32 : 25; font.family: hub.display
             text: hero.own
-                ? (hub.ow.phase === "live" ? (hub.ow.armed ? hub.tr("Управление у друга") : hub.tr("Идёт показ")) : hub.ow.phase === "check" ? hub.tr("Сверьте число") : hub.ow.phase === "starting" ? hub.tr("Запуск видео…") : hub.ow.phase === "resuming" ? hub.tr("Переподключение") : hub.ow.phase === "invite" ? hub.tr("Приглашение готово") : hub.ow.phase === "connecting" ? hub.tr("Подключение…") : hub.ow.friend ? hub.tr("Ждём друга") : hero.code ? hub.tr("Код комнаты") : hub.tr("Комната открыта"))
+                ? (hub.ow.phase === "live" ? (hub.ow.armed ? hub.tr("Управление у друга") : hub.tr("Идёт показ")) : hub.ow.phase === "check" ? hub.tr("Сверьте число") : hub.ow.phase === "starting" ? hub.tr("Запуск видео…") : hub.ow.phase === "resuming" ? hub.tr("Переподключение") : hero.code ? hub.tr("Код для друга") : hub.ow.phase === "invite" ? hub.tr("Приглашение готово") : hub.ow.phase === "opening" && hub.ow.mode === "invite" ? hub.tr("Готовим код…") : hub.ow.phase === "connecting" ? hub.tr("Подключение…") : hub.ow.friend ? hub.tr("Ждём друга") : hub.tr("Комната открыта"))
                 : (hub.gs.phase === "playing" ? (hub.gs.armed ? hub.tr("Вы управляете") : hub.tr("Идёт показ")) : hub.gs.phase === "check" ? hub.tr("Сверьте число") : hub.gs.phase === "resuming" ? hub.tr("Переподключение") : hub.gs.phase === "reply" ? hub.tr("Ответ готов") : hub.tr("Подключение…"))
         }
         Item { width: 1; height: 8 }
@@ -91,7 +92,7 @@ Card {
             width: Math.min(parent.width, 560); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 5; font.pixelSize: 15; lineHeight: 1.2
             color: hero.st.error ? hub.badInk : hub.trouble ? hub.warnInk : hub.sub
             text: hero.checking ? (hero.own ? hub.tr("Число должно совпасть с числом «Сверка» у друга. Если нет — завершите сеанс: подключился кто-то другой.") : hub.tr("Назовите это число владельцу: у него должно быть такое же."))
-                : hero.code && !hero.st.error ? hub.tr("Назовите этот код другу: он вводит его у себя.") : spoken ? hub.trGo(hero.st.verdict) : hub.trGo(hero.st.error || hero.st.text || "")
+                : hero.code && !hero.st.error ? hub.tr("Скажите эти шесть цифр другу или отправьте в чат. Он введёт их у себя в Veyra Together, и вы встретитесь.") : spoken ? hub.trGo(hero.st.verdict) : hub.trGo(hero.st.error || hero.st.text || "")
         }
         Item { width: 1; height: 24 }
         Flow {
@@ -102,8 +103,8 @@ Card {
             width: Math.min(parent.width, Math.ceil(natural) + 1)
             spacing: 10
             Btn { objectName: "ownApprove"; visible: hero.own && hub.ow.phase === "check"; implicitHeight: 48; live: true; glyph: "check"; text: hub.tr("Числа совпали — начать показ"); onClicked: hub.ownCall({ op: "owner-approve" }) }
-            // 10.3: the invitation (VC3) goes to a chat, the answer (VR3) back
-            CopyBtn { objectName: "ownCopy"; visible: hero.own && hub.ow.phase === "invite"; implicitHeight: 48; words: hub.tr("Скопировать приглашение"); what: hub.ow.invite || "" }
+            // 10.3: without a server the invitation (VC3) goes to a chat, the answer (VR3) back
+            CopyBtn { objectName: "ownCopy"; visible: hero.own && hub.ow.phase === "invite"; implicitHeight: 48; words: hero.code ? hub.tr("Скопировать код") : hub.tr("Скопировать приглашение"); what: hero.code || hub.ow.invite || "" }
             CopyBtn { objectName: "guestCopyReply"; visible: !hero.own && hub.gs.phase === "reply"; implicitHeight: 48; words: hub.tr("Скопировать ответ"); what: hub.gs.reply || ""; onClicked: hub.guestCall({ op: "copied" }) }
             HoldBtn {
                 objectName: "ownArm"

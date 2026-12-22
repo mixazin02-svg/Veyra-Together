@@ -22,13 +22,13 @@ GridLayout {
             Or { visible: (hub.fr.list || []).length > 0; text: hub.tr("или нового друга") }
             Btn {
                 objectName: "ownStart"
-                width: parent.width; implicitHeight: 48; highlight: true; glyph: "cast"; text: hub.tr("Создать приглашение")
+                width: parent.width; implicitHeight: 48; highlight: true; glyph: "cast"; text: hub.tr("Получить код для друга")
                 enabled: hub.ownRoute !== "turn" || !!hub.ow.turn
                 onClicked: hub.ownCall({ op: "owner-start", route: hub.ownRoute, height: hub.ownHeight, fps: hub.ownFps, rate: hub.ownRate, source: hub.ownSource, auto: hub.ownAuto, invite: true })
             }
             LabelText {
                 width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.dim
-                text: hub.tr("Отправьте приглашение другу в чат: он вставит его в Veyra Together и подключится.")
+                text: hub.tr("Шесть цифр: друг введёт их у себя и подключится. После первой игры добавьте друг друга, и код больше не понадобится.")
             }
             Fold {
                 width: parent.width; title: hub.tr("Как соединяемся")
@@ -41,11 +41,16 @@ GridLayout {
         // 10.3: VC3 invitation and the friend's VR3 answer (invite.go)
         SectionCard {
             visible: hub.ownLive && !op.running && hub.ow.phase === "invite"
-            title: hub.tr("Приглашение для друга")
-            hint: hub.tr("Скопируйте и отправьте в любой чат. Сеанс начнётся сам, как только друг его вставит.")
-            CodeBox { id: inviteOut; onTextChanged: if (replyIn) replyIn.text = ""; objectName: "ownInvite"; text: hub.ow.invite || ""; readOnly: true }
+            title: hub.ow.code ? hub.tr("Если код не сработал") : hub.tr("Большое приглашение")
+            hint: hub.ow.code ? hub.tr("Обновите Veyra Together у друга: код работает с версии 14.1.") : hub.tr("Отправьте этот текст другу в чат. Он пришлёт ответ, вставьте его ниже.")
+            // 14.1: only when no server answers, or the friend cannot update
             Fold {
-                width: parent.width; title: hub.tr("Друг прислал ответ VR3"); open: !hub.ow.code
+                id: bigWay
+                width: parent.width; title: hub.tr("Встретиться без кода"); open: !hub.ow.code
+                visible: !!hub.ow.invite
+                CopyBtn { objectName: "ownCopyBig"; visible: !!hub.ow.code; implicitHeight: 40; words: hub.tr("Скопировать большое приглашение"); what: hub.ow.invite || "" }
+                CodeBox { id: inviteOut; onTextChanged: if (replyIn) replyIn.text = ""; objectName: "ownInvite"; text: hub.ow.invite || ""; readOnly: true }
+                LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.dim; text: hub.tr("Друг вставит его у себя и пришлёт ответ, он начинается с VR3:") }
                 CodeBox { id: replyIn; objectName: "ownReply"; placeholderText: "VR3.…"; height: 64 }
                 Btn {
                     objectName: "ownApply"

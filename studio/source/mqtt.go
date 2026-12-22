@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -97,10 +96,15 @@ func readMQTT(r *bufio.Reader) (head byte, body []byte, err error) {
 }
 
 // newMQTT greets the server over an open connection and waits for its answer.
-func newMQTT(ctx context.Context, rw io.ReadWriteCloser, onMsg func(string, []byte), onSub func(uint16, bool)) (*mqttConn, error) {
+func newMQTT(ctx context.Context, rw io.ReadWriteCloser, who *url.Userinfo, onMsg func(string, []byte), onSub func(uint16, bool)) (*mqttConn, error) {
 	c := &mqttConn{rw: rw, onMsg: onMsg, onSub: onSub, done: make(chan struct{})}
 	stop := context.AfterFunc(ctx, func() { rw.Close() })
-	hello := mqttPacket(0x10, mqttString("MQTT"), []byte{4, 2}, binary.BigEndian.AppendUint16(nil, uint16(mqttKeep/time.Second)+30), mqttString(randomHex(10)))
+	flags, login := byte(2), []byte(nil)
+	if who != nil { // a server for everyone may still want the name everyone uses
+		pass, _ := who.Password()
+		flags, login = 0xC2, append(mqttString(who.Username()), mqttString(pass)...)
+	}
+	hello := mqttPacket(0x10, mqttString("MQTT"), []byte{4, flags}, binary.BigEndian.AppendUint16(nil, uint16(mqttKeep/time.Second)+30), mqttString(randomHex(10)), login)
 	r := bufio.NewReader(rw)
 	_, err := rw.Write(hello)
 	var head byte
@@ -265,15 +269,22 @@ func (s *wsStream) Close() error                       { return s.ws.Close() }
 var meetTLS = &tls.Config{MinVersion: tls.VersionTLS12, ClientSessionCache: tls.NewLRUClientSessionCache(32)}
 
 // openMQTT connects to wss://, ws://, tls:// or tcp://host:port.
-func openMQTT(ctx context.Context, addr string) (io.ReadWriteCloser, error) {
+func openMQTT(ctx context.Context, addr string) (io.ReadWriteCloser, *url.Userinfo, error) {
 	u, err := url.Parse(addr)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	who := u.User
+	u.User = nil
+	rw, err := openStream(ctx, u)
+	return rw, who, err
+}
+
+func openStream(ctx context.Context, u *url.URL) (io.ReadWriteCloser, error) {
 	switch u.Scheme {
 	case "ws", "wss":
 		d := websocket.Dialer{HandshakeTimeout: 10 * time.Second, Proxy: peerProxy, Subprotocols: []string{"mqtt"}, TLSClientConfig: meetTLS}
-		ws, resp, err := d.DialContext(ctx, addr, http.Header{"User-Agent": {peerUserAgent}})
+		ws, resp, err := d.DialContext(ctx, u.String(), http.Header{"User-Agent": {peerUserAgent}})
 		if err != nil {
 			if errors.Is(err, websocket.ErrBadHandshake) && resp != nil {
 				return nil, newPeerHTTPError(resp)
@@ -302,5 +313,5 @@ func openMQTT(ctx context.Context, addr string) (io.ReadWriteCloser, error) {
 		}
 		return tc, nil
 	}
-	return nil, errors.New("mqtt: " + strings.SplitN(addr, ":", 2)[0])
+	return nil, errors.New("mqtt: " + u.Scheme)
 }

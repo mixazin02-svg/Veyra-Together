@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -274,25 +275,23 @@ func checkMeeting(route string) func(ctx context.Context) checkItem {
 	}
 }
 
-// meetVerdict says whether friends will find us. note names the silent ways.
+// meetVerdict says whether friends will find us; the note counts the ways that work.
 func meetVerdict(list []wayState) checkItem {
-	var good, bad []string
-	fast, old := false, false
+	good, fast, old := 0, false, false
 	for _, w := range list {
 		if !w.OK {
-			bad = append(bad, w.Name+": "+w.Err)
-			continue
+			continue // why is in the log and in the report
 		}
-		good = append(good, w.Name)
+		good++
 		fast = fast || w.Name != "DHT" && w.Name != "PeerJS"
 		old = old || w.Name == "PeerJS"
 	}
-	note := strings.Join(bad, "; ")
+	note := fmt.Sprintf("%d/%d", good, len(list))
 	switch {
-	case len(good) == 0:
+	case good == 0:
 		return checkItem{State: "warn", Text: "Ни один сервер встреч не отвечает: короткий код и кнопки друзей не сработают. Подойдёт большое приглашение с ответом.", Fix: "net", Note: note}
 	case fast:
-		return checkItem{State: "ok", Text: "Друзья вас найдут.", Note: strings.Join(good, ", ")}
+		return checkItem{State: "ok", Text: "Друзья вас найдут.", Note: note}
 	case old:
 		return checkItem{State: "ok", Text: "Друзья вас найдут, но отвечает только один сервер встреч.", Note: note}
 	}

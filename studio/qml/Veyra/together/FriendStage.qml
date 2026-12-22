@@ -37,7 +37,7 @@ Card {
             NumberAnimation { target: face; property: "scale"; from: 0.82; to: 1; duration: 420; easing.type: Easing.OutBack }
             NumberAnimation { target: lift; property: "y"; from: 12; to: 0; duration: 320; easing.type: Easing.OutCubic }
         }
-        Avatar { id: face; anchors.horizontalCenter: parent.horizontalCenter; size: 116; name: fs.one.name; ring: fs.st !== "" }
+        Avatar { id: face; anchors.horizontalCenter: parent.horizontalCenter; size: 116; name: fs.one.name; ring: fs.st !== ""; dot: hub.friendDot(fs.one) }
         Item { width: 1; height: 18 }
         Row {
             anchors.horizontalCenter: parent.horizontalCenter; spacing: 9
@@ -47,7 +47,7 @@ Card {
         Item { width: 1; height: 3 }
         LabelText {
             width: parent.width; horizontalAlignment: Text.AlignHCenter; font.pixelSize: 15
-            color: fs.st ? hub.mintInk : fs.one.old ? hub.warnInk : hub.dim; font.weight: fs.st ? Font.DemiBold : Font.Normal
+            color: fs.st || hub.friendHere(fs.one) === "here" && !fs.one.old ? hub.mintInk : fs.one.old ? hub.warnInk : hub.dim; font.weight: fs.st ? Font.DemiBold : Font.Normal
             text: fs.st === "host" ? hub.tr("зовёт играть") : fs.st === "want" ? hub.tr("хочет поиграть") : fs.one.old ? hub.tr("старая версия") + (fs.one.ver ? " · " + fs.one.ver : "") : hub.friendSeen(fs.one)
         }
         Item { width: 1; height: 24 }
@@ -90,7 +90,7 @@ Card {
                 onClicked: fs.picked = f.id
                 background: Rectangle { radius: 20; color: other.on ? Qt.rgba(hub.ink.r, hub.ink.g, hub.ink.b, 0.09) : other.hovered ? Qt.rgba(hub.ink.r, hub.ink.g, hub.ink.b, 0.05) : "transparent"; border.width: other.visualFocus ? 2 : 0; border.color: hub.mintInk; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
                 contentItem: Item {
-                    Avatar { anchors.horizontalCenter: parent.horizontalCenter; y: 10; size: 38; name: other.f.name; ring: fs.call(other.f) !== "" && !other.on }
+                    Avatar { anchors.horizontalCenter: parent.horizontalCenter; y: 10; size: 38; name: other.f.name; ring: fs.call(other.f) !== "" && !other.on; dot: hub.friendDot(other.f) }
                     LabelText { x: 5; width: parent.width - 10; y: 55; horizontalAlignment: Text.AlignHCenter; text: other.f.name; font.pixelSize: 12; color: other.on ? hub.ink : hub.dim; font.weight: other.on ? Font.DemiBold : Font.Normal }
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }

@@ -335,7 +335,7 @@ func TestMeetDoors(t *testing.T) {
 	if v := meetVerdict(list); v.State != "ok" || v.Text != "Друзья вас найдут." {
 		t.Fatal(v)
 	}
-	if v := meetVerdict(list[:1]); v.State != "warn" || !strings.Contains(v.Note, "PeerJS: ") {
+	if v := meetVerdict(list[:1]); v.State != "warn" || v.Note != "0/1" {
 		t.Fatal(v)
 	}
 }
@@ -407,6 +407,32 @@ func TestLiveMeeting(t *testing.T) {
 	defer func() { meetServers.Store(&none); meetNoDHT.Store(true) }()
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
+	// Every door of every server by itself, for the list in mqttpool.go.
+	var doors sync.WaitGroup
+	for _, b := range append(publicBrokers[:len(publicBrokers):len(publicBrokers)],
+		&mqttBroker{name: "Eclipse", doors: []string{"wss://mqtt.eclipseprojects.io/mqtt", "tls://mqtt.eclipseprojects.io:8883", "tcp://mqtt.eclipseprojects.io:1883"}},
+		&mqttBroker{name: "other", doors: []string{"wss://test.mosquitto.org:8081", "wss://broker.hivemq.com:8884", "wss://mqtt-dashboard.com:8884/mqtt", "tls://broker.mqttdashboard.com:8883"}}) {
+		for _, d := range b.doors {
+			doors.Add(1)
+			go func() {
+				defer doors.Done()
+				start := time.Now()
+				dctx, stop := context.WithTimeout(ctx, 12*time.Second)
+				defer stop()
+				rw, who, err := openMQTT(dctx, d)
+				if err == nil {
+					var c *mqttConn
+					if c, err = newMQTT(dctx, rw, who, func(string, []byte) {}, func(uint16, bool) {}); err == nil {
+						c.close()
+					}
+				}
+				t.Logf("door %-9s %-45s %5d ms %v", b.name, d[:strings.Index(d, ":")]+d[strings.LastIndex(d, "@")+1:], time.Since(start).Milliseconds(), err)
+			}()
+		}
+	}
+	doors.Wait()
+	ctx, cancel = context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
 	good := 0
 	for _, w := range tryWays(ctx, true) {
 		t.Logf("%-10s ok=%v %v %s %s", w.Name, w.OK, w.Took.Round(time.Millisecond), w.How, w.Err)
@@ -414,12 +440,26 @@ func TestLiveMeeting(t *testing.T) {
 			good++
 		}
 	}
-	if good == 0 {
-		t.Fatal("no way works from here")
+	if good < 3 {
+		t.Fatal("too few ways work from here")
 	}
+	bad := 0
+	defer func() {
+		if bad > 1 {
+			t.Error("more than one server is out of order")
+		}
+	}()
 	meet := func(name string) {
 		t.Run(name, func(t *testing.T) {
-			room, guest := meetTest(t, "vc10-f"+randomHex(12)), meetTest(t, "vcg10-"+randomUUID())
+			c, stop := context.WithTimeout(context.Background(), 13*time.Second)
+			room, err := dialMeeting(c, "vc10-f"+randomHex(12))
+			stop()
+			if err != nil {
+				bad++
+				t.Skip(err)
+			}
+			t.Cleanup(room.close)
+			guest := meetTest(t, "vcg10-"+randomUUID())
 			t.Log("room: ", room.ways(), "| guest:", guest.ways())
 			start := time.Now()
 			sdp := strings.Repeat("a=candidate:1 1 udp 2130706431 192.168.0.5 50000 typ host "+randomHex(8), 12)

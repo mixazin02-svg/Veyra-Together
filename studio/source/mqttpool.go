@@ -40,7 +40,7 @@ var publicBrokers = []*mqttBroker{
 	{name: "EMQX", doors: []string{"wss://broker.emqx.io:8084/mqtt", "tls://broker.emqx.io:8883", "tcp://broker.emqx.io:1883"}},
 	{name: "HiveMQ", doors: []string{"wss://broker.hivemq.com:8884/mqtt", "tls://broker.hivemq.com:8883", "tcp://broker.hivemq.com:1883"}},
 	{name: "Mosquitto", doors: []string{"wss://test.mosquitto.org:8081/mqtt", "tls://test.mosquitto.org:8886", "tcp://test.mosquitto.org:1883"}},
-	{name: "Eclipse", doors: []string{"wss://mqtt.eclipseprojects.io/mqtt", "tls://mqtt.eclipseprojects.io:8883", "tcp://mqtt.eclipseprojects.io:1883"}},
+	{name: "shiftr.io", doors: []string{"wss://public:public@public.cloud.shiftr.io", "tls://public:public@public.cloud.shiftr.io:8883", "tcp://public:public@public.cloud.shiftr.io:1883"}},
 }
 
 // meetServers are the servers in use; none in the tests.
@@ -226,12 +226,12 @@ func (b *mqttBroker) open() (*mqttConn, error) {
 				got <- result{nil, d, ctx.Err()}
 				return
 			}
-			rw, err := openMQTT(ctx, d)
+			rw, who, err := openMQTT(ctx, d)
 			if err != nil {
 				got <- result{nil, d, err}
 				return
 			}
-			c, err := newMQTT(ctx, rw, b.onMsg, b.onSub)
+			c, err := newMQTT(ctx, rw, who, b.onMsg, b.onSub)
 			got <- result{c, d, err}
 		}()
 	}

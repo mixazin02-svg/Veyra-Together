@@ -63,7 +63,7 @@ GridLayout {
                     }
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 8; spacing: 6
-                        Avatar { size: 46; name: modelData.name; quiet: !!modelData.blocked; ring: row.st !== ""; Layout.rightMargin: 9 }
+                        Avatar { size: 46; name: modelData.name; quiet: !!modelData.blocked; ring: row.st !== ""; dot: hub.friendDot(modelData); Layout.rightMargin: 9 }
                         Column {
                             Layout.fillWidth: true
                             spacing: 2
@@ -75,7 +75,7 @@ GridLayout {
                             // 11.0: how many sessions and when the last one was; 13.4: the version when it is old
                             LabelText {
                                 width: parent.width; font.pixelSize: 13
-                                color: row.st ? hub.mintInk : modelData.old ? hub.warnInk : hub.dim
+                                color: row.st || hub.friendHere(modelData) === "here" && !modelData.old ? hub.mintInk : modelData.old ? hub.warnInk : hub.dim
                                 font.weight: row.st ? Font.DemiBold : Font.Normal
                                 text: modelData.blocked ? hub.tr("заблокирован") : row.st === "host" ? hub.tr("зовёт играть") : row.st === "want" ? hub.tr("хочет поиграть") : modelData.old ? hub.tr("старая версия") + (modelData.ver ? " · " + modelData.ver : "") : hub.friendSeen(modelData)
                             }
@@ -142,8 +142,8 @@ GridLayout {
             visible: hub.frLoaded && !(hub.fr.online && hub.fr.inbox)
             Layout.fillWidth: true; Layout.preferredHeight: visible ? implicitHeight : 0
             kind: "warn"
-            title: hub.fr.online ? hub.tr("Запросы по вашему коду пока не доходят") : hub.tr("Нет связи с сервером встреч")
-            text: hub.fr.online ? hub.tr("Восстанавливаю код у сервера встреч, обычно это до минуты. Если открыта вторая копия Together, закройте её.") : hub.tr("Запросы в друзья и «Позвать» сейчас не работают. Можно играть по приглашению.")
+            title: hub.fr.online ? hub.tr("Запросы по вашему коду пока не доходят") : hub.tr("Нет связи с серверами встреч")
+            text: hub.fr.online ? hub.tr("Восстанавливаю код у сервера встреч, обычно это до минуты. Если открыта вторая копия Together, закройте её.") : hub.tr("Запросы в друзья и «Позвать» сейчас не работают. Проверьте интернет, VPN и прокси; связь появится сама.")
         }
     }
 }
