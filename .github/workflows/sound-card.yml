@@ -16,7 +16,7 @@ permissions:
 jobs:
   sound:
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 12
     defaults:
       run:
         shell: pwsh
@@ -30,12 +30,19 @@ jobs:
           Write-Host "SHA-256 $((Get-FileHash scream.zip).Hash.ToLower())"
           7z x -bso0 scream.zip -oscream -y
           $inf = Get-ChildItem scream -Recurse -Filter Scream.inf | Where-Object FullName -match 'x64' | Select-Object -First 1
-          $sys = Get-ChildItem $inf.Directory -Filter Scream.sys | Select-Object -First 1
-          $cert = (Get-AuthenticodeSignature $sys.FullName).SignerCertificate
-          $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher','LocalMachine')
-          $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
+          # The driver's own certificate has expired, and Windows would wait for a
+          # click. A throwaway certificate of this machine signs its catalogue.
+          $dir = $inf.Directory.FullName
+          $env:PATH = "C:\Program Files\Git\usr\bin;$env:PATH"
+          openssl req -batch -x509 -newkey rsa:2048 -keyout s.key -out s.cer -nodes -subj '/CN=Sound test' -addext 'extendedKeyUsage=codeSigning'
+          openssl pkcs12 -export -in s.cer -inkey s.key -out s.pfx -passout pass:
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter signtool.exe | Where-Object FullName -match 'x64' | Select-Object -Last 1
+          Get-ChildItem $dir -Filter *.cat | ForEach-Object { & $signtool.FullName sign /fd SHA256 /f s.pfx $_.FullName }
+          Import-Certificate -FilePath s.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Import-Certificate -FilePath s.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
           $devcon = Get-ChildItem scream -Recurse -Filter 'devcon-x64.exe' | Select-Object -First 1
-          & $devcon.FullName install $inf.FullName '*Scream'
+          $p = Start-Process $devcon.FullName -ArgumentList 'install', "`"$($inf.FullName)`"", '*Scream' -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); Write-Host '::warning::The driver did not install in 90 s' }
           Set-Service Audiosrv -StartupType Automatic
           Start-Service AudioEndpointBuilder, Audiosrv
           Start-Sleep 5
