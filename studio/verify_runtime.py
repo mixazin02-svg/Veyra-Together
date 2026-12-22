@@ -36,7 +36,7 @@ probe=b'''
         property int step: -1
         readonly property var checks: [
             ["home","chooseHost","chooseGuest","checkCard"], ["play","chooseHost"],
-            ["owner","ownStart","ownSlot","ownQuality"], ["guest","guestConnect","guestCode"],
+            ["owner","ownStart","?ownSlot","ownQuality"], ["guest","guestConnect","guestCode"],
             ["friends","friendsCard"], ["devices","devPads"], ["pad","padCheckCard"],
             ["video","videoOwner","videoGuest"], ["net","netRoute","backupServer"],
             ["diag","diagNone","diagReport"], ["updates","updInfo"], ["settings","setLook","setLang","setAccent","setRenderer","setVeyra"]
@@ -56,6 +56,12 @@ probe=b'''
             if (!shell) return
             if (step >= 0) {
                 for (const name of checks[step].slice(1)) {
+                    // "?": shown only during a stream, here it only has to exist
+                    if (name[0] === "?") {
+                        if (findItem(shell, name.slice(1))) continue
+                        console.warn("Together probe pending " + name)
+                        return
+                    }
                     const control = findItem(shell, name)
                     if (!control || !control.visible || control.width <= 0 || control.height <= 0) {
                         console.warn("Together probe pending " + name)
