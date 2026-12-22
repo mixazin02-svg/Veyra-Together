@@ -219,7 +219,7 @@ func (e *engineStream) fill() error {
 		}
 		written := atomic.LoadUint64(e.u64(48))
 		if written == e.pos {
-			if time.Since(e.got) > 3*time.Second {
+			if time.Since(e.got) > 8*time.Second { // 14.1: 3 s before, less than Veyra needs to change its frame generation
 				return errEngineStream
 			}
 			C.engineWait(&e.feed, 50)

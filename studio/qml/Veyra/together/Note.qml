@@ -9,7 +9,9 @@ Rectangle {
     property string kind: "warn" // warn, bad, good, info
     property string action
     property string actionGlyph: "right"
+    property string other // 14.1: a second, quieter answer
     signal acted()
+    signal declined()
     readonly property color tone: kind === "good" ? hub.mintInk : kind === "bad" ? hub.badInk : kind === "info" ? hub.violetInk : hub.warnInk
     width: parent ? parent.width : 0
     height: visible ? body.implicitHeight + 26 : 0
@@ -24,6 +26,12 @@ Rectangle {
         LabelText { visible: !!nt.title; width: parent.width; wrapMode: Text.Wrap; font.weight: Font.DemiBold; text: nt.title; color: nt.text ? hub.ink : nt.kind === "good" ? nt.tone : hub.ink }
         LabelText { visible: !!nt.text; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.sub; text: nt.text; lineHeight: 1.1 }
         Item { visible: act.visible; width: 1; height: 2 }
-        Btn { id: act; visible: nt.action !== ""; implicitHeight: 34; glyph: nt.actionGlyph; text: nt.action; onClicked: nt.acted() }
+        Flow {
+            id: act
+            visible: nt.action !== ""
+            width: parent.width; spacing: 8
+            Btn { implicitHeight: 34; glyph: nt.actionGlyph; text: nt.action; onClicked: nt.acted() }
+            Btn { visible: nt.other !== ""; implicitHeight: 34; flat: true; text: nt.other; onClicked: nt.declined() }
+        }
     }
 }

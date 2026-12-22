@@ -23,6 +23,11 @@ import (
 // for d through a link of link Mbit/s (0 = unlimited) with 20 ms delay,
 // dropping every lossEvery-th packet (0 = none), feedback every 100 ms.
 func bweRun(w *bweWatch, start time.Time, d time.Duration, send, link float64, lossEvery int) time.Time {
+	return bweRunLink(w, start, d, send, func(time.Duration) float64 { return link }, lossEvery)
+}
+
+// bweRunLink is bweRun over a link that changes with time.
+func bweRunLink(w *bweWatch, start time.Time, d time.Duration, send float64, linkAt func(time.Duration) float64, lossEvery int) time.Time {
 	const size = 1200
 	gap := time.Duration(size * 8 / send * 1000) // ns per packet at send Mbit/s
 	var seq uint16
@@ -70,7 +75,7 @@ func bweRun(w *bweWatch, start time.Time, d time.Duration, send, link float64, l
 		}
 		w.sent[seq] = bweSent{at: now.UnixNano(), size: size}
 		arrival := (now.UnixNano()-base)/1000 + 20_000
-		if link > 0 {
+		if link := linkAt(now.Sub(start)); link > 0 {
 			arrival = max(arrival, lastArrival+int64(size*8/link))
 		}
 		lost := lossEvery > 0 && i%lossEvery == 0
@@ -128,6 +133,40 @@ func TestBWEWatch(t *testing.T) {
 
 // 13.1: the estimate lowers the rate before the receiver reports show loss,
 // and keeps it from climbing past the path.
+// TestBWEQuietHiccup (14.1): a scene sends 4 Mbit/s where 12 are allowed and
+// the Wi-Fi stalls for a moment. Two real PCs went from 12 to 3 Mbit/s that
+// way. A path that really gets narrow must still be followed.
+func TestBWEQuietHiccup(t *testing.T) {
+	now := time.Now()
+	w := newBWE(12)
+	end := bweRunLink(w, now, 4*time.Second, 4, func(at time.Duration) float64 {
+		if at > 2*time.Second && at < 2300*time.Millisecond {
+			return 1.5
+		}
+		return 0
+	}, 0)
+	b, _, tight := w.take(end)
+	if !tight {
+		t.Fatal("the stall went unnoticed: the test proves nothing")
+	}
+	if b < 8 {
+		t.Fatal("one hiccup of a quiet stream took the estimate down to", b)
+	}
+	if s := w.sample(end); !s.light {
+		t.Fatal("the fall came while little was sent")
+	}
+	n := newBWE(12)
+	end = bweRunLink(n, now, 4*time.Second, 4, func(at time.Duration) float64 {
+		if at > time.Second {
+			return 2
+		}
+		return 0
+	}, 0)
+	if b, _, _ := n.take(end); b > 3 {
+		t.Fatal("a path of 2 Mbit/s was not followed", b)
+	}
+}
+
 func TestNetControlEstimate(t *testing.T) {
 	now := time.Now()
 	quiet := netSample{rtt: 20 * time.Millisecond}
@@ -382,12 +421,18 @@ func TestProbeStart(t *testing.T) {
 		got, lost float64
 		start     int
 	}{
-		{20, 0, 0, 20},    // no answer: keep
+		{20, 0, 0, 15},    // no answer: a careful start
+		{45, 0, 0, 22},    //
+		{10, 0, 0, 10},    //
+		{45, 9, 1, 22},    // half an answer: what arrived says little
+		{45, 28, 1, 23},   //
 		{20, 24.5, 0, 20}, // carried the probe
 		{20, 8, 0, 6},     // an 8 Mbit/s path
 		{20, 8, 0.55, 6},  // the probe's own overflow
 		{20, 2, 0, 3},     // never below 3
-		{80, 58, 0, 80},   // the probe tops out at 60
+		{40, 29, 0, 40},   // the probe tops out at 30
+		{45, 29, 0, 40},   // and says nothing about more than a third above
+		{100, 29, 0, 80},  //
 	} {
 		if got := probeStart(c.want, c.got, c.lost); got != c.start {
 			t.Errorf("probeStart(%d, %v, %v) = %d, want %d", c.want, c.got, c.lost, got, c.start)

@@ -67,6 +67,18 @@ GridLayout {
                 action: hub.tr("Снова «Кадр Veyra»"); actionGlyph: "reset"
                 onActed: { hub.frameCam(); hub.ownSource = "frame"; hub.ownSet() }
             }
+            // 14.1: a real report: 30 of 60 frames all evening, and nobody knew why
+            Note {
+                objectName: "ownHalfRate"
+                visible: hub.halfRate && !hub.halfRateKeep && hub.ownFps >= 60 && hub.ow.phase === "live" && !hub.ow.paused && hub.ow.sentFps > 0 && hub.ow.sentFps < 40
+                kind: "info"
+                title: hub.tr("Другу уходит 30 кадров в секунду")
+                text: hub.tr("В Veyra включено «60→30»: она убирает каждый второй кадр. Для консольных игр с 30 к/с так и нужно. Если игра идёт в 60 к/с, выключите это, и картинка у друга станет вдвое плавнее.")
+                action: hub.tr("Выключить 60→30"); actionGlyph: "check"
+                other: hub.tr("Игра и так 30 к/с")
+                onActed: hub.fullRate()
+                onDeclined: hub.halfRateKeep = true
+            }
             PeerVersion { }
             Readiness { width: parent.width }
         }

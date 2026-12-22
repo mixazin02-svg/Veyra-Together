@@ -99,6 +99,7 @@ type guestState struct {
 	Summary *gameSummary `json:"summary,omitempty"` // 13.4: after the game (summary.go)
 	Peer    string       `json:"peer"`
 	PeerAge string       `json:"peerAge"`
+	Paused  bool         `json:"paused"` // 14.1: the owner's Veyra gives no frames now (pause.go)
 }
 
 type guestCommand struct {
@@ -1034,6 +1035,9 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 			f()
 			if s.done != "" {
 				if s.failed {
+					if s.open {
+						time.Sleep(150 * time.Millisecond) // 14.1: let "failed" out first
+					}
 					return fail(s.done)
 				}
 				g.finish(run, s.done, false)
@@ -1613,6 +1617,11 @@ func (s *guestSession) vt6Message(kind string, m map[string]json.RawMessage) {
 			}
 			s.vt6 = "accepted"
 		}
+	case "pause": // 14.1 (pause.go)
+		var on bool
+		json.Unmarshal(m["on"], &on)
+		ownerPaused.Store(on)
+		s.g.updateRun(s.run, func(x *guestState) { x.Paused = on })
 	case "offer":
 		var sdp string
 		json.Unmarshal(m["sdp"], &sdp)
@@ -1620,6 +1629,7 @@ func (s *guestSession) vt6Message(kind string, m map[string]json.RawMessage) {
 			return
 		}
 		s.vt6 = "connecting"
+		ownerPaused.Store(false)
 		s.startRTP(sdp)
 	case "failed":
 		if s.vt6 != "" {

@@ -138,6 +138,10 @@ const (
 	pcFriend       = "Мешает ПК друга: он не успевает раскодировать кадры. Выберите картинку поменьше."
 	pcOwnerFew     = "Сеть в порядке, но от владельца приходит мало кадров: занят его ПК или сама игра их не даёт."
 	pcOwnFew       = "Veyra на этом ПК отдаёт мало кадров: занята видеокарта или сама игра их не даёт."
+	pcScreen       = "Мешает этот ПК: кадры приходят и раскодируются, но на экран попадает только часть. Закройте тяжёлые программы и проверьте частоту экрана."
+	pcScreenFriend = "Мешает ПК друга: кадры доходят, но на его экран попадает только часть."
+	pcPaused       = "Veyra у владельца меняет режим и пока не отдаёт кадры. Показ продолжится сам."
+	pcOwnPaused    = "Veyra пока не отдаёт кадры: меняется режим или остановлен источник. Показ продолжится сам."
 	verdictFrames  = 24 // fewer frames a second than this are few at any setting
 	verdictRepeats = 3
 )
@@ -147,14 +151,24 @@ func (v *viewReport) tooSlow() bool {
 	return v != nil && v.DecodeMs > 0 && v.Shown+v.Dropped >= 20 && v.DecodeMs >= 0.85*1000/(v.Shown+v.Dropped)
 }
 
+// halfShown (14.1): the frames are decoded, but most of them never reach the
+// screen. 60 frames on a 30 Hz television show half of them: not that yet.
+func (v *viewReport) halfShown() bool {
+	return v != nil && v.Shown+v.Dropped >= verdictFrames && v.Shown < verdictFrames && v.Shown < 0.45*(v.Shown+v.Dropped)
+}
+
 // guestVerdict names what holds the friend's picture back now, the worst
 // first.
 func guestVerdict(n *netReport, v *viewReport, rttMs int, fps float64) string {
 	switch {
+	case ownerPaused.Load():
+		return pcPaused
 	case n != nil && n.Broken > 0:
 		return netLossHurts
 	case v.tooSlow():
 		return pcDecoder
+	case v.halfShown():
+		return pcScreen
 	case n != nil && n.Jitter > 25:
 		return netJitter
 	case fps > 0 && fps < verdictFrames:
@@ -174,12 +188,16 @@ func ownerVerdict(n *netReport, v *viewReport, x *ownerState, loss, fps float64)
 		loss = n.Loss
 	}
 	switch {
+	case x.Paused:
+		return pcOwnPaused
 	case x.QueuePeakMs > 60:
 		return netUplink
 	case n != nil && n.Broken > 0:
 		return netLossHurts
 	case v.tooSlow():
 		return pcFriend
+	case v.halfShown():
+		return pcScreenFriend
 	case x.Auto && x.Target > 0 && x.Limit > 0 && x.Target*10 < x.Limit*7:
 		return netNarrow
 	case n != nil && n.Jitter > 25:
@@ -222,7 +240,7 @@ func (h *verdictHold) take(v string) string {
 		h.next, h.n = v, 0
 	}
 	h.n++
-	if h.shown == "" || v == netLossHurts || h.n >= verdictRepeats {
+	if h.shown == "" || v == netLossHurts || v == pcPaused || v == pcOwnPaused || h.n >= verdictRepeats {
 		h.shown = v
 	}
 	return h.shown

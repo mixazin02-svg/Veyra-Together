@@ -161,6 +161,7 @@ type netSample struct {
 	// whether it just fell, and whether it fell within 30 seconds.
 	bwe         int
 	fell, tight bool
+	light       bool // 14.1: it fell while little was being sent: got is not the path's limit
 	got         int  // 13.2: received lately, Mbit/s by TWCC
 	dropping    bool // 13.2: packets are being lost right now
 	broken      bool // 13.2: the friend lost a frame since the last report (PLI)
@@ -350,7 +351,7 @@ func (n *netControl) feedback(s netSample, now time.Time) bool {
 		n.bad = 0
 	}
 	carried := 0
-	if s.fell {
+	if s.fell && !s.light {
 		carried = s.got
 	}
 	switch {
@@ -400,6 +401,9 @@ func (n *netControl) fast(s netSample, now time.Time) bool {
 			// try again half as often.
 			n.tries++
 		}
+	}
+	if s.light {
+		return n.cut(to, 0, now)
 	}
 	return n.cut(to, s.got, now)
 }

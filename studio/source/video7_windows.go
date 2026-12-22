@@ -300,6 +300,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		}
 	}
 	defer halt()
+	var hold framePause // 14.1: Veyra gives no frames for a while (pause.go)
 	launch := func() error {
 		if !r.Render && !ownedWindow(r.HWND) {
 			return errors.New("Окно закрыто")
@@ -345,6 +346,9 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		}
 		if r.Render {
 			emit(map[string]any{"camera": true})
+		}
+		if r.Render && hold.on() && !waitFrames(ctx, 2*time.Second) {
+			return noRender // 14.1: serveRTP tries again; never the window instead
 		}
 		if r.Render && !waitFrames(ctx, 8*time.Second) {
 			// 10.7.1: the virtual camera is off: share the window rather than nothing.
@@ -468,6 +472,11 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			return
 		case <-done:
 			stop = nil
+			if r.Render && hold.begin(frames.Load(), time.Now()) {
+				logEvent("rtp: Veyra stopped giving frames, waiting for it")
+				emit(map[string]any{"paused": true})
+				continue
+			}
 			if vcam {
 				fail("Поток кадра Veyra остановлен. Проверьте камеру Veyra и драйвер NVIDIA или выберите источник «Окно Veyra».")
 				return
@@ -477,6 +486,13 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		case u := <-in:
 			act := ls.apply(u, time.Now())
 			r.Adaptive = ls.auto
+			if hold.on() && stop == nil { // 14.1: no encoder now, the next start takes it all
+				r.Height, r.FPS, r.Render = ls.height, ls.fps, ls.render
+				vcam = live && r.Render
+				source = srcLabel()
+				emit(status(map[string]any{}))
+				continue
+			}
 			switch act {
 			case liveRestart:
 				if e := restart(); e != nil {
@@ -494,7 +510,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			}
 			emit(status(map[string]any{}))
 		case <-refresh:
-			if controls != nil && time.Since(lastKey) > 400*time.Millisecond {
+			if controls != nil && stop != nil && time.Since(lastKey) > 400*time.Millisecond {
 				if _, err := controls.Write([]byte{0}); err != nil {
 					fail("Кодировщик NVENC недоступен. Обновите драйвер NVIDIA или выберите другой источник.")
 					return
@@ -583,6 +599,19 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				fail("Сеанс прерван или окно свёрнуто.")
 				return
 			}
+			if hold.on() {
+				switch {
+				case hold.over(frames.Load()):
+					logEvent("rtp: Veyra gives frames again after %v", hold.end(now).Round(100*time.Millisecond))
+					emit(map[string]any{"paused": false})
+				case hold.expired(now):
+					fail("Veyra две минуты не показывает игру. Запустите источник и позовите друга снова.")
+					return
+				case stop == nil && now.Sub(changed) < time.Second:
+					continue // one try a second
+				}
+				silent = 0
+			}
 			if pc.ConnectionState() == rtc.PeerConnectionStateConnected && stop == nil {
 				// 13.1: before the first frame, a short probe tells what the
 				// path carries (bwe.go); the picture starts at that rate.
@@ -611,10 +640,14 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 					}
 				}
 				if e := launch(); e != nil {
+					if hold.on() {
+						changed = time.Now()
+						continue
+					}
 					fail(e.Error())
 					return
 				}
-				if probedNow && live && controls != nil && rate.rate < rate.limit {
+				if (probedNow || hold.on()) && live && controls != nil && rate.rate < rate.limit {
 					controls.Write([]byte{byte(rate.rate)}) // VTEncode starts at the limit
 				}
 				changed = time.Now()
@@ -627,6 +660,10 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				silent++
 			} else {
 				silent = 0
+			}
+			if silent == 2 && r.Render && !hold.on() && hold.begin(f, now) {
+				logEvent("rtp: no frames from Veyra")
+				emit(map[string]any{"paused": true})
 			}
 			if silent > 20 {
 				fail("Нет кадров RTP. Проверь соединение и кодек.")
@@ -807,6 +844,9 @@ func (b *bridge) receiveRTP(ctx context.Context, r vidRequest, emit func(any) bo
 			f := stats.frames.Load()
 			if f != frames {
 				lastFrame = now
+			}
+			if ownerPaused.Load() {
+				lastFrame = now // 14.1: Veyra there rebuilds its picture, nothing broke
 			}
 			if now.Sub(lastFrame) > 12*time.Second {
 				retry("Нет кадров RTP.")

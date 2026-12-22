@@ -10,6 +10,8 @@
 // 13.0 "pace" (GPU path): smooth showing. Up to two decoded frames wait and
 // leave one per screen refresh, so a network burst no longer replaces frames
 // unseen; a queue that stays full for half a second drops one to catch up.
+// 14.1: a frame the processor had to decode is lifted to the GPU and shown the
+// same way, and the turn to present is kept until a frame uses it (render).
 // Once a second a line "VT9 ..." with counters and decode->present latency
 // percentiles is written to stderr.
 #define COBJMACROS
@@ -32,7 +34,7 @@ static SRWLOCK lock=SRWLOCK_INIT;
 static uint8_t *front;
 static int width,height,hw,gpu,verify;
 static const char *container="mpegts";
-static LONG pending,received,skipped,painted,presented,fallbacks;
+static LONG pending,received,skipped,painted,presented,fallbacks,lateTurns,lifted;
 
 /* ---- GPU presentation ---- */
 static AVBufferRef *device;            /* D3D11VA device shared by decoder and presenter */
@@ -106,8 +108,8 @@ static void report(const char *tag){
     }
     double d50,d95,g50,g95;
     pct(&decodeUs,&d50,&d95);pct(&gapUs,&g50,&g95);
-    fprintf(stderr,"VT9 %s path=%s pace=%d decoded=%ld shown=%ld superseded=%ld fallbacks=%ld p50=%.2f p95=%.2f p99=%.2f dec50=%.2f dec95=%.2f gap50=%.2f gap95=%.2f\n",
-        tag,gpu&&!gpuDead?"gpu":"cpu",pace&&gpu&&!gpuDead,received,gpu&&!gpuDead?presented:painted,skipped,fallbacks,p50,p95,p99,d50,d95,g50,g95);
+    fprintf(stderr,"VT9 %s path=%s pace=%d decoded=%ld shown=%ld superseded=%ld fallbacks=%ld p50=%.2f p95=%.2f p99=%.2f dec50=%.2f dec95=%.2f gap50=%.2f gap95=%.2f late=%ld soft=%ld\n",
+        tag,gpu&&!gpuDead?"gpu":"cpu",pace&&gpu&&!gpuDead,received,gpu&&!gpuDead?presented:painted,skipped,fallbacks,p50,p95,p99,d50,d95,g50,g95,lateTurns,lifted);
     fflush(stderr);
 }
 
@@ -227,14 +229,35 @@ done:
     return ok;
 }
 /* Waits for the swapchain, then shows the newest frame: a frame decoded while
-   the previous one was still queued replaces it instead of adding latency. */
+   the previous one was still queued replaces it instead of adding latency.
+   14.1: the waitable object counts turns: one is spent by a wait and comes
+   back only when a presented frame leaves the queue. A wait that found no
+   frame afterwards (an event left over from a frame already shown) used to
+   lose the turn for good, and from then on every frame waited out the 100 ms:
+   8 frames a second on the screen with 60 decoded. The turn is now kept until
+   a frame is presented with it, and nobody waits without a frame. */
 static DWORD WINAPI render(void *unused){
     HANDLE events[2]={quit,fresh};
+    int turn=0;
     for(;;){
         if(WaitForMultipleObjects(2,events,FALSE,INFINITE)!=WAIT_OBJECT_0+1)return 0;
-        if(gpuDead)continue;
-        if(!chain&&!createChain()){InterlockedExchange(&gpuDead,1);InterlockedIncrement(&fallbacks);continue;}
-        if(waitable)WaitForSingleObject(waitable,100);
+    again:
+        if(gpuDead){
+            if(chain){dxLock();releaseChain();dxUnlock();InvalidateRect(win,NULL,TRUE);}
+            continue;
+        }
+        AcquireSRWLockShared(&latestLock);
+        const int any=queued>0;
+        ReleaseSRWLockShared(&latestLock);
+        if(!any)continue;
+        if(!chain){
+            turn=0;
+            if(!createChain()){InterlockedExchange(&gpuDead,1);InterlockedIncrement(&fallbacks);InvalidateRect(win,NULL,TRUE);continue;}
+        }
+        if(waitable&&!turn){
+            const DWORD w=WaitForSingleObject(waitable,100);
+            if(w==WAIT_OBJECT_0)turn=1;else InterlockedIncrement(&lateTurns);
+        }
         AcquireSRWLockExclusive(&latestLock);
         AVFrame *f=queue[0],*late=NULL;int64_t at=queueAt[0];
         queue[0]=queue[1];queueAt[0]=queueAt[1];queue[1]=NULL;
@@ -243,11 +266,11 @@ static DWORD WINAPI render(void *unused){
            is a steady extra frame of delay, not a burst: drop it. */
         fullFor=queued?fullFor+1:0;
         if(fullFor>=30){late=queue[0];queue[0]=NULL;queued=0;fullFor=0;}
-        const int more=queued>0;
         ReleaseSRWLockExclusive(&latestLock);
         if(late){av_frame_free(&late);InterlockedIncrement(&skipped);}
         if(!f)continue;
-        if(present(f)){InterlockedIncrement(&presented);sample(micros()-at);shownNow();if(more)SetEvent(fresh);}
+        turn=0;
+        if(present(f)){InterlockedIncrement(&presented);sample(micros()-at);shownNow();}
         else{
             fprintf(stderr,"GPU presentation failed, continuing with CPU copy\n");
             InterlockedIncrement(&fallbacks);
@@ -256,6 +279,7 @@ static DWORD WINAPI render(void *unused){
             InvalidateRect(win,NULL,TRUE);
         }
         av_frame_free(&f);
+        goto again;
     }
 }
 static void handOver(AVFrame *f){
@@ -268,6 +292,49 @@ static void handOver(AVFrame *f){
     ReleaseSRWLockExclusive(&latestLock);
     if(old){av_frame_free(&old);InterlockedIncrement(&skipped);}
     SetEvent(fresh);
+}
+
+/* 14.1: the driver may refuse a stream (hwaccel initialisation failed): FFmpeg
+   then decodes it on the processor. Such a frame used to go to GDI painting,
+   which the GPU window ignores, so the friend looked at nothing for the whole
+   game. It is now copied to an NV12 texture and shown like the others. */
+static AVFrame *lift(AVFrame *v){
+    static AVBufferRef *pool;
+    static struct SwsContext *conv;
+    static AVFrame *nv;
+    static int pw,ph;
+    const int w=v->width,h=v->height;
+    AVFrame *src=v;
+    if(!device||(w|h)&1)return NULL;
+    if(v->format!=AV_PIX_FMT_NV12){
+        conv=sws_getCachedContext(conv,w,h,v->format,w,h,AV_PIX_FMT_NV12,SWS_POINT,NULL,NULL,NULL);
+        if(!conv)return NULL;
+        if(!nv||nv->width!=w||nv->height!=h){
+            av_frame_free(&nv);
+            nv=av_frame_alloc();
+            if(!nv)return NULL;
+            nv->format=AV_PIX_FMT_NV12;nv->width=w;nv->height=h;
+            if(av_frame_get_buffer(nv,0)<0){av_frame_free(&nv);return NULL;}
+        }
+        if(sws_scale(conv,(const uint8_t *const *)v->data,v->linesize,0,h,nv->data,nv->linesize)!=h)return NULL;
+        src=nv;
+    }
+    if(!pool||pw!=w||ph!=h){
+        av_buffer_unref(&pool);
+        pool=av_hwframe_ctx_alloc(device);
+        if(!pool)return NULL;
+        AVHWFramesContext *c=(AVHWFramesContext*)pool->data;
+        c->format=AV_PIX_FMT_D3D11;c->sw_format=AV_PIX_FMT_NV12;c->width=w;c->height=h;
+        ((AVD3D11VAFramesContext*)c->hwctx)->BindFlags=D3D11_BIND_RENDER_TARGET; /* what a video processor input needs */
+        if(av_hwframe_ctx_init(pool)<0){av_buffer_unref(&pool);return NULL;}
+        pw=w;ph=h;
+    }
+    AVFrame *out=av_frame_alloc();
+    if(!out||av_hwframe_get_buffer(pool,out,0)<0||av_hwframe_transfer_data(out,src,0)<0){av_frame_free(&out);return NULL;}
+    out->colorspace=v->colorspace;
+    out->color_range=src==v?v->color_range:AVCOL_RANGE_MPEG; /* sws made it limited */
+    if(InterlockedIncrement(&lifted)==1){fprintf(stderr,"the video card refused this stream, the processor decodes it\n");fflush(stderr);}
+    return out;
 }
 
 static int input(void *unused,uint8_t *data,int size){
@@ -308,7 +375,9 @@ static DWORD WINAPI decode(void *unused){
             if(hw){
                 if(device)c->hw_device_ctx=av_buffer_ref(device);
                 else av_hwdevice_ctx_create(&c->hw_device_ctx,AV_HWDEVICE_TYPE_D3D11VA,NULL,NULL,0);
-                if(c->hw_device_ctx){c->get_format=choose;c->extra_hw_frames=3;}
+                /* 14.1: plain Baseline (NVENC's name for it) carries nothing a
+                   card cannot decode here, but FFmpeg refuses it by the name. */
+                if(c->hw_device_ctx){c->get_format=choose;c->extra_hw_frames=3;c->hwaccel_flags|=AV_HWACCEL_FLAG_ALLOW_PROFILE_MISMATCH|AV_HWACCEL_FLAG_IGNORE_LEVEL;}
             }
             if(avcodec_open2(c,codec,NULL)<0)return 5;
             stream=pkt->stream_index;
@@ -327,6 +396,18 @@ static DWORD WINAPI decode(void *unused){
                 handOver(f);
                 av_frame_unref(f);
                 continue;
+            }
+            if(gpu&&!gpuDead){
+                AVFrame *up=lift(f);
+                if(up){
+                    handOver(up);
+                    av_frame_free(&up);
+                    av_frame_unref(f);
+                    continue;
+                }
+                fprintf(stderr,"GPU presentation refused a processor frame, painting it\n");
+                InterlockedExchange(&gpuDead,1);InterlockedIncrement(&fallbacks);
+                SetEvent(fresh); /* the presenter gives the window back */
             }
             AVFrame *v=f;
             if(f->format==AV_PIX_FMT_D3D11){

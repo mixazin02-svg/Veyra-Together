@@ -16,6 +16,7 @@
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
 #include <libavutil/hwcontext.h>
+#include <libavutil/hwcontext_d3d11va.h>
 #include <libavutil/opt.h>
 #include <libavcodec/avcodec.h>
 
@@ -140,6 +141,9 @@ static AVFilterGraph *camGraph(AVBufferRef *dev,const Cam *s,int tw,int th,int f
     AVFilterContext *last=*src;
     const int scaled=tw!=(int)s->w||th!=(int)s->h;
     if(dev){
+        /* the video processor of scale_d3d11 reads textures made as render targets */
+        AVD3D11VADeviceContext *dx=((AVHWDeviceContext*)dev->data)->hwctx;
+        dx->BindFlags=scaled?D3D11_BIND_RENDER_TARGET:0;
         AVFilterContext *up=avfilter_graph_alloc_filter(g,avfilter_get_by_name("hwupload"),"upload");
         if(!up)goto bad;
         up->hw_device_ctx=av_buffer_ref(dev);
@@ -149,7 +153,9 @@ static AVFilterGraph *camGraph(AVBufferRef *dev,const Cam *s,int tw,int th,int f
             AVFilterContext *sc=avfilter_graph_alloc_filter(g,avfilter_get_by_name("scale_d3d11"),"scale");
             if(!sc)goto bad;
             sc->hw_device_ctx=av_buffer_ref(dev);
-            snprintf(args,sizeof(args),"width=%d:height=%d",tw,th);
+            /* 14.1: without a format scale_d3d11 refuses to start, and every
+               720p picture was made by the processor */
+            snprintf(args,sizeof(args),"width=%d:height=%d:format=nv12",tw,th);
             if(avfilter_init_str(sc,args)<0||avfilter_link(last,0,sc,0)<0)goto bad;
             last=sc;
         }
@@ -269,7 +275,7 @@ static int camera(DWORD owner,int h,int fps,int mb,int kind){
     const uint64_t interval=10000000ull/(uint64_t)fps;
     uint64_t first=0,lastTs=0,idle=GetTickCount();
     int64_t lastPts=-1;
-    int opened=0;
+    int opened=0,cpu=!strcmp(path,"cpu");
     for(;;){
         if(!in){
             in=av_frame_alloc();
@@ -281,7 +287,11 @@ static int camera(DWORD owner,int h,int fps,int mb,int kind){
         const int got=camRead(&cam,in,&ts,&written);
         if(got<0){fprintf(stderr,"virtual camera stopped\n");return 22;}
         if(!got){
-            if(GetTickCount()-idle>3000){fprintf(stderr,"virtual camera: no new frames\n");return 23;}
+            /* 14.1: another frame generation or upscaler makes Veyra build its
+               picture anew, about 3 s without a frame. That used to end the
+               game on both PCs. The bridge starts us again after a longer
+               break (pause.go). */
+            if(GetTickCount()-idle>8000){fprintf(stderr,"virtual camera: no new frames\n");return 23;}
             Sleep(1);continue;
         }
         idle=GetTickCount();
@@ -294,10 +304,23 @@ static int camera(DWORD owner,int h,int fps,int mb,int kind){
         in->pts=pts;
         const uint64_t age=now100()-written;
         const int64_t start=micros()-(int64_t)(age<10000000ull?age/10:0);
-        if(av_buffersrc_add_frame_flags(src,in,AV_BUFFERSRC_FLAG_PUSH)<0)return 24;
+        /* 14.1: a card that refuses to scale must not end the show: the
+           processor takes over, as when the filters are missing. */
+        AVFrame *spare=opened||cpu?NULL:av_frame_clone(in);
+        int ret=av_buffersrc_add_frame_flags(src,in,AV_BUFFERSRC_FLAG_PUSH);
         av_frame_free(&in);
-        int ret;
-        while((ret=av_buffersink_get_frame(sink,out))>=0){
+        if(ret>=0)ret=av_buffersink_get_frame(sink,out);
+        if(ret<0&&ret!=AVERROR(EAGAIN)&&spare){
+            fprintf(stderr,"D3D11 frames failed (%s), using CPU frames\n",av_err2str(ret));
+            cpu=1;
+            avfilter_graph_free(&g);
+            g=camGraph(NULL,&cam,tw,th,fps,&src,&sink);
+            if(!g)return 21;
+            ret=av_buffersrc_add_frame_flags(src,spare,AV_BUFFERSRC_FLAG_PUSH);
+            if(ret>=0)ret=av_buffersink_get_frame(sink,out);
+        }
+        av_frame_free(&spare);
+        for(;ret>=0;ret=av_buffersink_get_frame(sink,out)){
             if(!opened){
                 int e=openEncoder(&c,codec,out,0,kind);
                 if(e&&out->hw_frames_ctx){
@@ -305,9 +328,11 @@ static int camera(DWORD owner,int h,int fps,int mb,int kind){
                     fprintf(stderr,"NVENC D3D11 input failed (%d), using CPU frames\n",e);
                     av_frame_unref(out);
                     avfilter_graph_free(&g);
+                    cpu=1;
                     g=camGraph(NULL,&cam,tw,th,fps,&src,&sink);
                     if(!g)return 21;
                     NEW_CONTEXT();
+                    ret=AVERROR(EAGAIN);
                     break;
                 }
                 if(e)return e;
@@ -321,7 +346,31 @@ static int camera(DWORD owner,int h,int fps,int mb,int kind){
     }
 }
 
+/* 14.1: "scale": does this card make 720p out of a 1080p camera frame? The
+   same graph as a show uses, on any vendor; prints how it went. */
+static int scaleCheck(void){
+    Cam cam={0};cam.w=1920;cam.h=1080;
+    AVBufferRef *dev=NULL;
+    if(av_hwdevice_ctx_create(&dev,AV_HWDEVICE_TYPE_D3D11VA,NULL,NULL,0)<0){printf("no D3D11 video device\n");return 1;}
+    AVFilterContext *src=NULL,*sink=NULL;
+    AVFilterGraph *g=camGraph(dev,&cam,1280,720,60,&src,&sink);
+    if(!g){printf("the scaling graph did not start\n");return 2;}
+    AVFrame *in=av_frame_alloc(),*out=av_frame_alloc();
+    if(!in||!out)return 6;
+    in->format=AV_PIX_FMT_NV12;in->width=1920;in->height=1080;
+    if(av_frame_get_buffer(in,32)<0)return 6;
+    memset(in->data[0],120,(size_t)in->linesize[0]*1080);
+    memset(in->data[1],128,(size_t)in->linesize[1]*540);
+    in->pts=0;
+    int ret=av_buffersrc_add_frame_flags(src,in,AV_BUFFERSRC_FLAG_PUSH);
+    if(ret>=0)ret=av_buffersink_get_frame(sink,out);
+    if(ret<0){printf("scaling failed: %s\n",av_err2str(ret));return 3;}
+    printf("scaled to %dx%d on the card\n",out->width,out->height);
+    return out->width==1280&&out->height==720&&out->format==AV_PIX_FMT_D3D11?0:4;
+}
+
 int main(int argc,char **argv){
+    if(argc==2&&!strcmp(argv[1],"scale"))return scaleCheck();
     if(argc!=6)return 2;
     const int test=!strcmp(argv[1],"test");
     const int vcam=!strncmp(argv[1],"vcam:",5);

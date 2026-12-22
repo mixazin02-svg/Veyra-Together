@@ -67,6 +67,7 @@ type ownerState struct {
 	Height     int     `json:"height"`
 	Bitrate    int     `json:"bitrate"`
 	Source     string  `json:"source"`   // frame (Veyra engine frame) or window
+	Paused     bool    `json:"paused"`   // 14.1: Veyra gives no frames now, the game goes on after it (pause.go)
 	FellBack   bool    `json:"fellBack"` // 13.0: "frame" was chosen, the window is shown
 	Available  bool    `json:"available"`
 	Version    string  `json:"version"`
@@ -959,11 +960,21 @@ func (o *nativeOwner) session(ctx context.Context, run uint64, cfg ownerConfig, 
 		}
 		if s.done != "" {
 			if s.failed {
+				s.flush()
 				return fail(s.done)
 			}
 			o.finish(run, s.done, false)
 			return nil
 		}
+	}
+}
+
+// flush (14.1) lets the last message ("failed") reach the friend before the
+// connection closes. Without it he read «Связь с другом потеряна.» and his PC
+// kept calling back.
+func (s *ownerSession) flush() {
+	if s.open {
+		time.Sleep(150 * time.Millisecond)
 	}
 }
 
@@ -1376,6 +1387,7 @@ func (s *ownerSession) startVideo() {
 		return
 	}
 	s.vt6 = "connecting"
+	s.o.updateRun(s.run, func(x *ownerState) { x.Paused = false })
 	fps := s.cfg.FPS
 	if fps == 0 {
 		fps = 60
@@ -1425,7 +1437,13 @@ func (s *ownerSession) startVideo() {
 				s.done, s.failed = msg, true
 				return
 			}
+			if v, ok := m["paused"].(bool); ok {
+				s.send(map[string]any{"vt6": "pause", "on": v})
+			}
 			s.o.updateRun(s.run, func(x *ownerState) {
+				if v, ok := m["paused"].(bool); ok {
+					x.Paused = v
+				}
 				if v, ok := m["rate"].(float64); ok {
 					x.Rate = v
 				}

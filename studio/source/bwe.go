@@ -66,6 +66,7 @@ type bweGroup struct {
 
 type bweRecv struct {
 	at   int64 // arrival, µs
+	sent int64 // 14.1: when it left, ns
 	size uint32
 }
 
@@ -113,6 +114,7 @@ type bweWatch struct {
 	lastUpdate time.Time
 	lastDrop   time.Time
 	fellAt     time.Time
+	light      bool // 14.1: the last fall came while little was being sent
 }
 
 func newBWE(mbps int) *bweWatch {
@@ -280,7 +282,7 @@ func (w *bweWatch) roundTrip() time.Duration {
 // received groups packets by send time and feeds the trendline.
 func (w *bweWatch) received(p bweSent, arrival int64) {
 	if len(w.recv) < cap(w.recv) {
-		w.recv = append(w.recv, bweRecv{at: arrival, size: p.size})
+		w.recv = append(w.recv, bweRecv{at: arrival, sent: p.at, size: p.size})
 	}
 	if !w.groupOn {
 		w.group, w.groupOn = bweGroup{first: p.at, last: p.at, arrival: arrival}, true
@@ -388,7 +390,7 @@ func (w *bweWatch) detect(dtMs float64) {
 // overuse (at most every 200 ms), hold on underuse, +8% a second otherwise,
 // never more than 1.5 times what arrived; heavy loss lowers it too.
 func (w *bweWatch) control(now time.Time) {
-	rate := 0.0 // received over the last half second of arrivals, bit/s
+	rate, left := 0.0, 0.0 // received over the last half second of arrivals, bit/s, and how fast that was sent
 	if n := len(w.recv); n > 1 {
 		end := w.recv[n-1].at
 		i := 0
@@ -402,6 +404,11 @@ func (w *bweWatch) control(now time.Time) {
 				bytes += uint64(r.size)
 			}
 			rate = float64(bytes*8) / (float64(span) / 1e6)
+			first, last := w.recv[0].sent, w.recv[0].sent
+			for _, r := range w.recv {
+				first, last = min(first, r.sent), max(last, r.sent)
+			}
+			left = float64(bytes*8) / (max(float64(last-first)/1e9, 0.05))
 		}
 	}
 	if rate > 0 {
@@ -423,11 +430,21 @@ func (w *bweWatch) control(now time.Time) {
 	carried := 0.85 * rate * (1 - min(w.lossEMA, 0.5))
 	switch {
 	case w.usage == 1 && rate > 0 && now.Sub(w.lastDrop) >= 200*time.Millisecond:
+		// 14.1: a quiet scene, 30 frames where 60 were chosen, or an encoder
+		// starting again sends far less than the estimate. What arrived then
+		// says nothing about the path, and one hiccup of the Wi-Fi took
+		// 12 Mbit/s down to 3. A step at a time instead: a path that did get
+		// narrower is still followed within a second.
+		w.light = left < 0.7*w.est && w.lossEMA < 0.02
+		if w.light {
+			carried = max(carried, 0.85*w.est)
+		}
 		w.est = min(w.est, carried)
 		w.lastDrop = now
 	case w.lossEMA > 0.1 && now.Sub(w.lastDrop) >= 300*time.Millisecond:
 		// 13.2: not below what demonstrably arrives. Loss kept multiplying the
 		// estimate down to 1 Mbit/s on a path that carried 5.
+		w.light = false
 		w.est = max(w.est*(1-0.5*w.lossEMA), min(w.est, carried))
 		w.lastDrop = now
 	case w.usage == 0 && w.lossEMA < 0.02:
@@ -489,6 +506,7 @@ func (w *bweWatch) sample(now time.Time) netSample {
 		s.got, s.rtt = w.arriving(), w.roundTrip()
 		w.mu.Lock()
 		s.dropping = w.lossEMA > 0.03
+		s.light = w.light
 		w.mu.Unlock()
 	}
 	return s
@@ -514,7 +532,7 @@ func (w *bweWatch) arriving() int {
 const (
 	bweProbeTime = 300 * time.Millisecond
 	bweProbeWait = 600 * time.Millisecond // for the last feedback
-	bweProbeMax  = 60                     // Mbit/s: padding is small, mind the packet rate
+	bweProbeMax  = 30                     // Mbit/s: padding is small, 14000 packets a second already (14.1: was 60)
 	bwePadding   = 255
 
 	// 13.2: the friend waits for a resend up to 200 ms (lossWait).
@@ -536,7 +554,8 @@ func (w *bweWatch) on() bool { return w != nil && w.twcc.Load() }
 
 // probe sends padding at mbps for bweProbeTime through pad (a track's
 // GeneratePadding) and returns the rate that arrived, Mbit/s, and the share
-// lost; 0 when no feedback came back.
+// lost; 0 when no feedback came back. 14.1: a share of 1 says that much of it
+// went unreported, so the rate is only what surely arrived.
 func (w *bweWatch) probe(ctx context.Context, pad func(uint32) error, mbps int) (float64, float64) {
 	mbps = min(max(mbps, 1), bweProbeMax)
 	w.mu.Lock()
@@ -587,9 +606,15 @@ func (w *bweWatch) probe(ctx context.Context, pad func(uint32) error, mbps int) 
 		return 0, 0
 	}
 	// Feedback that left out much of the probe (packets reordered by heavy
-	// jitter can go unreported) would understate the path: no answer then.
+	// jitter, or the end of it lost) understates the path. 14.1: that used to
+	// count as no answer, and the picture started at the full rate on a path
+	// that had just choked on it.
 	if (w.probeGot+w.probeLost)*10 < sent*9 {
-		return 0, 0
+		got := float64(w.probeBytes*8) / float64(span)
+		w.lossEMA, w.got, w.lost, w.first, w.dry = 0, 0, 0, 0, 0
+		w.usage, w.overMs, w.overCount, w.nPoints = 0, 0, 0, 0
+		w.fellAt = time.Time{}
+		return got, 1
 	}
 	// 13.2: the probe measured the path better than the estimate, which only
 	// saw the probe's own overflow and lowered the rate two seconds later.
@@ -605,17 +630,19 @@ func (w *bweWatch) probe(ctx context.Context, pad func(uint32) error, mbps int) 
 
 // probeStart picks the starting rate from a probe at want Mbit/s: the path
 // carried less than 90% of it (or lost more than 10%) → 85% of what arrived,
-// never below 3; otherwise want. got 0 (no answer) keeps want. The share
+// never below 3; otherwise want, at most a third above the probe (the rate
+// climbs from there within seconds). 14.1: without an answer, or with half of
+// one (lost 1), half of want but not below 15 or what arrived. The share
 // lost does not lower it further: a probe above the path overflows the
 // bottleneck's buffer, so its loss says how far above, not that the path is
 // lossy (the receiver reports judge that).
 func probeStart(want int, got, lost float64) int {
-	if got <= 0 {
-		return want
+	if got <= 0 || lost >= 1 {
+		return min(want, max(want/2, 15, int(got*0.85)))
 	}
 	probe := float64(min(max(want+want/4, 1), bweProbeMax))
 	if got >= 0.9*probe && lost <= 0.1 {
-		return want
+		return min(want, max(int(probe*4/3), want*4/5))
 	}
 	return min(want, max(3, int(got*0.85)))
 }

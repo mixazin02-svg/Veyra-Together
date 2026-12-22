@@ -155,6 +155,13 @@ Rectangle {
             else veyra.virtualCameraEnabled = true
         } catch (e) {}
     }
+    // 14.1: Veyra's own «60→30» (DedupModeRow.qml) drops every second frame. Right
+    // for a console game of 30 frames, half the picture for the friend otherwise.
+    readonly property bool halfRate: {
+        try { return typeof veyra !== "undefined" && !!veyra && (Number(veyra.contentRate) === 5 || Number(veyra.contentRate) === 6) } catch (e) { return false }
+    }
+    property bool halfRateKeep: false // "the game has 30 frames": not again until Veyra restarts
+    function fullRate() { try { veyra.contentRate = 0 } catch (e) {} }
     // 11.0 Zero Copy: a Veyra with the Together stream encodes the frame itself;
     // the camera is turned on only when the owner side asks for it (ow.camera).
     property int engineStream: -1
