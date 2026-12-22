@@ -56,7 +56,7 @@ Rectangle {
             spacing: 6
             // who holds the gamepad
             Rectangle {
-                implicitWidth: who.implicitWidth + 24; implicitHeight: 34; radius: 11
+                implicitWidth: who.implicitWidth + 28; implicitHeight: 34; radius: 17
                 color: hub.gs.armed ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.16) : hub.raised
                 Row {
                     id: who
@@ -85,7 +85,7 @@ Rectangle {
             Btn { objectName: "stageUp"; visible: bar.roomy; flat: true; implicitHeight: 36; text: "+"; Accessible.name: hub.tr("Попросить картинку лучше"); ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: hub.tr("Попросить картинку лучше"); onClicked: hub.guestCall({ op: "quality", dir: "up" }) }
             IconBtn { objectName: "stageHide"; glyph: hub.barHidden ? "expand" : "shrink"; tip: hub.barHidden ? hub.tr("Закрепить панель") : hub.tr("Скрыть панель"); onClicked: { hub.barHidden = !hub.barHidden; bar.peek = false } }
             IconBtn { glyph: "sliders"; tip: hub.tr("Подробности и настройки"); onClicked: hub.details = true }
-            Btn { objectName: "stageEnd"; Layout.leftMargin: 4; danger: true; implicitHeight: 36; glyph: "x"; text: hub.tr("Завершить"); onClicked: hub.guestCall({ op: "stop" }) }
+            EndBtn { objectName: "stageEnd"; Layout.leftMargin: 4; tall: 36; onEnded: hub.guestCall({ op: "stop" }) }
         }
     }
 }

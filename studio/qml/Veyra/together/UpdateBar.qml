@@ -8,16 +8,15 @@ Card {
     id: updateBar
     objectName: "updateBar"
     readonly property string phase: hub.up.state.phase
-    visible: (hub.section === "home" || hub.section === "updates") && !hub.guestLive && (phase === "ready" || hub.upBusy || !!hub.up.latest)
+    visible: hub.section === "home" && !hub.guestLive && (phase === "ready" || hub.upBusy || !!hub.up.latest)
     Layout.fillWidth: true
     Layout.preferredHeight: 70
-    radius: 20
-    wash: hub.mint; washed: 0.1
+    wash: hub.violet; washed: hub.light ? 0.16 : 0.1
     RowLayout {
         anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 14; spacing: 14
         Item {
             implicitWidth: 22; implicitHeight: 22
-            NavIcon { anchors.centerIn: parent; visible: updateBar.phase !== "ready"; name: "updates"; color: hub.mintInk }
+            NavIcon { anchors.centerIn: parent; visible: updateBar.phase !== "ready"; name: "updates"; color: hub.violetInk }
             // 11.2: installed: a tick draws itself in a ring
             Canvas {
                 id: tick
@@ -69,7 +68,7 @@ Card {
                 width: parent.width; height: 4; radius: 2; color: hub.line
                 Rectangle {
                     id: fill
-                    height: 4; radius: 2; color: hub.mint; clip: true
+                    height: 4; radius: 2; color: hub.violetInk; clip: true
                     width: hub.up.state.total ? parent.width * hub.up.state.got / hub.up.state.total : 0
                     Behavior on width { enabled: hub.motion; NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
                     // 11.2: a glint runs along the filled part

@@ -32,6 +32,8 @@ Canvas {
         case "friends":
             ring(7.5, 7, 2.8); c.beginPath(); c.arc(7.5, 17, 5, Math.PI, 0); c.stroke()
             ring(14, 6.5, 2.2); c.beginPath(); c.arc(14.5, 15, 3.8, Math.PI * 1.15, 0); c.stroke(); break
+        case "person":
+            ring(10, 6.8, 3.2); c.beginPath(); c.arc(10, 18, 6.2, Math.PI * 1.02, -Math.PI * 0.02); c.stroke(); break
         case "devices":
             box(2.5, 3.5, 15, 9); line([7, 16.5, 13, 16.5]); line([10, 12.5, 10, 16.5]); break
         case "pad":
@@ -82,6 +84,10 @@ Canvas {
             line([5.2, 5.2, 14.8, 14.8]); line([14.8, 5.2, 5.2, 14.8]); break
         case "right":
             line([4, 10, 16, 10]); line([11, 5, 16, 10, 11, 15]); break
+        case "left":
+            line([16, 10, 4, 10]); line([9, 5, 4, 10, 9, 15]); break
+        case "chevron":
+            line([8, 5.5, 12.5, 10, 8, 14.5]); break
         case "plus":
             line([10, 4.5, 10, 15.5]); line([4.5, 10, 15.5, 10]); break
         case "copy":

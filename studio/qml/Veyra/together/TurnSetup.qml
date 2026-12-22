@@ -25,13 +25,13 @@ Column {
         visible: !ts.label || editing
         width: parent.width; spacing: 9
         Choice { options: [{ v: "metered", t: "Metered" }, { v: "custom", t: hub.tr("Свой TURN") }]; current: turnForm.kind; onPicked: v => turnForm.kind = v }
-        Field { id: turnProject; visible: turnForm.kind === "metered"; placeholderText: hub.tr("Имя приложения или имя.metered.live") }
-        Field { id: turnKey; visible: turnForm.kind === "metered"; placeholderText: "TURN API Key"; echoMode: TextInput.Password }
-        Field { id: turnUrl; visible: turnForm.kind === "custom"; placeholderText: "turns:relay.example.org:443?transport=tcp" }
+        Field { id: turnProject; width: parent.width; visible: turnForm.kind === "metered"; placeholderText: hub.tr("Имя приложения или имя.metered.live") }
+        Field { id: turnKey; width: parent.width; visible: turnForm.kind === "metered"; placeholderText: "TURN API Key"; echoMode: TextInput.Password }
+        Field { id: turnUrl; width: parent.width; visible: turnForm.kind === "custom"; placeholderText: "turns:relay.example.org:443?transport=tcp" }
         Row {
             visible: turnForm.kind === "custom"; width: parent.width; spacing: 9
-            Field { id: turnUser; width: (parent.width - 6) / 2; placeholderText: hub.tr("Логин") }
-            Field { id: turnPass; width: (parent.width - 6) / 2; placeholderText: hub.tr("Пароль"); echoMode: TextInput.Password }
+            Field { id: turnUser; width: (parent.width - 9) / 2; placeholderText: hub.tr("Логин") }
+            Field { id: turnPass; width: (parent.width - 9) / 2; placeholderText: hub.tr("Пароль"); echoMode: TextInput.Password }
         }
         Btn {
             implicitHeight: 38; glyph: "check"; text: hub.tr("Сохранить")

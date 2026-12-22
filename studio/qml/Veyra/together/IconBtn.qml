@@ -8,7 +8,8 @@ AbstractButton {
     property string glyph
     property string tip
     property bool on: false
-    property color tint: ib.on ? hub.onAccent : ib.hovered ? hub.ink : hub.sub
+    property bool solid: false // stands on a surface of its own
+    property color tint: ib.on ? hub.bg : ib.hovered ? hub.ink : hub.sub
     implicitWidth: 38; implicitHeight: 38
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
@@ -17,10 +18,10 @@ AbstractButton {
     scale: ib.down && hub.motion ? 0.92 : 1
     Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 110 } }
     background: Rectangle {
-        radius: 12
+        radius: height / 2
         opacity: ib.enabled ? 1 : 0.5
-        color: ib.on ? hub.accent : ib.hovered ? hub.raised : Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0)
-        border.color: ib.visualFocus ? hub.mint : "transparent"
+        color: ib.on ? hub.ink : ib.hovered ? (ib.solid ? hub.lift : hub.raised) : ib.solid ? (hub.light ? "#ffffff" : hub.raised) : Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0)
+        border.color: ib.visualFocus ? hub.mintInk : "transparent"
         border.width: ib.visualFocus ? 2 : 0
         Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } }
     }

@@ -7,63 +7,59 @@ import QtQuick.Window
 import ".."
 // 11.0: "Устройства": gamepads of this PC and how often the guest sends them
 ColumnLayout {
-    spacing: 16
-    SectionCard {
+    spacing: 26
+    SetGroup {
         objectName: "devPads"
-        glyph: "pad"; title: hub.tr("Геймпады")
-        hint: hub.tr("Геймпады, которые видит этот ПК. Гость отправляет владельцу выбранный.")
-        LabelText {
+        title: hub.tr("Геймпады")
+        note: hub.tr("Геймпады, которые видит этот ПК. Гость отправляет владельцу выбранный.")
+        SetRow {
             visible: !(hub.gs.pads || []).length
-            width: parent.width; wrapMode: Text.Wrap; color: hub.sub
-            text: hub.tr("Геймпад не найден. Подключите его по USB или Bluetooth.")
+            label: hub.tr("Геймпад не найден"); hint: hub.tr("Подключите его по USB или Bluetooth.")
+            NavIcon { name: "pad"; width: 26; height: 26; color: hub.dim }
         }
         Repeater {
             model: hub.gs.pads || []
-            Rectangle {
+            SetRow {
+                id: padRow
                 readonly property bool chosen: hub.gs.slot === modelData.slot || (hub.gs.slot < 0 && index === 0)
-                width: parent.width; height: 52; radius: 18
-                color: chosen ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.25 : 0.11) : hub.raised
-                border.color: chosen ? hub.mintInk : hub.hair; border.width: chosen ? 1.5 : 1
-                RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 8; spacing: 10
-                    NavIcon { name: "pad"; color: parent.parent.chosen ? hub.mintInk : hub.sub }
-                    LabelText { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.name || hub.tr("Геймпад") }
-                    LabelText { visible: parent.parent.chosen; text: hub.tr("выбран"); color: hub.dim; font.pixelSize: 12; font.weight: Font.DemiBold }
-                    Btn { visible: !parent.parent.chosen; flat: true; implicitHeight: 32; text: hub.tr("Выбрать"); onClicked: hub.guestCall({ op: "slot", slot: modelData.slot }) }
-                }
+                label: modelData.name || hub.tr("Геймпад"); hint: chosen ? hub.tr("С ним вы играете у друга") : ""
+                Btn { implicitHeight: 38; glyph: padRow.chosen ? "check" : ""; flat: padRow.chosen; enabled: !padRow.chosen; tint: padRow.chosen ? hub.mintInk : hub.ink; text: padRow.chosen ? hub.tr("выбран") : hub.tr("Выбрать"); onClicked: hub.guestCall({ op: "slot", slot: modelData.slot }) }
             }
         }
-        Row {
-            spacing: 8
-            Btn { glyph: "gamepad"; text: hub.tr("Проверить геймпад"); onClicked: hub.go("pad") }
-            Btn { flat: true; glyph: "gamepad"; text: hub.tr("Тест вибрации"); enabled: !!(hub.gs.pads || []).length; onClicked: hub.guestCall({ op: "rumble" }) }
+        SetRow {
+            label: hub.tr("Вибрация")
+            Btn { implicitHeight: 38; text: hub.tr("Тест вибрации"); enabled: !!(hub.gs.pads || []).length; onClicked: hub.guestCall({ op: "rumble" }) }
         }
     }
-    SectionCard {
+    SetGroup {
         objectName: "devRate"
-        glyph: "clock"; title: hub.tr("Частота ввода")
-        hint: hub.tr("Как часто гость отправляет состояние геймпада. Авто: 500 Гц при пинге до 10 мс, иначе 250 Гц. Чем выше частота, тем свежее ввод, но больше пакетов.")
+        title: hub.tr("Частота ввода")
+        note: hub.tr("Как часто гость отправляет состояние геймпада. Авто: 500 Гц при пинге до 10 мс, иначе 250 Гц. Чем выше частота, тем свежее ввод, но больше пакетов.") + " " + hub.tr("Если ввод перестанет приходить, владелец сам отпустит все кнопки и стики через 0,3 секунды.")
         Choice {
             label: hub.tr("Гц")
             options: [{ v: 0, t: hub.tr("Авто") }, { v: 125, t: "125" }, { v: 250, t: "250" }, { v: 500, t: "500" }, { v: 1000, t: "1000" }]
             current: hub.gs.inRate || 0
             onPicked: v => hub.guestCall({ op: "input-rate", rate: v })
         }
-        LabelText {
-            width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
-            text: hub.tr("Если ввод перестанет приходить, владелец сам отпустит все кнопки и стики через 0,3 секунды.")
-        }
     }
-    SectionCard {
-        glyph: "video"; title: hub.tr("Консоль и захват")
-        hint: hub.tr("Источник видео для владельца и подключение Xbox.")
-        Flow {
-            width: parent.width; spacing: 8
-            Btn { glyph: "video"; highlight: !veyra.hasSource; text: veyra.hasSource ? hub.tr("Сменить карту") : hub.tr("Карта захвата"); onClicked: veyra.openCaptureDialog() }
-            Btn { glyph: "gamepad"; text: "Xbox V2"; onClicked: veyra.openXboxDialog() }
-            Btn { flat: true; glyph: "folder"; text: hub.tr("Файл"); onClicked: veyra.openFileDialog() }
-            Btn { flat: true; glyph: "monitor"; text: hub.tr("Захват экрана"); onClicked: veyra.openScreenCaptureDialog() }
-            Btn { flat: true; glyph: "layers"; text: hub.tr("Все источники"); onClicked: hub.classic() }
+    SetGroup {
+        title: hub.tr("Консоль и захват")
+        note: hub.tr("Источник видео для владельца и подключение Xbox.")
+        SetRow {
+            id: card
+            readonly property bool has: !!veyra && !!veyra.hasSource // null for a moment while Veyra closes
+            label: hub.tr("Карта захвата"); hint: has ? hub.tr("Картинка с консоли уже выбрана.") : hub.tr("Выберите, откуда Veyra берёт картинку консоли.")
+            Btn { implicitHeight: 38; highlight: !card.has; text: card.has ? hub.tr("Сменить") : hub.tr("Выбрать"); onClicked: veyra.openCaptureDialog() }
+        }
+        SetRow {
+            label: "Xbox V2"; hint: hub.tr("Через него друг управляет консолью.")
+            Btn { implicitHeight: 38; text: hub.tr("Открыть"); onClicked: veyra.openXboxDialog() }
+        }
+        SetRow {
+            label: hub.tr("Другой источник")
+            Btn { implicitHeight: 38; text: hub.tr("Файл"); onClicked: veyra.openFileDialog() }
+            Btn { implicitHeight: 38; text: hub.tr("Захват экрана"); onClicked: veyra.openScreenCaptureDialog() }
+            Btn { implicitHeight: 38; text: hub.tr("Все источники"); onClicked: hub.classic() }
         }
     }
 }

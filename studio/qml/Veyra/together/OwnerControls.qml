@@ -16,26 +16,25 @@ Column {
     // 13.0: 120 needs Veyra giving 120 frames (frame generation) and a fast line; the friend sees "Показано" in F3
     LabelText { visible: hub.ownFps === 120; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim; text: hub.tr("120 к/с — опыт: имеет смысл, если Veyra сама выдаёт 120 кадров (генерация кадров) и у друга монитор 120 Гц. Если Veyra даёт 60, уйдёт 60. Сколько кадров друг реально видит — в его F3 и в «Диагностике».") }
     Fold {
-        id: more
+        id: more; gap: 10
         objectName: "ownMore"
         width: parent.width
         title: hub.tr("Точные настройки")
         note: hub.ownHeight + "p" + hub.ownFps + " · " + hub.ownRate + hub.tr(" Мбит/с") + " · " + (hub.ownCodec === "auto" ? hub.tr("кодек сам") : hub.ownCodec === "av1" ? "AV1" : hub.ownCodec === "hevc" ? "H.265" : "H.264")
         Choice { objectName: "ownHeight"; label: hub.tr("Разрешение"); options: [{ v: 720, t: "720p" }, { v: 1080, t: "1080p" }, { v: 1440, t: "1440p" }]; current: hub.ownHeight; onPicked: v => { hub.ownHeight = v; hub.ownSet() } }
         Choice { objectName: "ownFps"; label: hub.tr("Кадров/с"); options: [{ v: 30, t: "30" }, { v: 60, t: "60" }, { v: 120, t: hub.tr("120 · опыт") }]; current: hub.ownFps; onPicked: v => { hub.ownFps = v; hub.ownSet() } }
-        Item {
-            width: parent.width; height: 38
-            LabelText { text: hub.tr("Мбит/с"); color: hub.dim; font.pixelSize: 13; width: 118; anchors.verticalCenter: parent.verticalCenter }
+        SetRow {
+            label: hub.tr("Мбит/с")
             StudioSlider {
                 id: rate
                 objectName: "ownRate"
-                anchors { left: parent.left; leftMargin: 130; right: rateNow.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                width: 210; anchors.verticalCenter: parent.verticalCenter
                 from: 3; to: 60; stepSize: 1
                 value: hub.ownRate
                 onMoved: { hub.ownRate = Math.round(value); rateSend.restart() }
                 Accessible.name: hub.tr("Мбит/с")
             }
-            LabelText { id: rateNow; anchors { right: parent.right; verticalCenter: parent.verticalCenter } horizontalAlignment: Text.AlignRight; text: hub.ownRate; font.pixelSize: 15; font.weight: Font.DemiBold; width: 26 }
+            LabelText { anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; text: hub.ownRate; font.pixelSize: 15; font.weight: Font.DemiBold; width: 26 }
         }
         Choice { objectName: "ownAuto"; label: hub.tr("Плохая сеть"); options: [{ v: true, t: hub.tr("Снижать качество") }, { v: false, t: hub.tr("Не снижать") }]; current: hub.ownAuto; onPicked: v => { hub.ownAuto = v; hub.ownSet() } }
         // the guest's wait for a lost packet before it asks for a new keyframe (rtpguest.go lossWait)

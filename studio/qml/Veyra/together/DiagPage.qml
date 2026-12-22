@@ -16,15 +16,15 @@ ColumnLayout {
     SectionCard {
         objectName: "diagNone"
         visible: !diag.asGuest && !diag.asOwner
-        glyph: "diag"; title: hub.tr("Сеанса нет")
+        title: hub.tr("Сеанса нет")
         hint: hub.tr("Цифры появятся, когда начнётся показ: маршрут, пинг, кадры, скорость и ввод.")
-        Btn { glyph: "play"; text: hub.tr("Совместная игра"); onClicked: hub.go("play") }
+        Btn { glyph: "play"; text: hub.tr("Играть"); onClicked: hub.openMenu("home") }
     }
     CheckCard { visible: !diag.asGuest && !diag.asOwner }
     SectionCard {
         objectName: "diagGuest"
         visible: diag.asGuest
-        glyph: "diag"; title: hub.tr("Вы в гостях")
+        title: hub.tr("Вы в гостях")
         hint: hub.tr("Пинг — путь по сети туда и обратно. Задержка самой игры и экрана в него не входит.")
         Note { objectName: "diagGuestVerdict"; visible: !!g.verdict; kind: hub.verdictSide(g.verdict) === "fine" ? "good" : "warn"; title: hub.trGo(g.verdict || "") }
         StatGroup {
@@ -100,7 +100,7 @@ ColumnLayout {
     SectionCard {
         objectName: "diagOwner"
         visible: diag.asOwner
-        glyph: "diag"; title: hub.tr("Вы показываете")
+        title: hub.tr("Вы показываете")
         Note { objectName: "diagOwnerVerdict"; visible: !!o.verdict && o.phase === "live"; kind: hub.verdictSide(o.verdict) === "fine" ? "good" : "warn"; title: hub.trGo(o.verdict || "") }
         StatGroup {
             title: hub.tr("Сеть"); glyph: "net"
@@ -141,7 +141,7 @@ ColumnLayout {
     }
     SectionCard {
         objectName: "diagReport"
-        glyph: "report"; tint: hub.violetInk; title: hub.tr("Что-то не так?")
+        title: hub.tr("Что-то не так?")
         hint: hub.tr("Отчёт соберёт в один файл цифры и события этого ПК. Кодов, ключей и паролей в нём нет. Лучше всего сделать его сразу после плохой игры и на обоих ПК.")
         Flow {
             width: parent.width; spacing: 9

@@ -13,17 +13,18 @@ ColumnLayout {
     spacing: 10
     readonly property var calls: hub.fr.calls || []
     readonly property var requests: hub.fr.requests || []
-    visible: hub.nativeGuest && !hub.sessionUp && (calls.length > 0 || requests.length > 0)
+    // 14.0: on the start page the friend who calls stands in the middle already
+    readonly property bool staged: hub.section === "home" && calls.length < 2
+    visible: hub.nativeGuest && !hub.sessionUp && (!staged && calls.length > 0 || requests.length > 0)
     Repeater {
         model: cb.calls
         Card {
             id: bar
             objectName: "callBar"
             Layout.fillWidth: true
-            Layout.preferredHeight: 80
-            radius: 22
+            Layout.preferredHeight: 84
+            visible: !cb.staged
             wash: hub.mint; washed: hub.light ? 0.3 : 0.16
-            border.color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.4)
             readonly property bool host: modelData.kind === "host"
             opacity: 0
             transform: Translate { id: drop; y: -10 }
@@ -53,7 +54,7 @@ ColumnLayout {
                 }
                 Btn {
                     objectName: bar.host ? "callJoin" : "callShow"
-                    highlight: true; implicitHeight: 42
+                    live: true; implicitHeight: 44
                     glyph: bar.host ? "right" : "cast"
                     text: bar.host ? hub.tr("Подключиться") : hub.tr("Позвать")
                     onClicked: bar.host ? hub.friendJoin(modelData.id) : hub.friendShow(modelData.id)
@@ -68,7 +69,6 @@ ColumnLayout {
             objectName: "requestBar"
             Layout.fillWidth: true
             Layout.preferredHeight: 72
-            radius: 22
             wash: hub.violet; washed: hub.light ? 0.2 : 0.12
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 18; anchors.rightMargin: 16; spacing: 14

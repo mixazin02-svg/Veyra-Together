@@ -8,6 +8,7 @@ Column {
     property string title
     property string note // what is chosen now, while it is closed
     property bool open: false
+    property int gap: 12
     default property alias content: inner.data
     spacing: 0
     AbstractButton {
@@ -16,7 +17,7 @@ Column {
         hoverEnabled: true
         Accessible.name: fold.title
         onClicked: fold.open = !fold.open
-        background: Rectangle { radius: 12; color: head.hovered ? hub.raised : "transparent"; border.width: head.visualFocus ? 2 : 0; border.color: hub.mint; anchors.leftMargin: -10; anchors.rightMargin: -10; anchors.fill: parent }
+        background: Rectangle { radius: 14; color: head.hovered ? hub.raised : "transparent"; border.width: head.visualFocus ? 2 : 0; border.color: hub.mintInk; anchors.leftMargin: -10; anchors.rightMargin: -10; anchors.fill: parent }
         contentItem: Item {
             LabelText { id: t; anchors.verticalCenter: parent.verticalCenter; text: fold.title; font.weight: Font.DemiBold }
             LabelText { anchors { left: t.right; leftMargin: 12; right: chev.left; rightMargin: 10; verticalCenter: parent.verticalCenter } horizontalAlignment: Text.AlignRight; text: fold.open ? "" : fold.note; color: hub.dim; font.pixelSize: 13 }
@@ -34,6 +35,6 @@ Column {
         height: fold.open ? inner.implicitHeight + 10 : 0
         visible: height > 0
         Behavior on height { enabled: hub.motion; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-        Column { id: inner; y: 10; width: parent.width; spacing: 12; opacity: fold.open ? 1 : 0; Behavior on opacity { enabled: hub.motion; NumberAnimation { duration: 220 } } }
+        Column { id: inner; y: 10; width: parent.width; spacing: fold.gap; opacity: fold.open ? 1 : 0; Behavior on opacity { enabled: hub.motion; NumberAnimation { duration: 220 } } }
     }
 }

@@ -7,10 +7,12 @@ import QtQuick.Window
 import ".."
 // 11.0: "Видео и звук": what the owner sends, what the guest hears, the Veyra picture
 ColumnLayout {
-    spacing: 16
-    SectionCard {
-        glyph: "devices"; tint: hub.violetInk; title: hub.tr("Когда вы в гостях")
-        hint: hub.tr("Как этот ПК показывает игру друга.")
+    spacing: 26
+    SetGroup {
+        title: hub.tr("Когда вы в гостях")
+        note: hub.tr("Как этот ПК показывает игру друга.") + " "
+            + (smoothShow.on ? (hub.en ? "Smooth: up to two frames wait and leave one per screen refresh, so a network burst no longer skips frames. About one frame more delay. GPU decoder only." : "Плавнее: до двух кадров ждут и выходят по одному на обновление экрана, рывки сети не съедают кадры. Задержка — примерно на кадр больше. Только с декодером GPU.") + " " : "")
+            + (hub.guestLive ? (hub.en ? "Takes effect from the next connection." : "Действует со следующего подключения.") : "")
         Choice { label: hub.en ? "Decoder" : "Декодер"; enabled: !hub.guestLive; options: [{v:true,t:"GPU · AV1 / HEVC / AVC"},{v:false,t:"CPU · AVC"}]; current: hub.gpuPlayback; onPicked: v => hub.gpuPlayback = v }
         // 13.0: VTPlay shows one frame per screen refresh instead of the newest at once.
         Choice {
@@ -23,47 +25,37 @@ ColumnLayout {
             current: on
             onPicked: v => { if (hub.studioAction({op:"smooth-save",smooth:v}).ok) on = v }
         }
-        LabelText {
-            width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
-            visible: smoothShow.on || hub.guestLive
-            text: (smoothShow.on ? (hub.en ? "Smooth: up to two frames wait and leave one per screen refresh, so a network burst no longer skips frames. About one frame more delay. GPU decoder only." : "Плавнее: до двух кадров ждут и выходят по одному на обновление экрана, рывки сети не съедают кадры. Задержка — примерно на кадр больше. Только с декодером GPU.") + " " : "")
-                + (hub.guestLive ? (hub.en ? "Takes effect from the next connection." : "Действует со следующего подключения.") : "")
-        }
         Choice { label: hub.tr("Панель"); options: [{v:false,t:hub.tr("Под видео")},{v:true,t:hub.tr("Прятать")}]; current: hub.compact; onPicked: v => { hub.compact = v; hub.barHidden = v } }
         Choice { label: hub.tr("Цифры (F3)"); options: [{v:true,t:hub.tr("Показывать")},{v:false,t:hub.tr("Скрыть")}]; current: hub.gameHud; onPicked: v => hub.gameHud = v }
-    }
-    SectionCard {
-        objectName: "videoOwner"
-        glyph: "cast"; title: hub.tr("Когда вы показываете")
-        hint: hub.en ? "Choose a profile before starting or adjust bitrate during play." : "Выберите профиль до начала игры. Битрейт можно менять во время сеанса."
-        OwnerControls { width: parent.width; open: true }
-        HearChoice { }
-    }
-    SectionCard {
-        objectName: "videoGuest"
-        glyph: "sound"; title: hub.tr("Громкость игры друга")
-        RowLayout {
-            width: parent.width; spacing: 12
-            LabelText { text: hub.tr("Громкость"); color: hub.dim; font.pixelSize: 13 }
+        SetRow {
+            objectName: "videoGuest"
+            label: hub.tr("Громкость игры друга")
+            IconBtn { glyph: hub.gs.muted ? "mute" : "sound"; tip: hub.gs.muted ? hub.tr("Включить звук") : hub.tr("Выключить звук"); onClicked: hub.guestCall({ op: "audio", mute: !hub.gs.muted }) }
             StudioSlider {
                 id: vol
-                Layout.fillWidth: true
+                width: 190; anchors.verticalCenter: parent.verticalCenter
                 from: 0; to: 100; stepSize: 5
+                opacity: hub.gs.muted ? 0.4 : 1
                 value: hub.gs.volume === undefined ? 100 : hub.gs.volume
                 onMoved: hub.guestCall({ op: "audio", volume: Math.round(value) })
                 Accessible.name: hub.tr("Громкость")
             }
-            LabelText { text: Math.round(vol.value) + "%"; font.pixelSize: 13; Layout.preferredWidth: 44 }
-            IconBtn { glyph: hub.gs.muted ? "mute" : "sound"; tip: hub.gs.muted ? hub.tr("Включить звук") : hub.tr("Выключить звук"); onClicked: hub.guestCall({ op: "audio", mute: !hub.gs.muted }) }
+            LabelText { anchors.verticalCenter: parent.verticalCenter; text: Math.round(vol.value) + "%"; width: 40; horizontalAlignment: Text.AlignRight; color: hub.sub }
         }
     }
-    SectionCard {
-        glyph: "sliders"; title: hub.tr("Изображение Veyra")
-        hint: hub.tr("Масштаб, цвет и эффекты Veyra действуют и на то, что видит друг.")
-        Flow {
-            width: parent.width; spacing: 8
-            Btn { glyph: "sliders"; text: hub.tr("Изображение"); onClicked: hub.page("pro") }
-            Btn { flat: true; glyph: "layers"; text: hub.tr("Все источники"); onClicked: hub.classic() }
+    SetGroup {
+        objectName: "videoOwner"
+        title: hub.tr("Когда вы показываете")
+        note: hub.en ? "Choose a profile before starting or adjust bitrate during play." : "Выберите профиль до начала игры. Битрейт можно менять во время сеанса."
+        OwnerControls { width: parent.width; open: true }
+        HearChoice { }
+    }
+    SetGroup {
+        title: hub.tr("Изображение Veyra")
+        note: hub.tr("Масштаб, цвет и эффекты Veyra действуют и на то, что видит друг.")
+        SetRow {
+            label: hub.tr("Масштаб, цвет, эффекты")
+            Btn { implicitHeight: 38; text: hub.tr("Открыть"); onClicked: hub.page("pro") }
         }
     }
 }

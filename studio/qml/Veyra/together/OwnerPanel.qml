@@ -17,7 +17,7 @@ GridLayout {
         spacing: 16
         SectionCard {
             visible: !hub.ownLive
-            glyph: "friends"; title: hub.tr("Кого зовём?")
+            title: hub.tr("Кого зовём?")
             FriendPick { host: true }
             Or { visible: (hub.fr.list || []).length > 0; text: hub.tr("или нового друга") }
             Btn {
@@ -41,10 +41,9 @@ GridLayout {
         // 10.3: VC3 invitation and the friend's VR3 answer (invite.go)
         SectionCard {
             visible: hub.ownLive && !op.running && hub.ow.phase === "invite"
-            glyph: "link"; tint: hub.violetInk; title: hub.tr("Приглашение для друга")
+            title: hub.tr("Приглашение для друга")
             hint: hub.tr("Скопируйте и отправьте в любой чат. Сеанс начнётся сам, как только друг его вставит.")
             CodeBox { id: inviteOut; onTextChanged: if (replyIn) replyIn.text = ""; objectName: "ownInvite"; text: hub.ow.invite || ""; readOnly: true }
-            Btn { objectName: "ownCopy"; width: parent.width; implicitHeight: 48; highlight: !inviteOut.copied; glyph: inviteOut.copied ? "check" : "copy"; text: inviteOut.copied ? hub.tr("Скопировано") : hub.tr("Скопировать приглашение"); onClicked: inviteOut.copyAll() }
             Fold {
                 width: parent.width; title: hub.tr("Друг прислал ответ VR3"); open: !hub.ow.code
                 CodeBox { id: replyIn; objectName: "ownReply"; placeholderText: "VR3.…"; height: 64 }
@@ -57,21 +56,8 @@ GridLayout {
             }
         }
         SectionCard {
-            objectName: "ownRoom"
-            visible: hub.ownLive && !op.running && hub.ow.phase !== "invite" && (!!hub.ow.code || !!hub.ow.friend)
-            glyph: hub.ow.friend ? "friends" : "link"; tint: hub.violetInk
-            title: hub.ow.friend ? hub.tr("Ждём: ") + hub.ow.friend : hub.tr("Код комнаты")
-            hint: hub.ow.friend ? hub.tr("У друга в Veyra Together уже есть кнопка «Подключиться».") : hub.tr("Друг вводит этот код у себя.")
-            LabelText {
-                visible: !hub.ow.friend && hub.ow.mode !== "invite"
-                objectName: "ownCode"
-                text: hub.ow.code ? hub.ow.code.slice(0, 3) + " " + hub.ow.code.slice(3) : "··· ···"
-                font.pixelSize: 38; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: 4; color: hub.violetInk
-            }
-        }
-        SectionCard {
             visible: op.running
-            glyph: "check"; title: hub.tr("Что сейчас работает")
+            title: hub.tr("Что сейчас работает")
             // 13.0: «Кадр Veyra» was chosen but the window is shown: say it plainly
             Note {
                 objectName: "ownFellBack"
@@ -86,12 +72,12 @@ GridLayout {
         }
         SectionCard {
             visible: hub.ownLive && !!hub.fr.live && (!!hub.fr.incoming || !!hub.fr.note || !hub.partner && !hub.fr.sent)
-            glyph: "friends"; title: hub.tr("Играть вместе снова")
+            title: hub.tr("Играть вместе снова")
             FriendOffer { width: parent.width }
         }
         SectionCard {
             visible: op.running
-            glyph: "pad"; title: hub.tr("Геймпад друга")
+            title: hub.tr("Геймпад друга")
             hint: hub.tr("Передавайте управление только тому, кому доверяете. Ctrl+Alt+F12 сразу отключает ввод.")
             PadCheck { visible: hub.ownPadShow; remote: true; chips: false; width: parent.width }
             Flow {
@@ -129,7 +115,7 @@ GridLayout {
         // 10.5: quality, also during the stream
         SectionCard {
             objectName: "ownQuality"
-            glyph: "video"; title: hub.tr("Качество показа")
+            title: hub.tr("Качество показа")
             hint: op.running ? hub.tr("Битрейт меняется сразу, картинка и источник — с паузой около секунды.") : hub.tr("Если сеть не потянет, качество снизится само и потом вернётся.")
             OwnerControls { width: parent.width }
             HearChoice { }

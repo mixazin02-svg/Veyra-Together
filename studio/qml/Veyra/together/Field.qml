@@ -7,15 +7,14 @@ import QtQuick.Window
 import ".."
 TextField {
     id: f
-    width: parent.width; height: 40
-    font.family: hub.face; font.pixelSize: 13
+    implicitWidth: 160; implicitHeight: 44; height: implicitHeight
+    font.family: hub.face; font.pixelSize: 14
     color: hub.ink
     placeholderTextColor: hub.light ? "#9aa3ad" : "#5d656e"
     selectionColor: hub.accent; selectedTextColor: hub.onAccent
     background: Rectangle {
-        radius: 12; color: hub.well
-        border.width: f.activeFocus ? 1.5 : 1; border.color: f.activeFocus ? hub.mint : hub.light ? "transparent" : hub.hair
-        Behavior on border.color { enabled: hub.motion; ColorAnimation { duration: 140 } }
+        radius: 16; color: hub.well
+        border.width: f.activeFocus ? 2 : 0; border.color: hub.sub
     }
-    leftPadding: 14; rightPadding: 14
+    leftPadding: 18; rightPadding: 18
 }

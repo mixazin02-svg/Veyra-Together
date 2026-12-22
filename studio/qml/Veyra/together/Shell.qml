@@ -17,27 +17,40 @@ Rectangle {
     objectName: "togetherShell"
     property bool choosing: true
     onChoosingChanged: { scroll.contentY = 0; enter() }
-    // 11.0: the side menu. "play" holds the role choice and the guest/owner
+    // 11.0: the pages. "play" holds the role choice and the guest/owner
     // screens (choosing, guesting, owning); the others are pages of their own.
     property string section: "home"
     onSectionChanged: { scroll.contentY = 0; enter(); if (section === "devices") guestCall({ op: "pads" }) }
+    // 14.0: four entries in the menu (m); the pages of one entry are tabs (SubTabs.qml).
     readonly property var sections: [
-        { k: "home", t: "Главная", g: 0 }, { k: "play", t: "Совместная игра", g: 0 }, { k: "friends", t: "Друзья", g: 0 },
-        { k: "pad", t: "Проверка геймпада", g: 1 }, { k: "devices", t: "Устройства", g: 1 }, { k: "video", t: "Видео и звук", g: 1 }, { k: "net", t: "Сеть", g: 1 },
-        { k: "diag", t: "Диагностика", g: 2 }, { k: "settings", t: "Настройки", g: 2 }, { k: "updates", t: "Обновления", g: 2 }
+        { k: "home", t: "С кем играем?", m: "home" }, { k: "play", t: "Игра", m: "home" }, { k: "friends", t: "Друзья", m: "friends" },
+        { k: "pad", t: "Проверка", m: "pad" }, { k: "devices", t: "Устройства", m: "pad" },
+        { k: "settings", t: "Общие", m: "settings" }, { k: "video", t: "Видео и звук", m: "settings" }, { k: "net", t: "Сеть", m: "settings" }, { k: "updates", t: "Обновления", m: "settings" }, { k: "diag", t: "Диагностика", m: "settings" }
     ]
-    readonly property var groups: ["", "Настройка", "Программа"]
+    readonly property var menu: [{ k: "home", t: "Играть" }, { k: "friends", t: "Друзья" }, { k: "pad", t: "Геймпад" }, { k: "settings", t: "Настройки" }]
+    readonly property string menuAt: { for (const x of sections) if (x.k === section) return x.m; return "home" }
+    readonly property var subPages: { const l = sections.filter(x => x.m === menuAt); return menuAt !== "home" && l.length > 1 ? l : [] }
     function go(k) { section = k }
-    function sectionTitle() { for (const x of sections) if (x.k === section) return tr(x.t); return "" }
+    // an entry of the menu: a running game comes before the start page
+    function openMenu(k) { if (k === "home" && sessionUp) { section = "play"; return } if (k === "home") leaveRole(); if (menuAt !== k || k === "home") section = k }
+    function leaveRole() { if (sessionUp) return; guesting = false; owning = false; choosing = true }
+    function sectionTitle() {
+        if (section === "play" && owning) return tr("Показать свою игру")
+        if (section === "play" && guesting) return tr("Подключиться к другу")
+        if (section === "play") return tr("С кем играем?")
+        for (const x of subPages.length ? menu : sections) if (x.k === (subPages.length ? menuAt : section)) return tr(x.t)
+        return ""
+    }
     function sectionMark(k) {
-        if (k === "play") return sessionUp
-        if (k === "friends") return !!fr.incoming
+        if (k === "home") return sessionUp && menuAt !== "home"
+        if (k === "friends") return !!fr.incoming || (fr.requests || []).length > 0
+        if (k === "settings") return menuAt !== "settings" && sectionMark("updates")
         if (k === "updates") return !!up.latest || up.state.phase === "ready"
         return false
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "13.4.1 α"
+    readonly property string versionText: "14.0.0 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
@@ -49,7 +62,9 @@ Rectangle {
         if (!nativeGuest) return
         try { lessMotion = JSON.parse(vyView.guest(JSON.stringify({ op: "motion", code: code || "" }))).less === true } catch (e) {}
     }
-    onVyViewChanged: loadMotion("")
+    // 14.0: later, once nativeGuest knows the new view too: before, the choice
+    // was read too early after a start and "Меньше" was forgotten
+    onVyViewChanged: Qt.callLater(loadMotion, "")
     // a page or a role appears: fade in and rise a little
     function enter() { if (motion) pageIn.restart() }
     // the session went live, or control changed hands: a short glow on the hero
@@ -59,7 +74,16 @@ Rectangle {
     readonly property bool calling: owning ? ["opening", "waiting", "invite"].indexOf(ow.phase) >= 0 : guesting && gs.phase === "reply"
     readonly property bool liveNow: (owning && ow.phase === "live") || (guesting && gs.phase === "playing")
     readonly property bool armedNow: liveNow && (owning ? !!ow.armed : !!gs.armed)
-    onLiveNowChanged: if (liveNow) { hist = { ping: [], fps: [], rate: [], loss: [] }; flash() }
+    onLiveNowChanged: if (liveNow) { hist = { ping: [], fps: [], rate: [], loss: [] }; flash(); if (!liveSince) liveSince = Date.now() }
+    // 14.0: how long the game has been going; a short break in the line does not start it anew
+    property double liveSince: 0
+    property int liveSec: 0
+    onSessionUpChanged: if (!sessionUp) { liveSince = 0; liveSec = 0 }
+    Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: hub.liveSince > 0 && hub.visible; onTriggered: hub.liveSec = Math.round((Date.now() - hub.liveSince) / 1000) }
+    readonly property string liveTime: { const p = n => String(n).padStart(2, "0"), h = Math.floor(liveSec / 3600); return (h ? h + ":" + p(Math.floor(liveSec / 60) % 60) : String(Math.floor(liveSec / 60))) + ":" + p(liveSec % 60) }
+    // the colour of the state: it lights the stage, the ring and the line (Hero.qml)
+    readonly property bool trouble: { const v = owning ? ow.verdict : gs.verdict; return liveNow && !!v && verdictSide(v) !== "fine" }
+    readonly property color stateTone: !sessionUp ? "transparent" : trouble ? warnInk : liveNow ? mint : violet
     onArmedNowChanged: if (armedNow) flash()
     // 11.2: a colour for a number where less is better: up to good is "good",
     // up to warn is "warn", above that "bad" (negate both for more-is-better)
@@ -97,7 +121,7 @@ Rectangle {
         if (st.route === "tailscale") return "Tailscale"
         return st.route === "lan" ? tr("Локальная сеть") : "P2P"
     }
-    readonly property int sideW: watching ? 0 : width < 900 ? 68 : 244
+    readonly property int sideW: watching ? 0 : 92
     // 10.0: the native guest (no WebView2) when VeyraLink offers it
     property bool guesting: false
     // 10.2: the native owner (owner.go), stage 2 without WebView2
@@ -264,8 +288,8 @@ Rectangle {
         visible: pendingNotice.running && !hub.sessionUp && hub.section !== "friends"
         z: 15; width: Math.min(hub.width - 30, 365); height: 66; radius: 18
         anchors { right: parent.right; bottom: parent.bottom; margins: 15 }
-        color: hub.paper; border.color: hub.mint
-        Btn { anchors.centerIn: parent; text: hub.en ? "New invitation · Open friends" : "Новое приглашение · К друзьям"; onClicked: { pendingNotice.stop(); hub.go("friends") } }
+        color: hub.paper
+        Btn { anchors.centerIn: parent; live: true; text: hub.en ? "New invitation · Open friends" : "Новое приглашение · К друзьям"; onClicked: { pendingNotice.stop(); hub.go("friends") } }
     }
     onFrChanged: {
         const a = fr.alert || 0
@@ -273,7 +297,7 @@ Rectangle {
         frAlertSeen = a
     }
     // 13.4: the live numbers of the session, the same four for both sides, and
-    // their last minute for the small graphs (LiveTile.qml)
+    // their last minute for the graph (LiveChart.qml)
     readonly property var nowPing: !liveNow ? undefined : (owning ? ow.rtt : gs.rtt) || undefined
     readonly property var nowFps: !liveNow ? undefined : owning ? (ow.guestView ? ow.guestView.shown : ow.sentFps) : gs.view ? gs.view.shown : gs.frames ? gs.fps : undefined
     readonly property var nowRate: !liveNow ? undefined : owning ? ow.rate : gs.frames ? gs.rate : undefined
@@ -317,12 +341,12 @@ Rectangle {
         running: hub.visible && hub.nativeGuest
         onTriggered: hub.frCall({ op: "friends", lang: hub.en ? "en" : "ru" }) // 11.7: lang for the Windows notifications
     }
-    // 11.0: "5 сеансов · последний вчера" under a friend's name
+    // 11.0: "играли вчера · сеансов: 5" under a friend's name
     function friendSeen(f) {
         if (!f.last) return tr("ещё не играли")
         const days = Math.floor((Date.now() / 1000 - f.last) / 86400)
-        const when = days <= 0 ? tr("сегодня") : days === 1 ? tr("вчера") : days + tr(" дн. назад")
-        return (f.count ? tr("сеансов: ") + f.count + " · " : "") + tr("последний ") + when
+        const when = days <= 0 ? tr("сегодня") : days === 1 ? tr("вчера") : days < 60 ? days + tr(" дн. назад") : tr("давно")
+        return tr("играли ") + when + (f.count > 1 ? " · " + tr("сеансов: ") + f.count : "")
     }
     function friendShow(id) {
         startOwner()
@@ -415,26 +439,24 @@ Rectangle {
     // 9.3.2: theme and accent follow the panel (view.json through TogetherBridge)
     readonly property bool light: !!vyView && vyView.light === true
     readonly property color accent: vyView && /^#[0-9a-f]{6}$/i.test(vyView.accent || "") ? vyView.accent : "#9af4c0"
-    // 13.4: the accent's neighbour for gradients, and the text on both
-    readonly property color accent2: Qt.hsla((accent.hslHue < 0 ? 0 : accent.hslHue + 0.075) % 1, accent.hslSaturation * 0.86, Math.max(0.35, accent.hslLightness * 0.9), 1)
+    // the text on the accent
     readonly property color onAccent: 0.3 * accent.r + 0.59 * accent.g + 0.11 * accent.b > 0.5 ? "#07130d" : "#ffffff"
     readonly property color violet: "#a99cff"
     readonly property color violetInk: light ? "#5b4bd6" : "#b9aeff"
     readonly property color warnInk: light ? "#935f00" : "#f2bd63"
     readonly property color badInk: light ? "#c0392b" : "#ff9489"
-    readonly property color bg: light ? "#eef1f5" : "#0a0c0f"
-    readonly property color ink: light ? "#11151a" : "#f4f6f9"
-    readonly property color dim: light ? "#626b78" : "#8c95a2"
-    readonly property color sub: light ? "#3c444f" : "#c4cad4"
-    readonly property color line: light ? "#dfe4ea" : "#2a3038"
+    readonly property color bg: light ? "#f1f3f5" : "#0b0c0f"
+    readonly property color ink: light ? "#14171b" : "#f4f5f7"
+    readonly property color dim: light ? "#646b76" : "#8d939d"
+    readonly property color sub: light ? "#3f4650" : "#c5c9d0"
+    readonly property color line: light ? "#e0e4e9" : "#2a2e35"
     readonly property color mint: accent
     // surfaces from the lowest: a well, a card, what is raised on it, what lifts under the pointer
-    readonly property color well: light ? "#e9edf2" : "#0f1216"
-    readonly property color paper: light ? "#ffffff" : "#13161b"
-    readonly property color paperTop: light ? "#ffffff" : "#191d23"
-    readonly property color raised: light ? "#f0f3f7" : "#1f242b"
-    readonly property color lift: light ? "#e4e9ef" : "#2a3038"
-    readonly property color hair: light ? "#e0e5eb" : "#252b33"
+    readonly property color well: light ? "#ebeef1" : "#0d0f12"
+    readonly property color paper: light ? "#ffffff" : "#15171c"
+    readonly property color raised: light ? "#eff1f4" : "#21252b"
+    readonly property color lift: light ? "#e3e7ec" : "#2c3138"
+    readonly property color hair: light ? "#e6e9ed" : "#23272d"
     // Windows 11 has the variable Segoe; Windows 10 the plain one
     readonly property var fonts: Qt.fontFamilies()
     readonly property string face: fonts.indexOf("Segoe UI Variable Text") >= 0 ? "Segoe UI Variable Text" : "Segoe UI"
@@ -444,30 +466,6 @@ Rectangle {
     function tone(c) { return light ? Qt.darker(c, 1.9) : c }
     readonly property bool slim: width - sideW < 820
     readonly property bool narrow: width - sideW < 600
-    // 13.4: a dark room with two far lights in the accent and in violet; on the
-    // light theme the same two over paper
-    Canvas {
-        anchors.fill: parent
-        readonly property color a: hub.accent
-        readonly property bool light: hub.light
-        onAChanged: requestPaint()
-        onLightChanged: requestPaint()
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        onPaint: {
-            const c = getContext("2d")
-            c.reset()
-            c.fillStyle = hub.bg; c.fillRect(0, 0, width, height)
-            const glow = (x, y, r, col, k) => {
-                const g = c.createRadialGradient(x, y, 0, x, y, r)
-                g.addColorStop(0, Qt.rgba(col.r, col.g, col.b, k)); g.addColorStop(0.5, Qt.rgba(col.r, col.g, col.b, k * 0.35)); g.addColorStop(1, Qt.rgba(col.r, col.g, col.b, 0))
-                c.fillStyle = g; c.fillRect(0, 0, width, height)
-            }
-            const r = Math.max(width, height)
-            glow(width * 0.3, -r * 0.12, r * 0.62, a, light ? 0.3 : 0.1)
-            glow(width * 1.02, height * 0.16, r * 0.55, hub.violet, light ? 0.24 : 0.11)
-        }
-    }
     Sidebar {
         id: side
         visible: hub.sideW > 0
@@ -480,7 +478,7 @@ Rectangle {
         anchors.leftMargin: hub.sideW
         anchors.topMargin: 30
         contentWidth: width
-        contentHeight: Math.max(height, body.implicitHeight + 46)
+        contentHeight: Math.max(height, body.implicitHeight + 50)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
@@ -492,64 +490,54 @@ Rectangle {
                 NumberAnimation { target: body; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
                 NumberAnimation { target: bodyShift; property: "y"; from: 14; to: 0; duration: 300; easing.type: Easing.OutCubic }
             }
-            width: Math.min(scroll.width - (hub.slim ? 32 : 64), 1120)
+            // settings are read line by line: a narrower column
+            width: Math.min(scroll.width - (hub.slim ? 36 : 72), hub.menuAt === "settings" || hub.menuAt === "pad" ? 880 : 1080)
             x: Math.round((scroll.width - width) / 2)
             y: 8
             spacing: 16
             RowLayout {
+                visible: !(hub.section === "play" && hub.sessionUp)
                 Layout.fillWidth: true
-                Layout.bottomMargin: 2
-                Layout.preferredHeight: 42
-                spacing: 10
-                LabelText { objectName: "sectionTitle"; Layout.fillWidth: true; text: hub.section === "home" && hub.fr.me ? hub.tr("Привет, ") + hub.fr.me : hub.sectionTitle(); font.pixelSize: 28; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.7 }
-                Btn { visible: hub.section === "play" && !hub.choosing && !hub.guestLive && !hub.ownLive; objectName: "backRoles"; text: hub.owning ? hub.tr("Я подключаюсь") : hub.tr("Я показываю"); glyph: "swap"; flat: true; onClicked: hub.owning ? hub.startGuest() : hub.startOwner() }
+                Layout.bottomMargin: 4
+                Layout.preferredHeight: 44
+                spacing: 12
+                IconBtn { objectName: "backRoles"; visible: hub.section === "play" && (hub.guesting || hub.owning); glyph: "left"; solid: true; tip: hub.tr("Назад"); onClicked: { hub.leaveRole(); hub.go("home") } }
+                LabelText { objectName: "sectionTitle"; Layout.fillWidth: true; text: hub.sectionTitle(); font.pixelSize: 30; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.8 }
+                InboxState { visible: hub.nativeGuest && hub.frLoaded && (hub.section === "home" || hub.section === "friends") }
             }
+            SubTabs { visible: pages.length > 0; pages: hub.subPages; Layout.fillWidth: true; Layout.bottomMargin: 6 }
             // 11.3: a friend calls, or asks to be added by code
             CallBanner { Layout.fillWidth: true }
             UpdateBar { }
             SummaryCard { visible: !!hub.summary && (hub.section === "home" || hub.section === "play") }
-            Hero { id: hero; visible: hub.section === "play" && (hub.guesting || hub.owning) }
-            GridLayout {
-                objectName: "liveTiles"
-                visible: hub.section === "play" && hub.liveNow
-                Layout.fillWidth: true
-                columns: hub.width - hub.sideW < 700 ? 2 : 4
-                columnSpacing: 12; rowSpacing: 12
-                LiveTile { label: hub.tr("Пинг"); glyph: "clock"; value: hub.nowPing; unit: hub.tr("мс"); grade: hub.grade(hub.nowPing, 45, 90); points: hub.hist.ping; least: 20 }
-                LiveTile { label: hub.owning && !hub.ow.guestView ? hub.tr("Отправляем кадров") : hub.owning ? hub.tr("Друг видит кадров") : hub.tr("Кадры"); glyph: "video"; value: hub.nowFps; unit: hub.tr("к/с"); grade: hub.grade(-(hub.nowFps || 0), -50, -28); points: hub.hist.fps; least: 20 }
-                LiveTile { label: hub.tr("Скорость"); glyph: "diag"; value: hub.nowRate; unit: hub.tr("Мбит/с"); digits: 1; points: hub.hist.rate; least: 4 }
-                LiveTile { label: hub.tr("Потери сети"); glyph: "net"; value: hub.nowLoss; unit: "%"; digits: 1; grade: hub.grade(hub.nowLoss, 1.5, 5); points: hub.hist.loss; least: 2 }
-            }
+            // what went wrong the last time, until the next try
             Note {
-                objectName: "liveVerdict"
-                readonly property string v: (hub.owning ? hub.ow.verdict : hub.gs.verdict) || ""
-                visible: hub.section === "play" && hub.liveNow && v !== ""
+                objectName: "idleNote"
+                readonly property var st: hub.owning ? hub.ow : hub.gs
+                visible: hub.section === "play" && (hub.guesting || hub.owning) && !hub.sessionUp && !hub.summary && !!st.error
                 Layout.fillWidth: true; Layout.preferredHeight: visible ? implicitHeight : 0
-                kind: hub.verdictSide(v) === "fine" ? "good" : "warn"; title: hub.trGo(v)
+                kind: "bad"; title: hub.trGo(st.error || "")
             }
+            Hero { id: hero; visible: hub.section === "play" && hub.sessionUp }
+            LiveChart { objectName: "liveTiles"; visible: hub.section === "play" && hub.liveNow }
+            // 14.0: the start: the friend in the middle, the two doors for a new
+            // one and the check beside them
             GridLayout {
                 objectName: "chooseGrid"
+                // the stage takes the height the window has
+                readonly property real tall: Math.max(478, Math.min(600, scroll.height - 150))
+                readonly property bool known: hub.nativeGuest && (hub.fr.list || []).some(f => !f.blocked)
                 visible: hub.section === "home" || (hub.section === "play" && !hub.guesting && !hub.owning)
                 Layout.fillWidth: true
-                columns: hub.narrow ? 1 : 2
-                columnSpacing: 16; rowSpacing: 14
-                RoleTile { objectName: "chooseHost"; host: true; text: hub.tr("Создать сеанс"); hint: hub.tr("Консоль у вас: друг увидит игру и сможет взять геймпад."); cta: hub.tr("Позвать друга"); enabled: hub.nativeGuest; onClicked: hub.startOwner() }
-                RoleTile { objectName: "chooseGuest"; host: false; text: hub.tr("Подключиться"); hint: hub.tr("Консоль у друга: играйте на ней со своего ПК."); cta: hub.tr("Войти к другу"); enabled: hub.nativeGuest; onClicked: hub.startGuest() }
-            }
-            GridLayout {
-                visible: hub.nativeGuest && (hub.section === "home" || hub.section === "friends")
-                Layout.fillWidth: true
-                columns: hub.section === "home" && body.width >= 850 ? 2 : 1
+                columns: body.width < 760 ? 1 : 2
                 columnSpacing: 16; rowSpacing: 16
-                Card {
-                    objectName: "friendsCard"
-                    Layout.fillWidth: true; Layout.preferredWidth: 5
-                    Layout.alignment: Qt.AlignTop
-                    Layout.preferredHeight: friendsCol.implicitHeight + 40
-                    FriendsList { id: friendsCol; anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 } brief: hub.section === "home" }
-                }
-                CheckCard { visible: hub.section === "home"; Layout.preferredWidth: 3; Layout.alignment: Qt.AlignTop }
+                FriendStage { objectName: "friendStage"; visible: parent.known; Layout.fillHeight: parent.columns > 1; Layout.rowSpan: parent.columns > 1 && parent.known ? 3 : 1; Layout.preferredHeight: parent.columns > 1 ? parent.tall : 478 }
+                RoleTile { objectName: "chooseHost"; host: true; slim: parent.known; Layout.fillHeight: parent.known && parent.columns > 1; text: hub.tr("Создать приглашение"); hint: hub.tr("Консоль у вас: друг увидит игру и сможет взять геймпад."); enabled: hub.nativeGuest; onClicked: hub.startOwner() }
+                RoleTile { objectName: "chooseGuest"; host: false; slim: parent.known; Layout.fillHeight: parent.known && parent.columns > 1; text: hub.tr("У меня приглашение"); hint: hub.tr("Консоль у друга: играйте на ней со своего ПК."); enabled: hub.nativeGuest; onClicked: hub.startGuest() }
+                CheckCard { brief: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; Layout.fillHeight: parent.known && parent.columns > 1 }
+                AddFriend { visible: hub.nativeGuest && !parent.known; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop }
             }
+            FriendsPage { visible: hub.nativeGuest && hub.section === "friends"; Layout.fillWidth: true }
             GuestPanel { visible: hub.section === "play" && hub.guesting; Layout.fillWidth: true }
             OwnerPanel { visible: hub.section === "play" && hub.owning; Layout.fillWidth: true }
             PadPage { visible: hub.section === "pad"; Layout.fillWidth: true }

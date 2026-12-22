@@ -10,7 +10,7 @@ Column {
     spacing: 11
     Row {
         spacing: 8
-        NavIcon { width: 15; height: 15; name: glyph; color: hub.mintInk; anchors.verticalCenter: parent.verticalCenter }
+        NavIcon { width: 15; height: 15; name: glyph; color: hub.dim; anchors.verticalCenter: parent.verticalCenter }
         LabelText { text: title; font.pixelSize: 13; font.weight: Font.DemiBold; color: hub.sub }
     }
     Rectangle {

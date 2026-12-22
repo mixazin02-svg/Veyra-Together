@@ -10,6 +10,10 @@ Card {
     objectName: "checkCard"
     // "owner", "guest", or "" to ask who is going to show
     property string role: ""
+    // on the start page: only what needs attention, not the whole list
+    property bool brief: false
+    readonly property var rows: !brief ? items : done ? items.filter(x => x.state === "bad" || x.state === "warn") : []
+    readonly property string now: { for (const x of items) if (x.state === "wait") return names[x.id] || ""; return "" }
     readonly property string shown: role || hub.chk.role || ""
     readonly property var items: !role || hub.chk.role === role ? hub.chk.items || [] : []
     readonly property bool running: hub.chk.running && items.length > 0
@@ -29,40 +33,51 @@ Card {
     Column {
         id: col
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 22 }
-        spacing: 13
-        Row {
-            width: parent.width; spacing: 12
-            Rectangle {
-                width: 34; height: 34; radius: 11
-                readonly property color t: cc.done && cc.bad ? hub.badInk : cc.done && cc.warn ? hub.warnInk : hub.mintInk
-                color: Qt.rgba(t.r, t.g, t.b, 0.14)
-                NavIcon { anchors.centerIn: parent; visible: !cc.running; width: 19; height: 19; name: cc.done && (cc.bad || cc.warn) ? "warn" : "shield"; color: parent.t }
-                Spinner { anchors.centerIn: parent; on: cc.running; size: 18 }
-            }
+        spacing: 15
+        RowLayout {
+            width: parent.width; spacing: 14
             Column {
-                width: parent.width - 46; spacing: 3; anchors.verticalCenter: parent.verticalCenter
+                Layout.fillWidth: true; spacing: 4
                 LabelText {
-                    width: parent.width; font.pixelSize: 17; font.weight: Font.DemiBold; font.family: hub.display
+                    width: parent.width; font.pixelSize: 18; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.2
                     text: cc.running ? hub.tr("Проверяю…") : !cc.done ? hub.tr("Готовы к игре?") : cc.bad ? hub.tr("Сначала исправьте это") : cc.warn ? hub.tr("Играть можно") : hub.tr("Всё готово к игре")
                 }
                 LabelText {
                     width: parent.width; wrapMode: Text.Wrap; color: hub.dim; font.pixelSize: 13
-                    text: cc.done && !cc.running ? (cc.bad || cc.warn ? hub.tr("Стоит посмотреть: ") + (cc.bad + cc.warn) : hub.tr("Проверено: ") + cc.items.length) : hub.tr("Проверю видео, звук, геймпад и связь за несколько секунд.")
+                    text: cc.done && !cc.running ? (cc.bad || cc.warn ? hub.tr("Стоит посмотреть: ") + (cc.bad + cc.warn) : hub.tr("Проверено: ") + cc.items.length) : cc.running && cc.now ? cc.now : hub.tr("Проверю видео, звук, геймпад и связь за несколько секунд.")
                 }
+            }
+            // how far the check has come; when it is over, how it went
+            Canvas {
+                id: dial
+                visible: cc.items.length > 0
+                implicitWidth: 44; implicitHeight: 44
+                property real p: cc.items.length ? cc.items.filter(x => x.state !== "wait").length / cc.items.length : 0
+                Behavior on p { enabled: hub.motion; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                readonly property color c: cc.bad ? hub.badInk : cc.warn ? hub.warnInk : hub.mintInk
+                onPChanged: requestPaint()
+                onCChanged: requestPaint()
+                onPaint: {
+                    const g = getContext("2d")
+                    g.reset(); g.lineWidth = 4; g.lineCap = "round"
+                    g.strokeStyle = Qt.rgba(c.r, c.g, c.b, 0.2); g.beginPath(); g.arc(22, 22, 19, 0, Math.PI * 2); g.stroke()
+                    if (p > 0) { g.strokeStyle = c; g.beginPath(); g.arc(22, 22, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p); g.stroke() }
+                }
+                NavIcon { anchors.centerIn: parent; visible: cc.done; width: 20; height: 20; name: cc.bad ? "x" : cc.warn ? "warn" : "check"; color: dial.c }
             }
         }
         Repeater {
-            model: cc.items.length
+            model: cc.rows.length
             Item {
                 id: line
-                readonly property var it: cc.items[index] || ({ id: "", state: "wait", text: "" })
+                readonly property var it: cc.rows[index] || ({ id: "", state: "wait", text: "" })
                 // all is well: one line is enough; the rest says what to do
                 readonly property bool calm: it.state === "ok" || it.state === "wait"
                 width: col.width; height: body.implicitHeight
                 Item {
                     width: 20; height: 20; y: 0
                     Spinner { anchors.centerIn: parent; on: line.it.state === "wait"; size: 14; color: hub.dim }
-                    NavIcon { anchors.centerIn: parent; visible: line.it.state !== "wait"; width: 17; height: 17; name: line.it.state === "ok" ? "check" : line.it.state === "warn" ? "warn" : "x"; color: line.it.state === "ok" ? hub.mintInk : line.it.state === "warn" ? hub.warnInk : hub.badInk }
+                    NavIcon { id: mark; anchors.centerIn: parent; visible: line.it.state !== "wait"; onVisibleChanged: if (visible && hub.motion) pop.restart(); NumberAnimation { id: pop; target: mark; property: "scale"; from: 0.3; to: 1; duration: 320; easing.type: Easing.OutBack } width: 17; height: 17; name: line.it.state === "ok" ? "check" : line.it.state === "warn" ? "warn" : "x"; color: line.it.state === "ok" ? hub.mintInk : line.it.state === "warn" ? hub.warnInk : hub.badInk }
                 }
                 Column {
                     id: body
@@ -83,7 +98,7 @@ Card {
         }
         Flow {
             width: parent.width; spacing: 9
-            Btn { objectName: "checkOwner"; width: cc.role || cc.done ? implicitWidth : cc.pairW; visible: !cc.running && (cc.role === "owner" || !cc.role); highlight: !cc.role && !cc.done; glyph: cc.done && cc.shown === "owner" ? "reset" : "cast"; text: cc.role || cc.done && cc.shown === "owner" ? (cc.done ? hub.tr("Проверить ещё раз") : hub.tr("Проверить")) : hub.tr("Я показываю"); onClicked: hub.check("owner") }
+            Btn { objectName: "checkOwner"; width: cc.role || cc.done ? implicitWidth : cc.pairW; visible: !cc.running && (cc.role === "owner" || !cc.role); glyph: cc.done && cc.shown === "owner" ? "reset" : "cast"; text: cc.role || cc.done && cc.shown === "owner" ? (cc.done ? hub.tr("Проверить ещё раз") : hub.tr("Проверить")) : hub.tr("Я показываю"); onClicked: hub.check("owner") }
             Btn { objectName: "checkGuest"; width: cc.role || cc.done ? implicitWidth : cc.pairW; visible: !cc.running && (cc.role === "guest" || !cc.role); glyph: cc.done && cc.shown === "guest" ? "reset" : "pad"; text: cc.role || cc.done && cc.shown === "guest" ? (cc.done ? hub.tr("Проверить ещё раз") : hub.tr("Проверить")) : hub.tr("Я подключаюсь"); onClicked: hub.check("guest") }
         }
     }

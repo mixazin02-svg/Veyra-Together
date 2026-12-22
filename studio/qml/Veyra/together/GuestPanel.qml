@@ -11,12 +11,14 @@ GridLayout {
     columnSpacing: 16; rowSpacing: 16
     readonly property var pad: hub.guestPad
     ColumnLayout {
+        // while the line is being made there is nothing to choose here
+        visible: !hub.guestLive || hub.gs.phase === "reply" || hub.gs.phase === "playing" || !!hub.gs.audio
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
         spacing: 16
         // before the session: a friend, or a code
         SectionCard {
             visible: !hub.guestLive
-            glyph: "friends"; tint: hub.violetInk; title: hub.tr("К кому идём?")
+            title: hub.tr("К кому идём?")
             FriendPick { host: false }
             Or { visible: (hub.fr.list || []).length > 0; text: hub.tr("или по приглашению") }
             TextField {
@@ -31,7 +33,7 @@ GridLayout {
                 color: hub.ink
                 placeholderTextColor: hub.light ? "#8a93a0" : "#69727e"
                 selectionColor: hub.accent; selectedTextColor: hub.onAccent
-                background: Rectangle { radius: 16; color: hub.well; border.color: codeField.activeFocus ? hub.mintInk : hub.light ? "transparent" : hub.hair; border.width: codeField.activeFocus ? 1.5 : 1 }
+                background: Rectangle { radius: 18; color: hub.well; border.color: hub.sub; border.width: codeField.activeFocus ? 2 : 0 }
                 leftPadding: 18; rightPadding: 18
                 onAccepted: if (connectBtn.enabled) connectBtn.clicked()
             }
@@ -55,20 +57,14 @@ GridLayout {
         // 10.3: the answer to a VC3 invitation, for the owner
         SectionCard {
             visible: hub.gs.phase === "reply"
-            glyph: "link"; tint: hub.violetInk; title: hub.tr("Ответ для владельца")
+            title: hub.tr("Ответ для владельца")
             hint: hub.tr("Скопируйте и отправьте тому, кто прислал приглашение.")
             CodeBox { id: replyOut; objectName: "guestReply"; text: hub.gs.reply || ""; readOnly: true }
-            Btn {
-                objectName: "guestCopyReply"
-                width: parent.width; implicitHeight: 48
-                highlight: !replyOut.copied; glyph: replyOut.copied ? "check" : "copy"; text: replyOut.copied ? hub.tr("Скопировано") : hub.tr("Скопировать ответ")
-                onClicked: { replyOut.copyAll(); hub.guestCall({ op: "copied" }) }
-            }
         }
         // during the session
         SectionCard {
             visible: hub.guestLive && (hub.gs.phase === "playing" || !!hub.gs.audio)
-            glyph: "sliders"; title: hub.tr("Картинка и звук")
+            title: hub.tr("Картинка и звук")
             PeerVersion { }
             Flow {
                 visible: hub.gs.video === "rtp" && hub.gs.phase === "playing"
@@ -104,14 +100,14 @@ GridLayout {
         }
         SectionCard {
             visible: hub.guestLive && !!hub.fr.live && (!!hub.fr.incoming || !!hub.fr.note || !hub.partner && !hub.fr.sent)
-            glyph: "friends"; title: hub.tr("Играть вместе снова")
+            title: hub.tr("Играть вместе снова")
             FriendOffer { width: parent.width }
         }
         CheckCard { role: "guest"; visible: !hub.guestLive }
     }
     SectionCard {
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-        glyph: "pad"; title: gp.pad ? gp.pad.name : hub.tr("Подключите геймпад")
+        title: gp.pad ? gp.pad.name : hub.tr("Подключите геймпад")
         hint: gp.pad ? hub.tr("Нажмите любую кнопку: она загорится на рисунке.") : hub.tr("USB или Bluetooth: Xbox, DualSense, Switch Pro и другие")
         PadCheck { width: parent.width; chips: false } // 10.6: the picture of the real gamepad
         Flow {
