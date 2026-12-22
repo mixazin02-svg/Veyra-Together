@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAssistReleases(t *testing.T) {
@@ -86,10 +87,10 @@ func TestAssistViewAndReport(t *testing.T) {
 		r.Close()
 		names[f.Name] = string(data)
 	}
-	if !strings.Contains(names["events.txt"], "hello 42") || !strings.Contains(names["report.txt"], togetherVersion) || !strings.Contains(names["panel.json"], "тест") {
+	if !strings.Contains(names["events.txt"], "hello 42") || !strings.Contains(names["report.txt"], togetherVersion) || !strings.Contains(names["session.json"], "тест") {
 		t.Fatalf("report contents: %v", names)
 	}
-	if strings.Contains(names["panel.json"], "SECRET") {
+	if strings.Contains(names["session.json"], "SECRET") {
 		t.Fatal("secret leaked into report")
 	}
 	crash := false
@@ -98,6 +99,42 @@ func TestAssistViewAndReport(t *testing.T) {
 	}
 	if !crash {
 		t.Fatal("crash note missing")
+	}
+}
+
+// The Qt button: one report at a time, no codes or invitations inside.
+func TestReportButton(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	os.MkdirAll(filepath.Join(home, "Downloads"), 0700)
+	guest.update(func(s *guestState) { s.Room, s.Reply, s.Error = "482716", "VR3.SECRET", "проверка" })
+	defer guest.update(func(s *guestState) { s.Room, s.Reply, s.Error = "", "", "" })
+	var st struct {
+		Busy        bool
+		File, Error string
+	}
+	guest.command([]byte(`{"op":"report"}`))
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if json.Unmarshal(guest.command([]byte(`{"op":"report-state"}`)), &st); !st.Busy {
+			break
+		}
+	}
+	if st.Busy || st.Error != "" || !strings.HasPrefix(st.File, "VeyraTogether-report-") {
+		t.Fatalf("%+v", st)
+	}
+	z, err := zip.OpenReader(filepath.Join(home, "Downloads", st.File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	f, err := z.Open("session.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := io.ReadAll(f)
+	if s := string(data); !strings.Contains(s, "проверка") || strings.Contains(s, "482716") || strings.Contains(s, "SECRET") {
+		t.Fatal(s)
 	}
 }
 

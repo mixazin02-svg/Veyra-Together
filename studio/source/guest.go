@@ -290,6 +290,8 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		// 10.2: the Qt home screen also offers the one-click update (updater.go),
 		// so a guest who never opens the panel gets it too.
 		return qtUpdate(c.Op, c.Tag)
+	case "report", "report-show", "report-state":
+		return reports.command(c.Op) // 13.4 (report.go)
 	case "measure":
 		// A snapshot for the home latency measurement (MEASURE-RU.md).
 		g.mu.Lock()

@@ -6,8 +6,6 @@ package main
 // Every route here sits behind the same loopback POST gate as /apps.
 
 import (
-	"archive/zip"
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,9 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"runtime/debug"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -297,71 +293,19 @@ func reportDir() string {
 
 var secretKeys = regexp.MustCompile(`(?i)"(apiKey|turnPass|turnUser|credential|password|secret|resume|sdp|invite|proof|key)"\s*:\s*"[^"]*"`)
 
-// problemReport writes one ZIP with what helps to understand a failure:
-// versions, the event log, crash notes, Veyra logs and the panel's own data.
+// problemReport is the same for the panel (report.go).
 func (b *bridge) problemReport(w http.ResponseWriter, r *http.Request) {
 	panel, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if e != nil || !json.Valid(panel) {
 		http.Error(w, "Некорректные данные отчёта.", 400)
 		return
 	}
-	// Belt and braces: the panel leaves secrets out, the bridge masks them too.
-	panel = secretKeys.ReplaceAll(panel, []byte(`"$1":"…"`))
-	var buf bytes.Buffer
-	z := zip.NewWriter(&buf)
-	add := func(name string, data []byte) {
-		if f, e := z.Create(name); e == nil {
-			f.Write(data)
-		}
-	}
-	var pretty bytes.Buffer
-	if json.Indent(&pretty, panel, "", "  ") == nil {
-		panel = pretty.Bytes()
-	}
-	b.Lock()
-	status := b.status()
-	armed, active := b.armed, b.active
-	b.Unlock()
-	info := fmt.Sprintf("Veyra Together %s\nВремя: %s\nСистема: %s/%s, %s, ЦП: %d\nGo: %s\nXbox V2: %s, управление передано: %v, ввод идёт: %v\n",
-		togetherVersion, time.Now().Format(time.RFC3339), runtime.GOOS, runtime.GOARCH, osVersion(), runtime.NumCPU(), runtime.Version(), status, armed, active)
-	add("report.txt", []byte(info))
-	add("panel.json", panel)
-	add("events.txt", []byte(strings.Join(eventLines(), "\n")+"\n"))
-	if data, e := json.MarshalIndent(stats.snapshot(), "", "  "); e == nil {
-		add("input-stats.json", data)
-	}
-	// crash notes and VTPlay dumps, newest first
-	if dir, e := togetherDir(); e == nil {
-		files, _ := filepath.Glob(filepath.Join(dir, "crash-*"))
-		sort.Sort(sort.Reverse(sort.StringSlice(files)))
-		for i, f := range files {
-			if i >= 6 {
-				break
-			}
-			if data, e := readTail(f, 8<<20); e == nil {
-				add("crash/"+filepath.Base(f), data)
-			}
-		}
-	}
-	if exe, e := os.Executable(); e == nil {
-		logs, _ := filepath.Glob(filepath.Join(filepath.Dir(exe), "..", "logs", "*.log"))
-		for _, f := range logs {
-			if data, e := readTail(f, 1<<20); e == nil {
-				add("veyra-logs/"+filepath.Base(f), data)
-			}
-		}
-	}
-	if z.Close() != nil {
-		http.Error(w, "Не удалось собрать отчёт.", 500)
-		return
-	}
-	path := filepath.Join(reportDir(), "VeyraTogether-report-"+time.Now().Format("20060102-150405")+".zip")
-	if e = os.WriteFile(path, buf.Bytes(), 0600); e != nil {
-		http.Error(w, "Не удалось сохранить отчёт: "+e.Error(), 500)
+	path, e := writeReport(panel)
+	if e != nil {
+		http.Error(w, e.Error(), 500)
 		return
 	}
 	lastReport.Store(path)
-	logEvent("report saved: %s", filepath.Base(path))
 	fmt.Fprint(w, path)
 }
 
