@@ -35,11 +35,11 @@ probe=b'''
         interval: 230
         property int step: -1
         readonly property var checks: [
-            ["home","chooseHost","chooseGuest"], ["play","chooseHost"],
-            ["owner","ownStart","readiness"], ["guest","guestConnect","guestCode"],
+            ["home","chooseHost","chooseGuest","checkCard"], ["play","chooseHost"],
+            ["owner","ownStart","ownQuality"], ["guest","guestConnect","guestCode"],
             ["friends","friendsCard"], ["devices","devPads"], ["pad","padCheckCard"],
             ["video","videoOwner","videoGuest"], ["net","netRoute","backupServer"],
-            ["diag","diagNone"], ["updates","updInfo"], ["settings","setLook","setLang","setRenderer","setVeyra"]
+            ["diag","diagNone","diagReport"], ["updates","updInfo"], ["settings","setLook","setLang","setAccent","setRenderer","setVeyra"]
         ]
         repeat: true
         function findItem(item, name) {

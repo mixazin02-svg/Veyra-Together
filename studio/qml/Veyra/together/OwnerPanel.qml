@@ -1,181 +1,134 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 11.0: part of the Together shell (together/Shell.qml); "hub" is the shell.
+// 13.4: what must be done now is in Hero.qml; here is what may be looked at
+// or changed: before a session the ways to call a friend and the check,
+// during it the state on the left and the quality on the right.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Window
 import ".."
 GridLayout {
+    id: op
     columns: hub.slim ? 1 : 2
-    columnSpacing: 14
-    rowSpacing: 12
-    Card {
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        Layout.preferredHeight: Math.max(300, (hub.ownLive ? roomCol.implicitHeight : setupCol.implicitHeight) + 40, liveCard.implicitH)
-        Column {
-            id: setupCol
+    columnSpacing: 16; rowSpacing: 16
+    readonly property bool running: ["starting", "live", "resuming"].indexOf(hub.ow.phase) >= 0
+    ColumnLayout {
+        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+        spacing: 16
+        SectionCard {
             visible: !hub.ownLive
-            anchors.fill: parent; anchors.margins: 20; spacing: 10
-            LabelText { text: hub.tr("Перед комнатой"); color: hub.dim; font.pixelSize: 13 }
-            Choice { label: hub.tr("Сеть"); options: [{ v: "auto", t: hub.tr("Интернет") }, { v: "lan", t: hub.tr("Локальная сеть") }, { v: "turn", t: "TURN" }, { v: "tailscale", t: "Tailscale" }]; current: hub.ownRoute; onPicked: v => hub.ownRoute = v }
-            TurnSetup { visible: hub.ownRoute === "turn"; width: parent.width; label: hub.ow.turn || "" }
-            OwnerControls { width: parent.width }
+            glyph: "friends"; title: hub.tr("Кого зовём?")
+            FriendPick { host: true }
+            Or { visible: (hub.fr.list || []).length > 0; text: hub.tr("или нового друга") }
             Btn {
                 objectName: "ownStart"
-                width: parent.width; highlight: true; glyph: "cast"; text: hub.tr("Пригласить друга")
+                width: parent.width; implicitHeight: 48; highlight: true; glyph: "cast"; text: hub.tr("Создать приглашение")
                 enabled: hub.ownRoute !== "turn" || !!hub.ow.turn
                 onClicked: hub.ownCall({ op: "owner-start", route: hub.ownRoute, height: hub.ownHeight, fps: hub.ownFps, rate: hub.ownRate, source: hub.ownSource, auto: hub.ownAuto, invite: true })
             }
             LabelText {
-                width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
-                text: hub.tr("Вы получите одно приглашение: отправьте его другу в чат. Он вставит его в Veyra Together как гость.")
+                width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.dim
+                text: hub.tr("Отправьте приглашение другу в чат: он вставит его в Veyra Together и подключится.")
+            }
+            Fold {
+                width: parent.width; title: hub.tr("Как соединяемся")
+                open: hub.ownRoute === "turn"
+                note: ({ auto: hub.tr("Интернет"), lan: hub.tr("Локальная сеть"), turn: "TURN", tailscale: "Tailscale" })[hub.ownRoute] || ""
+                Choice { options: [{ v: "auto", t: hub.tr("Интернет") }, { v: "lan", t: hub.tr("Локальная сеть") }, { v: "turn", t: "TURN" }, { v: "tailscale", t: "Tailscale" }]; current: hub.ownRoute; onPicked: v => hub.ownRoute = v }
+                TurnSetup { visible: hub.ownRoute === "turn"; width: parent.width; label: hub.ow.turn || "" }
             }
         }
-        Column {
-            id: roomCol
-            visible: hub.ownLive
-            anchors.fill: parent; anchors.margins: 20; spacing: 12
-            LabelText { visible: hub.ow.mode !== "invite"; text: hub.ow.friend ? hub.tr("Друг") : hub.tr("Код комнаты"); color: hub.dim; font.pixelSize: 13 }
-            LabelText {
-                visible: hub.ow.mode !== "invite"
-                objectName: "ownCode"
-                text: hub.ow.friend ? hub.ow.friend : hub.ow.code ? hub.ow.code.slice(0, 3) + " " + hub.ow.code.slice(3) : "··· ···"
-                width: parent.width; elide: Text.ElideRight
-                font.pixelSize: hub.ow.friend ? 30 : 40; font.weight: Font.DemiBold; font.letterSpacing: hub.ow.friend ? 0 : 5; color: hub.mintInk
-            }
-            // 10.3: VC3 invitation and the friend's VR3 answer (invite.go)
-            Column {
-                visible: hub.ow.phase === "invite"
-                width: parent.width; spacing: 8
-                LabelText { text: hub.tr("Приглашение"); color: hub.dim; font.pixelSize: 13 }
-                CodeBox { id: inviteOut; onTextChanged: if (replyIn) replyIn.text = ""; objectName: "ownInvite"; text: hub.ow.invite || ""; readOnly: true }
-                Btn { objectName: "ownCopy"; glyph: "right"; text: inviteOut.copied ? hub.tr("Скопировано") : hub.tr("Скопировать приглашение"); onClicked: inviteOut.copyAll() }
-                LabelText { width: parent.width; wrapMode: Text.Wrap; text: hub.ow.code ? hub.tr("Если друг прислал ответ — вставьте его сюда") : hub.tr("Ответ от друга"); color: hub.dim; font.pixelSize: 13 }
-                CodeBox { id: replyIn; objectName: "ownReply"; placeholderText: "VR3.…"; height: hub.ow.code ? 48 : 76 }
+        // 10.3: VC3 invitation and the friend's VR3 answer (invite.go)
+        SectionCard {
+            visible: hub.ownLive && !op.running && hub.ow.phase === "invite"
+            glyph: "link"; tint: hub.violetInk; title: hub.tr("Приглашение для друга")
+            hint: hub.tr("Скопируйте и отправьте в любой чат. Сеанс начнётся сам, как только друг его вставит.")
+            CodeBox { id: inviteOut; onTextChanged: if (replyIn) replyIn.text = ""; objectName: "ownInvite"; text: hub.ow.invite || ""; readOnly: true }
+            Btn { objectName: "ownCopy"; width: parent.width; implicitHeight: 48; highlight: !inviteOut.copied; glyph: inviteOut.copied ? "check" : "copy"; text: inviteOut.copied ? hub.tr("Скопировано") : hub.tr("Скопировать приглашение"); onClicked: inviteOut.copyAll() }
+            Fold {
+                width: parent.width; title: hub.tr("Друг прислал ответ VR3"); open: !hub.ow.code
+                CodeBox { id: replyIn; objectName: "ownReply"; placeholderText: "VR3.…"; height: 64 }
                 Btn {
                     objectName: "ownApply"
-                    width: parent.width; highlight: !hub.ow.code; glyph: "play"; text: hub.tr("Применить ответ")
+                    highlight: enabled; glyph: "check"; text: hub.tr("Применить ответ")
                     enabled: /^\s*VR3/i.test(replyIn.text)
                     onClicked: hub.ownCall({ op: "owner-reply", code: replyIn.text })
                 }
             }
-            Row {
-                visible: !!hub.ow.check
-                spacing: 18
-                Stat { label: hub.ow.resumed ? hub.tr("Сверка · ключ ✓") : hub.tr("Сверка"); reveal: true; value: hub.ow.check ? hub.ow.check.slice(0, 3) + " " + hub.ow.check.slice(3) : ""; tint: hub.mintInk }
-                Stat { label: "RTT"; value: hub.ow.rtt ? hub.ow.rtt + hub.tr(" мс") : "—" }
-            }
-            Btn {
-                objectName: "ownApprove"
-                visible: hub.ow.phase === "check"
-                width: parent.width; highlight: true; glyph: "play"; text: hub.tr("Числа совпали — начать показ")
-                onClicked: hub.ownCall({ op: "owner-approve" })
-            }
-            LabelText {
-                visible: hub.ow.phase === "check"
-                width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
-                text: hub.tr("Число должно совпасть с числом «Сверка» у друга. Если нет — завершите сеанс: подключился кто-то другой.")
-            }
-            FriendOffer { width: parent.width }
-            Btn { objectName: "ownEnd"; glyph: "x"; text: hub.tr("Завершить"); onClicked: hub.ownCall({ op: "owner-stop" }) }
         }
-    }
-    Card {
-        id: liveCard
-        readonly property real implicitH: liveOwn.implicitHeight + 40
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        Layout.preferredHeight: Math.max(300, (hub.ownLive ? roomCol.implicitHeight : setupCol.implicitHeight) + 40, implicitH)
-        Column {
-            id: liveOwn
-            anchors.fill: parent; anchors.margins: 20; spacing: 14
-            Readiness { width: parent.width }
-            Flow {
-                width: parent.width
-                spacing: 18
-                Stat { label: hub.tr("Видео"); value: hub.ow.rate ? hub.ow.rate.toFixed(1) + hub.tr(" Мбит/с") + " · " + (hub.ow.vheight || hub.ow.height || 1080) + "p" + (hub.ow.vfps || "") : hub.tr("ещё не идёт") }
-                Stat { label: hub.tr("Звук"); value: hub.ow.audioState === "signal" ? hub.tr("звук Veyra") : "—" }
-                Stat { label: hub.tr("Ввод"); value: !hub.ow.armed ? hub.tr("у вас") : (hub.ow.input === "native" ? hub.tr("напрямую") : hub.tr("через канал сеанса")) + (hub.ow.inputAgeMs >= 0 && hub.ow.inputAgeMs < 1500 ? " · " + hub.tr("идёт") : ""); tint: hub.ow.armed ? hub.mintInk : hub.ink }
+        SectionCard {
+            objectName: "ownRoom"
+            visible: hub.ownLive && !op.running && hub.ow.phase !== "invite" && (!!hub.ow.code || !!hub.ow.friend)
+            glyph: hub.ow.friend ? "friends" : "link"; tint: hub.violetInk
+            title: hub.ow.friend ? hub.tr("Ждём: ") + hub.ow.friend : hub.tr("Код комнаты")
+            hint: hub.ow.friend ? hub.tr("У друга в Veyra Together уже есть кнопка «Подключиться».") : hub.tr("Друг вводит этот код у себя.")
+            LabelText {
+                visible: !hub.ow.friend && hub.ow.mode !== "invite"
+                objectName: "ownCode"
+                text: hub.ow.code ? hub.ow.code.slice(0, 3) + " " + hub.ow.code.slice(3) : "··· ···"
+                font.pixelSize: 38; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: 4; color: hub.violetInk
             }
-            LabelText { visible: !!hub.ow.video; width: parent.width; text: hub.ow.video || ""; color: hub.dim; font.pixelSize: 11; wrapMode: Text.Wrap; maximumLineCount: 3 }
+        }
+        SectionCard {
+            visible: op.running
+            glyph: "check"; title: hub.tr("Что сейчас работает")
             // 13.0: «Кадр Veyra» was chosen but the window is shown: say it plainly
-            Rectangle {
+            Note {
                 objectName: "ownFellBack"
-                visible: !!hub.ow.fellBack && ["starting", "live"].indexOf(hub.ow.phase) >= 0
-                width: parent.width; height: fellCol.implicitHeight + 24; radius: 14
-                color: hub.light ? "#fff1dc" : "#3a2a12"
-                border.color: hub.light ? "#f0c27a" : "#7a5522"
-                Column {
-                    id: fellCol
-                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 14 }
-                    spacing: 8
-                    LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.weight: Font.DemiBold; color: hub.light ? "#7a4500" : "#f3ca93"; text: hub.tr("Друг видит окно Veyra, а не «Кадр Veyra»") }
-                    LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.sub; text: hub.tr("Виртуальная камера Veyra не отдала кадры за 8 секунд, поэтому включён запасной захват окна. Так другу может приходить меньше кадров, когда окно в фоне. Кнопка ниже включит виртуальную камеру Veyra и попробует снова.") }
-                    Btn { objectName: "ownFrameAgain"; glyph: "play"; text: hub.tr("Снова «Кадр Veyra»"); onClicked: { hub.frameCam(); hub.ownSource = "frame"; hub.ownSet() } }
-                }
+                visible: !!hub.ow.fellBack
+                title: hub.tr("Друг видит окно Veyra, а не «Кадр Veyra»")
+                text: hub.tr("Виртуальная камера Veyra не отдала кадры за 8 секунд, поэтому включён запасной захват окна. Так другу может приходить меньше кадров, когда окно в фоне. Кнопка ниже включит виртуальную камеру Veyra и попробует снова.")
+                action: hub.tr("Снова «Кадр Veyra»"); actionGlyph: "reset"
+                onActed: { hub.frameCam(); hub.ownSource = "frame"; hub.ownSet() }
             }
-            PeerVersion { width: parent.width } // 13.3
-            // 10.5: quality during the stream
-            Column {
-                objectName: "ownQuality"
-                visible: ["starting", "live"].indexOf(hub.ow.phase) >= 0
-                width: parent.width; spacing: 8
-                LabelText { text: hub.tr("Качество показа"); color: hub.dim; font.pixelSize: 13 }
-                OwnerControls { width: parent.width }
-                LabelText {
-                    width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
-                    text: (hub.ow.target ? hub.tr("Сейчас: ") + hub.ow.vheight + "p" + hub.ow.vfps + " · " + hub.ow.target + hub.tr(" Мбит/с") + (hub.ow.encoder ? " · " + hub.ow.encoder : "") + (hub.ow.vcodec ? " · " + (hub.ow.vcodec === "av1" ? "AV1" : hub.ow.vcodec === "hevc" ? "H.265" : "H.264") : "") + ". " : "") + hub.tr("Битрейт меняется сразу, картинка и источник — с паузой около секунды.")
-                }
-                LabelText { visible: !!hub.ow.note; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.mintInk; text: hub.trGo(hub.ow.note || "") }
+            PeerVersion { }
+            Readiness { width: parent.width }
+        }
+        SectionCard {
+            visible: hub.ownLive && !!hub.fr.live && (!!hub.fr.incoming || !!hub.fr.note || !hub.partner && !hub.fr.sent)
+            glyph: "friends"; title: hub.tr("Играть вместе снова")
+            FriendOffer { width: parent.width }
+        }
+        SectionCard {
+            visible: op.running
+            glyph: "pad"; title: hub.tr("Геймпад друга")
+            hint: hub.tr("Передавайте управление только тому, кому доверяете. Ctrl+Alt+F12 сразу отключает ввод.")
+            PadCheck { visible: hub.ownPadShow; remote: true; chips: false; width: parent.width }
+            Flow {
+                width: parent.width; spacing: 9
+                Btn { objectName: "ownPadToggle"; implicitHeight: 38; glyph: hub.ownPadShow ? "x" : "pad"; text: hub.ownPadShow ? hub.tr("Скрыть кнопки друга") : hub.tr("Кнопки друга"); onClicked: hub.ownPadShow = !hub.ownPadShow }
+                Btn { visible: hub.ow.xbox !== "ready" && !(hub.ow.oberon && hub.ow.oberon.on) && typeof veyra !== "undefined" && !!veyra; implicitHeight: 38; glyph: "link"; text: "Xbox V2"; onClicked: veyra.openXboxDialog() }
+                Btn { objectName: "ownOberonToggle"; implicitHeight: 38; glyph: "link"; text: hub.ow.oberon && hub.ow.oberon.on ? hub.tr("Выключить Oberon") : "Oberon"; onClicked: hub.ownCall({ op: "owner-oberon", on: !(hub.ow.oberon && hub.ow.oberon.on) }) }
+                Btn { visible: !!hub.ow.armed; implicitHeight: 38; glyph: "layers"; text: hub.ow.background ? hub.tr("Управление в фоне: вкл") : hub.tr("Управление в фоне: выкл"); onClicked: hub.ownCall({ op: "owner-background", on: !hub.ow.background }) }
             }
             // 10.5: Oberon Remote Input without the panel (oberon.go)
             Column {
                 objectName: "ownOberon"
                 visible: !!hub.ow.oberon && hub.ow.oberon.on
-                width: parent.width; spacing: 6
+                width: parent.width; spacing: 10
                 LabelText {
-                    width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.sub
+                    width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.sub
                     text: hub.ow.oberon && hub.ow.oberon.ready ? hub.tr("Oberon на Xbox подключён и принимает ввод.")
                         : hub.tr("В приложении Oberon Remote Input на Xbox введите адрес этого ПК: ") + ((hub.ow.oberon && hub.ow.oberon.addresses || []).join(hub.tr(" или ")) || "—") + hub.tr(", порт ") + (hub.ow.oberon ? hub.ow.oberon.port : 26401) + "."
                 }
                 Choice { label: hub.tr("Игрок"); options: [{ v: 0, t: "1" }, { v: 1, t: "2" }, { v: 2, t: "3" }, { v: 3, t: "4" }]; current: hub.ow.oberon ? hub.ow.oberon.slot : 0; onPicked: v => hub.ownCall({ op: "owner-oberon", slot: v }) }
             }
-            // 10.6: what reached this PC from the friend's gamepad
-            PadCheck { visible: hub.ownPadShow; remote: true; width: parent.width }
-            Flow {
-                width: parent.width; spacing: 9
-                Btn {
-                    objectName: "ownPadToggle"
-                    glyph: "gamepad"; flat: !hub.ownPadShow
-                    text: hub.ownPadShow ? hub.tr("Скрыть кнопки друга") : hub.tr("Кнопки друга")
-                    onClicked: hub.ownPadShow = !hub.ownPadShow
-                }
-                Btn {
-                    objectName: "ownOberonToggle"
-                    glyph: "gamepad"; flat: !(hub.ow.oberon && hub.ow.oberon.on)
-                    text: hub.ow.oberon && hub.ow.oberon.on ? hub.tr("Выключить Oberon") : hub.tr("Oberon")
-                    onClicked: hub.ownCall({ op: "owner-oberon", on: !(hub.ow.oberon && hub.ow.oberon.on) })
-                }
-                Btn { visible: hub.ow.xbox !== "ready" && !(hub.ow.oberon && hub.ow.oberon.on) && typeof veyra !== "undefined" && !!veyra; glyph: "gamepad"; text: "Xbox V2"; onClicked: veyra.openXboxDialog() }
-                Btn {
-                    objectName: "ownArm"
-                    enabled: hub.ow.phase === "live"
-                    highlight: !hub.ow.armed; glyph: "gamepad"
-                    text: hub.ow.armed ? hub.tr("Вернуть управление") : hub.tr("Передать управление")
-                    onClicked: hub.ownCall({ op: "owner-arm", on: !hub.ow.armed })
-                }
-                Btn {
-                    visible: !!hub.ow.armed
-                    flat: !hub.ow.background; glyph: "layers"
-                    text: hub.ow.background ? hub.tr("Управление в фоне: вкл") : hub.tr("Управление в фоне: выкл")
-                    onClicked: hub.ownCall({ op: "owner-background", on: !hub.ow.background })
-                }
-            }
-            LabelText {
-                width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
-                text: hub.tr("Передавайте управление только тому, кому доверяете. Ctrl+Alt+F12 сразу отключает ввод.")
-            }
+        }
+        CheckCard { role: "owner"; visible: hub.ownLive && !op.running }
+    }
+    ColumnLayout {
+        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+        spacing: 16
+        CheckCard { role: "owner"; visible: !hub.ownLive }
+        // 10.5: quality, also during the stream
+        SectionCard {
+            objectName: "ownQuality"
+            glyph: "video"; title: hub.tr("Качество показа")
+            hint: op.running ? hub.tr("Битрейт меняется сразу, картинка и источник — с паузой около секунды.") : hub.tr("Если сеть не потянет, качество снизится само и потом вернётся.")
+            OwnerControls { width: parent.width }
+            HearChoice { }
+            LabelText { visible: op.running && !!hub.ow.note; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.mintInk; text: hub.trGo(hub.ow.note || "") }
+            LabelText { visible: op.running && !!hub.ow.video; width: parent.width; text: hub.ow.video || ""; color: hub.dim; font.pixelSize: 11; wrapMode: Text.Wrap; maximumLineCount: 3 }
         }
     }
 }

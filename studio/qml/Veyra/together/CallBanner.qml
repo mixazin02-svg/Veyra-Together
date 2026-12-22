@@ -20,8 +20,10 @@ ColumnLayout {
             id: bar
             objectName: "callBar"
             Layout.fillWidth: true
-            Layout.preferredHeight: 68
-            radius: 20
+            Layout.preferredHeight: 80
+            radius: 22
+            wash: hub.mint; washed: hub.light ? 0.3 : 0.16
+            border.color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.4)
             readonly property bool host: modelData.kind === "host"
             opacity: 0
             transform: Translate { id: drop; y: -10 }
@@ -35,45 +37,23 @@ ColumnLayout {
                 NumberAnimation { target: drop; property: "y"; to: 0; duration: 380; easing.type: Easing.OutBack }
             }
             RowLayout {
-                anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 10; spacing: 12
-                // a ringing dot
-                Item {
-                    implicitWidth: 34; implicitHeight: 34
-                    Rectangle {
-                        id: ring
-                        anchors.centerIn: parent; width: 34; height: 34; radius: 17
-                        color: "transparent"; border.color: hub.mint; border.width: 2
-                        SequentialAnimation on scale {
-                            running: hub.ambient; loops: Animation.Infinite
-                            NumberAnimation { from: 0.7; to: 1.25; duration: 900; easing.type: Easing.OutCubic }
-                            PauseAnimation { duration: 300 }
-                        }
-                        SequentialAnimation on opacity {
-                            running: hub.ambient; loops: Animation.Infinite
-                            NumberAnimation { from: 0.9; to: 0; duration: 900; easing.type: Easing.OutCubic }
-                            PauseAnimation { duration: 300 }
-                        }
-                    }
-                    Rectangle {
-                        anchors.centerIn: parent; width: 30; height: 30; radius: 15; color: Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.25)
-                        LabelText { anchors.centerIn: parent; text: (modelData.name || "?").slice(0, 1).toUpperCase(); color: hub.mintInk; font.weight: Font.DemiBold }
-                    }
-                }
+                anchors.fill: parent; anchors.leftMargin: 18; anchors.rightMargin: 16; spacing: 16
+                Avatar { size: 44; name: modelData.name || "?"; ring: true }
                 Column {
                     Layout.fillWidth: true
                     spacing: 2
                     LabelText {
-                        width: parent.width; elide: Text.ElideRight; font.pixelSize: 15; font.weight: Font.DemiBold
+                        width: parent.width; elide: Text.ElideRight; font.pixelSize: 17; font.weight: Font.DemiBold; font.family: hub.display
                         text: "«" + modelData.name + "» " + (bar.host ? hub.tr("зовёт играть") : hub.tr("хочет поиграть"))
                     }
                     LabelText {
-                        width: parent.width; elide: Text.ElideRight; font.pixelSize: 12; color: hub.dim
+                        width: parent.width; elide: Text.ElideRight; font.pixelSize: 13; color: hub.sub
                         text: bar.host ? hub.tr("Друг уже показывает свою Veyra и ждёт вас.") : hub.tr("Друг ждёт, когда вы покажете свою Veyra.")
                     }
                 }
                 Btn {
                     objectName: bar.host ? "callJoin" : "callShow"
-                    highlight: true; implicitHeight: 38
+                    highlight: true; implicitHeight: 42
                     glyph: bar.host ? "right" : "cast"
                     text: bar.host ? hub.tr("Подключиться") : hub.tr("Позвать")
                     onClicked: bar.host ? hub.friendJoin(modelData.id) : hub.friendShow(modelData.id)
@@ -87,19 +67,17 @@ ColumnLayout {
         Card {
             objectName: "requestBar"
             Layout.fillWidth: true
-            Layout.preferredHeight: 62
-            radius: 20
+            Layout.preferredHeight: 72
+            radius: 22
+            wash: hub.violet; washed: hub.light ? 0.2 : 0.12
             RowLayout {
-                anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 10; spacing: 12
-                Rectangle {
-                    width: 34; height: 34; radius: 17; color: hub.raised
-                    NavIcon { anchors.centerIn: parent; name: "friends"; color: hub.ink }
-                }
+                anchors.fill: parent; anchors.leftMargin: 18; anchors.rightMargin: 16; spacing: 14
+                Avatar { size: 40; name: modelData.name || "?" }
                 LabelText {
                     Layout.fillWidth: true; elide: Text.ElideRight; font.weight: Font.DemiBold
                     text: "«" + modelData.name + "» " + hub.tr("хочет добавить вас в друзья")
                 }
-                Btn { objectName: "requestAccept"; highlight: true; implicitHeight: 36; glyph: "right"; text: hub.tr("Принять"); onClicked: hub.frCall({ op: "friend-request", id: modelData.id, on: true }) }
+                Btn { objectName: "requestAccept"; highlight: true; implicitHeight: 36; glyph: "check"; text: hub.tr("Принять"); onClicked: hub.frCall({ op: "friend-request", id: modelData.id, on: true }) }
                 Btn { flat: true; implicitHeight: 36; text: hub.tr("Нет"); onClicked: hub.frCall({ op: "friend-request", id: modelData.id, on: false }) }
             }
         }

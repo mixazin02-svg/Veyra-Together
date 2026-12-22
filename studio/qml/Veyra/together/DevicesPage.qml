@@ -7,10 +7,10 @@ import QtQuick.Window
 import ".."
 // 11.0: "Устройства": gamepads of this PC and how often the guest sends them
 ColumnLayout {
-    spacing: 14
+    spacing: 16
     SectionCard {
         objectName: "devPads"
-        title: hub.tr("Геймпады")
+        glyph: "pad"; title: hub.tr("Геймпады")
         hint: hub.tr("Геймпады, которые видит этот ПК. Гость отправляет владельцу выбранный.")
         LabelText {
             visible: !(hub.gs.pads || []).length
@@ -22,11 +22,11 @@ ColumnLayout {
             Rectangle {
                 readonly property bool chosen: hub.gs.slot === modelData.slot || (hub.gs.slot < 0 && index === 0)
                 width: parent.width; height: 52; radius: 18
-                color: chosen ? hub.paper : hub.raised
-                border.color: chosen ? hub.ink : "transparent"; border.width: 1.5
+                color: chosen ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.25 : 0.11) : hub.raised
+                border.color: chosen ? hub.mintInk : hub.hair; border.width: chosen ? 1.5 : 1
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 8; spacing: 10
-                    NavIcon { name: "pad"; color: parent.parent.chosen ? hub.ink : hub.sub }
+                    NavIcon { name: "pad"; color: parent.parent.chosen ? hub.mintInk : hub.sub }
                     LabelText { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.name || hub.tr("Геймпад") }
                     LabelText { visible: parent.parent.chosen; text: hub.tr("выбран"); color: hub.dim; font.pixelSize: 12; font.weight: Font.DemiBold }
                     Btn { visible: !parent.parent.chosen; flat: true; implicitHeight: 32; text: hub.tr("Выбрать"); onClicked: hub.guestCall({ op: "slot", slot: modelData.slot }) }
@@ -41,7 +41,7 @@ ColumnLayout {
     }
     SectionCard {
         objectName: "devRate"
-        title: hub.tr("Частота ввода")
+        glyph: "clock"; title: hub.tr("Частота ввода")
         hint: hub.tr("Как часто гость отправляет состояние геймпада. Авто: 500 Гц при пинге до 10 мс, иначе 250 Гц. Чем выше частота, тем свежее ввод, но больше пакетов.")
         Choice {
             label: hub.tr("Гц")
@@ -55,7 +55,7 @@ ColumnLayout {
         }
     }
     SectionCard {
-        title: hub.tr("Консоль и захват")
+        glyph: "video"; title: hub.tr("Консоль и захват")
         hint: hub.tr("Источник видео для владельца и подключение Xbox.")
         Flow {
             width: parent.width; spacing: 8

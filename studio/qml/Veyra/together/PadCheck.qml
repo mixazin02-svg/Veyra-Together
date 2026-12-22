@@ -7,6 +7,7 @@ import QtQuick.Window
 import ".."
 Column {
     id: pc
+    property bool chips: true // offer the choice of the drawing
     property bool remote: false // the owner: what reached this PC from the friend
     readonly property var entry: remote ? (hub.padRemote.ageMs >= 0 ? hub.padRemote : null) : hub.localPad
     readonly property string model: hub.padModel !== "auto" ? hub.padModel : remote ? "series" : hub.autoModel(entry)
@@ -90,29 +91,38 @@ Column {
                 + "   ·   " + n[6] + " " + Math.round(pc.entry.lt * 100) + "%  " + n[7] + " " + Math.round(pc.entry.rt * 100) + "%"
         }
     }
-    LabelText { visible: pc.warn !== ""; width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.light ? "#9a5b00" : "#f3ca93"; text: pc.warn }
-    Flow {
-        width: parent.width; spacing: 6
-        Btn { highlight: hub.padModel === "auto"; flat: hub.padModel !== "auto"; implicitHeight: 36; text: hub.tr("Авто"); onClicked: hub.padModel = "auto" }
-        Repeater {
-            model: ["series", "one", "x360", "ps5", "ps4", "ps3", "switch"]
-            AbstractButton {
-                id: chip
-                implicitWidth: chipRow.implicitWidth + 24; implicitHeight: 36
-                hoverEnabled: true
-                readonly property bool on: hub.padModel === modelData
-                readonly property bool guessed: hub.padModel === "auto" && pc.model === modelData // 11.5.2: auto pick = outline only
-                ToolTip.visible: hovered; ToolTip.text: hub.padArt[modelData].name
-                Accessible.name: hub.padArt[modelData].name
-                onClicked: hub.padModel = modelData
-                background: Rectangle { radius: height / 2; color: chip.on ? hub.ink : chip.hovered ? hub.raised : "transparent"; border.color: chip.on || chip.guessed ? hub.ink : hub.hair; border.width: chip.visualFocus || chip.guessed ? 1.5 : 1 }
-                contentItem: Item {
-                    Row {
-                        id: chipRow
-                        anchors.centerIn: parent; spacing: 6
-                        TintImage { anchors.verticalCenter: parent.verticalCenter; height: 20; width: hub.padArt[modelData].iconRatio * 20; source: Qt.resolvedUrl("../pads/" + (modelData === "ps3" ? "ps4" : modelData) + "/icon.png"); tint: chip.on ? hub.paper : hub.ink }
-                        LabelText { anchors.verticalCenter: parent.verticalCenter; text: ({ series: "Series", one: "One", x360: "360", ps5: "PS5", ps4: "PS4", ps3: "PS3", switch: "Switch" })[modelData]; font.pixelSize: 12; font.weight: chip.on || chip.guessed ? Font.DemiBold : Font.Normal; color: chip.on ? hub.paper : chip.guessed ? hub.ink : hub.sub }
+    LabelText { visible: pc.warn !== ""; width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.warnInk; text: pc.warn }
+    // which gamepad to draw: found by itself, or chosen
+    Fold {
+        visible: pc.chips
+        width: parent.width; title: hub.tr("Рисунок геймпада")
+        note: (hub.padModel === "auto" ? hub.tr("Авто") + " · " : "") + hub.padArt[pc.model].name
+        Flow {
+            width: parent.width; spacing: 8
+            Repeater {
+                model: ["auto", "series", "one", "x360", "ps5", "ps4", "ps3", "switch"]
+                AbstractButton {
+                    id: chip
+                    readonly property var art: modelData === "auto" ? null : hub.padArt[modelData]
+                    readonly property bool on: hub.padModel === modelData
+                    implicitWidth: chipRow.implicitWidth + 26; implicitHeight: 38
+                    hoverEnabled: true
+                    ToolTip.visible: hovered && !!art; ToolTip.text: art ? art.name : ""
+                    Accessible.name: art ? art.name : hub.tr("Авто")
+                    onClicked: hub.padModel = modelData
+                    background: Rectangle {
+                        radius: 12; color: chip.on ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.28 : 0.13) : chip.hovered ? hub.lift : hub.raised
+                        border.color: chip.on || chip.visualFocus ? hub.mintInk : hub.hair; border.width: chip.on || chip.visualFocus ? 1.5 : 1
                     }
+                    contentItem: Item {
+                        Row {
+                            id: chipRow
+                            anchors.centerIn: parent; spacing: 7
+                            TintImage { visible: !!chip.art; anchors.verticalCenter: parent.verticalCenter; height: 20; width: chip.art ? chip.art.iconRatio * 20 : 0; source: chip.art ? Qt.resolvedUrl("../pads/" + (modelData === "ps3" ? "ps4" : modelData) + "/icon.png") : ""; tint: chip.on ? hub.mintInk : hub.sub }
+                            LabelText { anchors.verticalCenter: parent.verticalCenter; text: ({ auto: hub.tr("Авто"), series: "Series", one: "One", x360: "360", ps5: "PS5", ps4: "PS4", ps3: "PS3", "switch": "Switch" })[modelData]; font.pixelSize: 13; font.weight: chip.on ? Font.DemiBold : Font.Medium; color: chip.on ? hub.mintInk : hub.sub }
+                        }
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
                 }
             }
         }

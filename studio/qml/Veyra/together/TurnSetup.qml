@@ -23,24 +23,18 @@ Column {
         property bool editing: false
         property string kind: "metered"
         visible: !ts.label || editing
-        width: parent.width; spacing: 6
-        Row {
-            spacing: 6
-            Repeater {
-                model: [{ v: "metered", t: "Metered" }, { v: "custom", t: hub.tr("Свой TURN") }]
-                Btn { flat: turnForm.kind !== modelData.v; text: modelData.t; implicitHeight: 30; onClicked: turnForm.kind = modelData.v }
-            }
-        }
+        width: parent.width; spacing: 9
+        Choice { options: [{ v: "metered", t: "Metered" }, { v: "custom", t: hub.tr("Свой TURN") }]; current: turnForm.kind; onPicked: v => turnForm.kind = v }
         Field { id: turnProject; visible: turnForm.kind === "metered"; placeholderText: hub.tr("Имя приложения или имя.metered.live") }
         Field { id: turnKey; visible: turnForm.kind === "metered"; placeholderText: "TURN API Key"; echoMode: TextInput.Password }
         Field { id: turnUrl; visible: turnForm.kind === "custom"; placeholderText: "turns:relay.example.org:443?transport=tcp" }
         Row {
-            visible: turnForm.kind === "custom"; width: parent.width; spacing: 6
+            visible: turnForm.kind === "custom"; width: parent.width; spacing: 9
             Field { id: turnUser; width: (parent.width - 6) / 2; placeholderText: hub.tr("Логин") }
             Field { id: turnPass; width: (parent.width - 6) / 2; placeholderText: hub.tr("Пароль"); echoMode: TextInput.Password }
         }
         Btn {
-            implicitHeight: 32; glyph: "settings"; text: hub.tr("Сохранить")
+            implicitHeight: 38; glyph: "check"; text: hub.tr("Сохранить")
             onClicked: {
                 hub.guestCall({ op: "turn", turn: { kind: turnForm.kind, project: turnProject.text, apiKey: turnKey.text, url: turnUrl.text, user: turnUser.text, pass: turnPass.text } })
                 if (!hub.gs.error) { turnForm.editing = false; turnKey.text = ""; turnPass.text = "" }
@@ -48,5 +42,5 @@ Column {
             }
         }
     }
-    LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 11; color: hub.dim; text: hub.tr("Только через TURN: адрес ПК не виден другу. Ключи хранятся на этом ПК и не попадают в приглашение.") }
+    LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim; text: hub.tr("Только через TURN: адрес ПК не виден другу. Ключи хранятся на этом ПК и не попадают в приглашение.") }
 }

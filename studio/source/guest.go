@@ -271,6 +271,8 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		setViewLang(c.Code)
 	case "theme":
 		setViewTheme(c.Code)
+	case "accent":
+		setViewAccent(c.Code)
 	case "motion":
 		return viewMotion(c.Code)
 	case "engine-stream":

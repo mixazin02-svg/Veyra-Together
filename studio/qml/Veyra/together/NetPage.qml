@@ -7,13 +7,12 @@ import QtQuick.Window
 import ".."
 // 11.0: "Сеть": the route of the next session and TURN
 ColumnLayout {
-    spacing: 14
+    spacing: 16
     SectionCard {
         objectName: "netRoute"
-        title: hub.tr("Маршрут")
+        glyph: "net"; title: hub.tr("Как соединяться")
         hint: hub.tr("Интернет: прямое соединение (P2P), встреча через сервер PeerJS. Локальная сеть: оба ПК в одной сети. TURN: через ретранслятор, когда прямое соединение не проходит. Tailscale: только через вашу сеть Tailscale, когда он включён на обоих ПК; при «Интернете» Tailscale тоже выбирается сам, если доступен.")
         Choice {
-            label: hub.tr("Сеть")
             options: [{ v: "auto", t: hub.tr("Интернет") }, { v: "lan", t: hub.tr("Локальная сеть") }, { v: "turn", t: "TURN" }, { v: "tailscale", t: "Tailscale" }]
             current: hub.owning ? hub.ownRoute : hub.guestRoute
             onPicked: v => { hub.ownRoute = v; hub.guestRoute = v }
@@ -22,11 +21,11 @@ ColumnLayout {
     }
     SectionCard {
         objectName: "backupServer"
-        title: hub.en ? "Backup PeerJS server" : "Резервный сервер PeerJS"
+        glyph: "link"; title: hub.en ? "Backup PeerJS server" : "Резервный сервер PeerJS"
         hint: hub.en ? "Optional. Set the same trusted WSS base URL on both PCs. Leave blank for the default service. You can also exchange invitations manually." : "Необязательно. Укажите на обоих ПК одинаковый базовый адрес доверенного сервера WSS. Пустое поле оставляет стандартный сервис. Без сервера можно обменяться приглашением и ответом."
         Field { id: backup; placeholderText: "wss://example.org/"; maximumLength: 240; text: hub.nativeGuest ? (hub.studioAction({op:"studio-read"}).backup || "") : ""; onTextEdited: backupResult.text = "" }
         Btn {
-            text: hub.en ? "Save for next session" : "Сохранить для следующего сеанса"
+            glyph: "check"; text: hub.en ? "Save for next session" : "Сохранить для следующего сеанса"
             onClicked: {
                 const ok = hub.studioAction({op:"server-save",backup:backup.text.trim()}).ok
                 backupResult.text = ok ? (hub.en ? "Saved" : "Сохранено") : (hub.en ? "Check WSS address and write permissions" : "Проверьте адрес WSS и право записи настроек")
@@ -36,7 +35,7 @@ ColumnLayout {
     }
     SectionCard {
         objectName: "netNow"
-        title: hub.tr("Сейчас")
+        glyph: "diag"; title: hub.tr("Сейчас")
         Flow {
             width: parent.width; spacing: 28
             Stat { label: hub.tr("Маршрут"); value: hub.routeName }

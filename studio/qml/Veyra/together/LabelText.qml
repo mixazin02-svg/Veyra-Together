@@ -7,7 +7,7 @@ import QtQuick.Window
 import ".."
 Text {
     color: hub.ink
-    font.family: "Segoe UI"
+    font.family: hub.face
     font.pixelSize: 14
     elide: Text.ElideRight
 }

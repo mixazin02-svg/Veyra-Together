@@ -13,16 +13,16 @@ ScrollView {
     property alias placeholderText: area.placeholderText
     property bool copied: false
     function copyAll() { area.selectAll(); area.copy(); area.deselect(); copied = true }
-    width: parent.width; height: 76
+    width: parent.width; height: 82
     clip: true
     TextArea {
         id: area
         wrapMode: TextEdit.WrapAnywhere
         selectByMouse: true
-        font.family: "Consolas"; font.pixelSize: 11
+        font.family: "Consolas"; font.pixelSize: 12; leftPadding: 14; rightPadding: 14; topPadding: 11
         color: hub.ink
         placeholderTextColor: hub.light ? "#9aa3ad" : "#5d656e"
-        background: Rectangle { radius: 14; color: hub.raised; border.width: area.activeFocus ? 1.5 : 0; border.color: hub.ink }
+        background: Rectangle { radius: 14; color: hub.well; border.width: area.activeFocus ? 1.5 : 1; border.color: area.activeFocus ? hub.mintInk : hub.light ? "transparent" : hub.hair }
         onTextChanged: cb.copied = false
     }
 }

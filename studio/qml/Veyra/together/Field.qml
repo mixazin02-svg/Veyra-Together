@@ -7,10 +7,15 @@ import QtQuick.Window
 import ".."
 TextField {
     id: f
-    width: parent.width; height: 36
-    font.family: "Segoe UI"; font.pixelSize: 13
+    width: parent.width; height: 40
+    font.family: hub.face; font.pixelSize: 13
     color: hub.ink
     placeholderTextColor: hub.light ? "#9aa3ad" : "#5d656e"
-    background: Rectangle { radius: height / 2; color: hub.raised; border.width: f.activeFocus ? 1.5 : 1; border.color: f.activeFocus ? hub.mint : "transparent" }
-    leftPadding: 16; rightPadding: 16
+    selectionColor: hub.accent; selectedTextColor: hub.onAccent
+    background: Rectangle {
+        radius: 12; color: hub.well
+        border.width: f.activeFocus ? 1.5 : 1; border.color: f.activeFocus ? hub.mint : hub.light ? "transparent" : hub.hair
+        Behavior on border.color { enabled: hub.motion; ColorAnimation { duration: 140 } }
+    }
+    leftPadding: 14; rightPadding: 14
 }

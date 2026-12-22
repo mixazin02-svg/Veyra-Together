@@ -232,6 +232,17 @@ func setViewTheme(theme string) {
 	writeView(v)
 }
 
+// setViewAccent (13.4) keeps the accent colour chosen on the Qt settings page.
+func setViewAccent(color string) {
+	if !accentPattern.MatchString(color) {
+		return
+	}
+	v := readView()
+	v.Color, v.Accent = color, ""
+	writeView(v)
+	viewAccent.Store(color)
+}
+
 func readView() viewFile {
 	v := viewFile{Theme: "dark", Color: "9af4c0"}
 	if dir, e := togetherDir(); e == nil {

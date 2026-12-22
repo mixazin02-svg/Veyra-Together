@@ -140,6 +140,19 @@ func TestReportButton(t *testing.T) {
 
 // TestViewMotion (11.2): "Меньше анимаций" is kept in view.json next to the
 // theme; the theme switch and the panel's view save keep it.
+// 13.4: the accent is chosen on the Qt settings page; the rest of the view stays.
+func TestViewAccent(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	setViewTheme("light")
+	setViewAccent("b9a5ff")
+	setViewAccent("red")
+	if v := readView(); v.Color != "b9a5ff" || v.Theme != "light" {
+		t.Fatal(v)
+	}
+}
+
 func TestViewMotion(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
