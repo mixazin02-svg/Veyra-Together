@@ -163,6 +163,16 @@ func TestBellChoice(t *testing.T) {
 	if st := state(`{"op":"bell-set","mode":"on"}`); st.Mode != "on" || readBell().Mode != "on" {
 		t.Fatal(st)
 	}
+	dir, _ := togetherDir()
+	whole, _ := os.ReadFile(filepath.Join(dir, "bell.json"))
+	os.WriteFile(filepath.Join(dir, "bell.json"), whole[:4], 0600)
+	if bellMode("quiet") != "quiet" {
+		t.Fatal("half a file is no answer")
+	}
+	os.WriteFile(filepath.Join(dir, "bell.json"), whole, 0600)
+	if bellMode("quiet") != "on" {
+		t.Fatal("read again")
+	}
 	if st := state(`{"op":"bell-set","mode":"loud"}`); st.Mode != "on" {
 		t.Fatal(st)
 	}

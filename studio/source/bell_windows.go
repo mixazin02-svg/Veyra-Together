@@ -287,7 +287,7 @@ func (w *bellWindow) turn() {
 		return
 	}
 	if w.turns%4 == 0 {
-		w.mode = readBell().Mode
+		w.mode = bellMode(w.mode)
 		if !bellWanted(w.mode) {
 			destroyWindow.Call(w.wnd)
 			return
@@ -295,12 +295,13 @@ func (w *bellWindow) turn() {
 	}
 	w.veyra = mutexThere(bellOpenName)
 	ring := w.mode == "on" && !w.veyra
-	if ring {
+	switch changed := w.keep(ring, w.veyra); {
+	case w.hub != nil:
 		windows.ResetEvent(w.quiet)
-	}
-	if w.keep(ring, w.veyra) && !ring {
-		// the address at the meeting server is free once the line is closed
+	case changed: // the address at the meeting server is free once the line is closed
 		time.AfterFunc(300*time.Millisecond, func() { windows.SetEvent(w.quiet) })
+	default:
+		windows.SetEvent(w.quiet)
 	}
 	if w.turns%20 == 10 {
 		w.save()

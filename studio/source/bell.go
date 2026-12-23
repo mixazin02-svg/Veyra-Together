@@ -67,7 +67,13 @@ func bellFile(name string, v any, write bool) bool {
 	if err != nil || os.MkdirAll(dir, 0700) != nil || os.WriteFile(path+".new", raw, 0600) != nil {
 		return false
 	}
-	return os.Rename(path+".new", path) == nil
+	// Windows refuses while the other program reads the file: only a moment.
+	for i := 0; ; i++ {
+		if err = os.Rename(path+".new", path); err == nil || i == 5 {
+			return err == nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func bellForget(name string) {
@@ -80,6 +86,21 @@ func readBell() bellChoice {
 	var c bellChoice
 	bellFile("bell.json", &c, false)
 	return c
+}
+
+// bellMode reads the choice again; a file that cannot be read at this moment
+// changes nothing.
+func bellMode(now string) string {
+	var c bellChoice
+	if bellFile("bell.json", &c, false) {
+		return c.Mode
+	}
+	if dir, err := togetherDir(); err == nil {
+		if _, err = os.Stat(filepath.Join(dir, "bell.json")); errors.Is(err, os.ErrNotExist) {
+			return ""
+		}
+	}
+	return now
 }
 
 func bellWanted(mode string) bool { return mode == "on" || mode == "quiet" }
