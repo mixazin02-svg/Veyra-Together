@@ -122,6 +122,7 @@ GridLayout {
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
         spacing: 16
         AddFriend { }
+        BellOffer { }
         SectionCard {
             title: hub.tr("Вас видят так")
             RowLayout {

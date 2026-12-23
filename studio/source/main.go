@@ -184,12 +184,14 @@ func start() {
 	playerSecret = hex.EncodeToString(keys)
 	_, playerPort, _ = net.SplitHostPort(addr)
 	installPlayer(playerPort, playerSecret)
-	if root, err := updateRoot(); err == nil {
-		go func() {
-			defer guard("cleanup")
+	bellHold() // 14.2: the bell near the clock is silent from now on (bell.go)
+	go func() {
+		defer guard("cleanup")
+		bellBoot() // an old bell has to go before its files can
+		if root, err := updateRoot(); err == nil {
 			cleanupOld(root)
-		}()
-	}
+		}
+	}()
 	b := &bridge{beat: time.Now(), playerKey: playerSecret}
 	current = b
 	owner.Store(uint32(os.Getpid()))

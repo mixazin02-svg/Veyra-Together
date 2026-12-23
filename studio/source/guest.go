@@ -170,6 +170,9 @@ func (g *nativeGuest) command(raw []byte) []byte {
 	if strings.HasPrefix(c.Op, "owner-") {
 		return hostNative.command(raw) // 10.2: the native owner (owner.go)
 	}
+	if strings.HasPrefix(c.Op, "bell") {
+		return bellCommand(raw) // 14.2: calls while Veyra is closed (bell.go)
+	}
 	if strings.HasPrefix(c.Op, "menu") {
 		return gameMenu.command(raw) // 14.2: the menu over the game (padmenu.go)
 	}

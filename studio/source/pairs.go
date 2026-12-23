@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"math/rand/v2"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -31,6 +32,10 @@ type pairBoard struct {
 	mine  map[string]string // friend key → host or want
 	n     uint64
 	poke  chan struct{}
+
+	own     string      // 14.2: our friend code: a word of ours from another process is not the friend's
+	resting string      // 14.2: "bell" in VTBell.exe (bell.go), said in place of "here"
+	silent  atomic.Bool // 14.2: leave without "bye"
 }
 
 type pair struct {
@@ -43,7 +48,7 @@ type pair struct {
 	asked       bool // the first word asks for an answer
 	greeted     int  // servers that had our first word
 
-	theirs string // "", here, host, want, play
+	theirs string // "", here, bell, host, want, play
 	seen   time.Time
 	from   string
 	n      uint64
@@ -59,9 +64,10 @@ type pair struct {
 type pairWord struct {
 	Inst string `json:"i"`
 	N    uint64 `json:"n"`
-	St   string `json:"st"` // here, host, want, play, bye
+	St   string `json:"st"` // here, bell, host, want, play, bye
 	Ask  bool   `json:"q,omitempty"`
 	Ver  string `json:"v,omitempty"`
+	Own  string `json:"o,omitempty"` // whose word it is (ownMark)
 }
 
 var ( // shorter in tests
@@ -78,6 +84,17 @@ const pairMax = 24
 
 func newPairBoard() *pairBoard {
 	return &pairBoard{inst: randomHex(6), pairs: map[string]*pair{}, mine: map[string]string{}, poke: make(chan struct{}, 1)}
+}
+
+// mark tells our own words from the friend's: both PCs share one key, and
+// Veyra and the bell are two programs of one person. The caller holds b.mu.
+func (b *pairBoard) mark(p *pair) string {
+	if b.own == "" {
+		return ""
+	}
+	m := hmac.New(sha256.New, []byte(p.key))
+	m.Write([]byte("vt-own:" + b.own))
+	return hex.EncodeToString(m.Sum(nil)[:6])
 }
 
 func pairTopic(key string) *meetTopic {
@@ -117,7 +134,7 @@ func (b *pairBoard) met(key string) bool {
 	return p != nil && p.theirs != "" && time.Since(p.seen) < pairStale
 }
 
-// here lists the friends that are there now: friend id → here, host, want, play.
+// here lists the friends that are there now: friend id → here, bell, host, want, play.
 func (b *pairBoard) here() map[string]string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -148,8 +165,9 @@ func (b *pairBoard) run(ctx context.Context, h *callHub) {
 
 func (b *pairBoard) turn(ctx context.Context, h *callHub) {
 	busy := h.busyFn()
-	list := h.callable(pairMax)
+	list, code := h.callableCode(pairMax)
 	b.mu.Lock()
+	b.own = code
 	want := map[string]bool{}
 	for _, f := range list {
 		want[f.Key] = true
@@ -179,6 +197,8 @@ func (b *pairBoard) turn(ctx context.Context, h *callHub) {
 		if !calls {
 			if st = "here"; busy {
 				st = "play"
+			} else if b.resting != "" {
+				st = b.resting
 			}
 		}
 		// A server that joined later hears the first word too.
@@ -200,7 +220,7 @@ func (b *pairBoard) turn(ctx context.Context, h *callHub) {
 		}
 		p.greeted = up
 		b.dht(ctx, h, p, st, calls, busy)
-		if p.theirs != "" && p.theirs != "here" && p.theirs != "play" {
+		if p.theirs != "" && p.theirs != "here" && p.theirs != "bell" && p.theirs != "play" {
 			fresh := pairFresh
 			if p.way == "dht" {
 				fresh = pairLook + pairNote + 15*time.Second
@@ -227,7 +247,7 @@ func (b *pairBoard) join(h *callHub, f friendEntry) {
 func (b *pairBoard) say(p *pair, st string, ask bool) {
 	b.n++
 	p.sent, p.said, p.asked = time.Now(), st, false
-	raw, _ := json.Marshal(pairWord{Inst: b.inst, N: b.n, St: st, Ask: ask, Ver: togetherVersion})
+	raw, _ := json.Marshal(pairWord{Inst: b.inst, N: b.n, St: st, Ask: ask, Ver: togetherVersion, Own: b.mark(p)})
 	box := p.topic.seal(raw)
 	go func() {
 		defer guard("friend-word")
@@ -244,14 +264,18 @@ func (b *pairBoard) heard(h *callHub, p *pair, box []byte, way string) {
 		return
 	}
 	b.mu.Lock()
-	if b.pairs[p.key] != p || w.Inst == p.from && w.N <= p.n {
+	if b.pairs[p.key] != p || w.Own != "" && w.Own == b.mark(p) || w.Inst == p.from && w.N <= p.n {
 		b.mu.Unlock()
 		return // a repeat: every server brings a copy
+	}
+	if w.St == "bye" && p.from != "" && w.Inst != p.from {
+		b.mu.Unlock()
+		return // 14.2: Veyra closed, but his bell has spoken already
 	}
 	p.from, p.n, p.seen, p.way = w.Inst, w.N, time.Now(), way
 	was := p.theirs
 	switch w.St {
-	case "host", "want", "here", "play":
+	case "host", "want", "here", "bell", "play":
 		p.theirs = w.St
 	default:
 		p.theirs = ""
@@ -289,7 +313,7 @@ func (b *pairBoard) dht(ctx context.Context, h *callHub, p *pair, st string, cal
 	}
 	p.busy = true
 	b.n++
-	n := b.n
+	n, own := b.n, b.mark(p)
 	if !calls {
 		st = "here"
 	}
@@ -308,7 +332,7 @@ func (b *pairBoard) dht(ctx context.Context, h *callHub, p *pair, st string, cal
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		if write {
-			raw, _ := json.Marshal(pairWord{Inst: b.inst, N: n, St: st, Ver: togetherVersion})
+			raw, _ := json.Marshal(pairWord{Inst: b.inst, N: n, St: st, Ver: togetherVersion, Own: own})
 			err := dhtWrite(ctx, d, p.topic, p.topic.seal(raw))
 			b.mu.Lock()
 			if p.wrote = time.Now(); err == nil {
@@ -335,7 +359,7 @@ func (b *pairBoard) leave() {
 	pairs := b.pairs
 	b.pairs = map[string]*pair{}
 	for _, p := range pairs {
-		if p.said != "" {
+		if p.said != "" && !b.silent.Load() {
 			b.say(p, "bye", false)
 		}
 	}

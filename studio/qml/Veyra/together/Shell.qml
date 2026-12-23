@@ -50,7 +50,7 @@ Rectangle {
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "14.1.0 α"
+    readonly property string versionText: "14.2.0 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
@@ -350,15 +350,40 @@ Rectangle {
     Timer {
         interval: hub.sessionUp ? 700 : 3000; repeat: true; triggeredOnStart: true
         running: hub.visible && hub.nativeGuest
-        onTriggered: hub.frCall({ op: "friends", lang: hub.en ? "en" : "ru" }) // 11.7: lang for the Windows notifications
+        onTriggered: {
+            hub.frCall({ op: "friends", lang: hub.en ? "en" : "ru" }) // 11.7: lang for the Windows notifications
+            hub.bellGo()
+        }
     }
-    // 14.1: who has Together open now (pairs.go): "here", "play" or nothing
+    // 14.2: calls while Veyra is closed: the icon near the clock (bell.go)
+    property var bell: ({ can: false, mode: "", auto: false, up: false, error: "" })
+    function bellCall(cmd) {
+        if (!nativeGuest) return
+        try { bell = JSON.parse(vyView.guest(JSON.stringify(cmd))) } catch (e) {}
+    }
+    Timer {
+        interval: 1500; repeat: true; triggeredOnStart: true
+        running: hub.visible && hub.nativeGuest && (hub.section === "settings" || hub.section === "friends")
+        onTriggered: hub.bellCall({ op: "bell" })
+    }
+    // Veyra was opened by a click on its notification: go on from there
+    function bellGo() {
+        if (!nativeGuest || sessionUp || !frLoaded) return
+        let e = null
+        try { e = JSON.parse(vyView.guest(JSON.stringify({ op: "bell-go" }))) } catch (x) {}
+        if (!e || !e.kind) return
+        const f = (fr.list || []).find(x => x.id === e.id && !x.blocked)
+        if (e.kind === "host" && f) friendJoin(f.id)
+        else go("friends")
+    }
+    // 14.1: who has Together open now (pairs.go): "here", "play" or nothing;
+    // 14.2: "bell": Veyra is closed there, but a call is heard
     function friendHere(f) { return f && !f.blocked && fr.here ? fr.here[f.id] || "" : "" }
-    function friendDot(f) { const h = friendHere(f); return !h ? "transparent" : h === "play" ? warnInk : mintInk }
+    function friendDot(f) { const h = friendHere(f); return !h ? "transparent" : h === "play" ? warnInk : h === "bell" ? dim : mintInk }
     // 11.0: "играли вчера · сеансов: 5" under a friend's name
     function friendSeen(f) {
         const h = friendHere(f)
-        if (h) return h === "play" ? tr("сейчас играет") : tr("в сети")
+        if (h) return h === "play" ? tr("сейчас играет") : h === "bell" ? tr("услышит звонок") : tr("в сети")
         if (!f.last) return tr("ещё не играли")
         const days = Math.floor((Date.now() / 1000 - f.last) / 86400)
         const when = days <= 0 ? tr("сегодня") : days === 1 ? tr("вчера") : days < 60 ? days + tr(" дн. назад") : tr("давно")

@@ -34,6 +34,9 @@ Canvas {
             ring(14, 6.5, 2.2); c.beginPath(); c.arc(14.5, 15, 3.8, Math.PI * 1.15, 0); c.stroke(); break
         case "person":
             ring(10, 6.8, 3.2); c.beginPath(); c.arc(10, 18, 6.2, Math.PI * 1.02, -Math.PI * 0.02); c.stroke(); break
+        case "bell": // 14.2
+            c.beginPath(); c.moveTo(4, 14.2); c.bezierCurveTo(6.2, 12.4, 5, 3.6, 10, 3.6); c.bezierCurveTo(15, 3.6, 13.8, 12.4, 16, 14.2); c.closePath(); c.stroke()
+            c.beginPath(); c.arc(10, 14.6, 2, Math.PI * 0.12, Math.PI * 0.88); c.stroke(); break
         case "devices":
             box(2.5, 3.5, 15, 9); line([7, 16.5, 13, 16.5]); line([10, 12.5, 10, 16.5]); break
         case "pad":

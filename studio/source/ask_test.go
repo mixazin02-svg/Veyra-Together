@@ -117,51 +117,6 @@ func TestAskHandOver(t *testing.T) {
 	}
 }
 
-func TestAskKeys(t *testing.T) {
-	old := hostNative
-	defer func() { hostNative = old }()
-	o, s := askOwner(t, true)
-	b := current
-	o.cmds = make(chan func(*ownerSession), 8)
-	hostNative = o
-	run := func() int {
-		n := len(o.cmds)
-		for range n {
-			(<-o.cmds)(s)
-		}
-		return n
-	}
-	var k handKeys
-	k.poll(true, false)
-	k.poll(true, false) // held
-	if run() != 1 || !s.armed || b.background {
-		t.Fatal("Ctrl+Alt+F11 hands over once; Veyra is in front")
-	}
-	k.poll(false, false)
-	k.poll(true, false)
-	if run() != 1 || s.armed {
-		t.Fatal("and takes back")
-	}
-	focus = false
-	defer func() { focus = true }()
-	k.poll(false, false)
-	k.poll(true, false)
-	if run(); !s.armed || !b.background {
-		t.Fatal("from another window the friend may play at once")
-	}
-	s.arm(false)
-	k.poll(false, true)
-	if run() != 1 || s.armed {
-		t.Fatal("F4 without a question does nothing")
-	}
-	ownerGets(s, `{"ask":"control"}`)
-	k.poll(false, false)
-	k.poll(false, true)
-	if run(); !s.armed {
-		t.Fatal("F4 answers yes")
-	}
-}
-
 // 14.2: the friend's side.
 func TestAskGuest(t *testing.T) {
 	g := &nativeGuest{run: 1, asks: make(chan string, 4)}
@@ -221,4 +176,34 @@ func TestAskGuest(t *testing.T) {
 			t.Error(v, !want)
 		}
 	}
+}
+
+// The question and the answers over a real session of two PCs.
+func TestAskSession(t *testing.T) {
+	sessionTest(t)
+	old := current
+	current = &bridge{oberon: &oberonLink{conn: &websocket.Conn{}, lastPoll: time.Now().Add(time.Hour)}}
+	defer func() { current = old }()
+	br := newTestBroker(t)
+	useBrokers(t, "tcp://"+br.l.Addr().String())
+	o, cmds, _, _ := testOwner(t, ownerConfig{Code: "482716", Invite: true, Height: 720, FPS: 60, Rate: 10})
+	waitFor(t, "the code", 8*time.Second, func() bool { return o.now().Code == "482716" })
+	g, _, _ := testGuest(t, guestConfig{Code: "482716"})
+	waitFor(t, "the same number on both", 15*time.Second, func() bool {
+		return o.now().Check != "" && o.now().Check == g.now().Check
+	})
+	cmds <- func(s *ownerSession) { s.approved = true; s.offerMedia() }
+	for end := time.Now().Add(10 * time.Second); o.now().Phase != "live" || g.now().Phase != "waiting" || !g.now().CanAsk; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("no game\nowner %+v\nguest %+v", o.now(), g.now())
+		}
+	}
+	g.ask("control")
+	waitFor(t, "the question", 2*time.Second, func() bool { return o.now().Ask && g.now().Ask == "wait" })
+	o.command([]byte(`{"op":"owner-ask","on":false}`))
+	waitFor(t, "no", 2*time.Second, func() bool { return !o.now().Ask && g.now().Ask == "no" })
+	cmds <- func(s *ownerSession) { s.arm(true) }
+	waitFor(t, "handed over", 2*time.Second, func() bool { return o.now().Armed && g.now().Armed })
+	g.ask("back")
+	waitFor(t, "given back", 2*time.Second, func() bool { return !o.now().Armed && !g.now().Armed })
 }

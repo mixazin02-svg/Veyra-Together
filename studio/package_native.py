@@ -9,7 +9,7 @@ with ZipFile('studio/repair/patch.zip') as old:
     updates={n:old.read(n) for n in old.namelist() if n!='app/package-manifest.json'}
 # 11.8: the inventory is the base package's own (Veyra 2.2.6), Together's files merged in
 original=(root/'app/package-manifest.json').read_bytes()
-for name in ['VeyraLink.dll','Native6/ffmpeg.exe','Native6/ffplay.exe','Native6/LICENSE-FFmpeg.txt','Native6/Go-licenses.txt']:
+for name in ['VeyraLink.dll','VTBell.exe','Native6/ffmpeg.exe','Native6/ffplay.exe','Native6/LICENSE-FFmpeg.txt','Native6/Go-licenses.txt']:
     data=(stage/name).read_bytes()
     if name.endswith(('.dll','.exe')):
         assert data[:2]==b'MZ'

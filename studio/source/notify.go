@@ -10,7 +10,12 @@ import "sync/atomic"
 
 var notifyEnglish atomic.Bool // the screens' language, sent with the "friends" op
 
-type desktopNote struct{ title, body string }
+type desktopNote struct {
+	title, body  string
+	kind, friend string // 14.2: what a click means to the bell (bell.go)
+}
+
+func noteOf(body string) desktopNote { return desktopNote{title: "Veyra Together", body: body} }
 
 // callNote is the text for a friend who started a room (kind "host") or waits
 // for ours ("want"); requestNote for a friend request.
@@ -20,21 +25,21 @@ func callNote(kind, name string, en bool) desktopNote {
 	}
 	switch {
 	case en && kind == "want":
-		return desktopNote{"Veyra Together", name + " is waiting for you to share a game."}
+		return noteOf(name + " is waiting for you to share a game.")
 	case en:
-		return desktopNote{"Veyra Together", name + " invites you to play."}
+		return noteOf(name + " invites you to play.")
 	case kind == "want":
-		return desktopNote{"Veyra Together", "«" + name + "» ждёт, когда вы покажете игру."}
+		return noteOf("«" + name + "» ждёт, когда вы покажете игру.")
 	default:
-		return desktopNote{"Veyra Together", "«" + name + "» зовёт поиграть."}
+		return noteOf("«" + name + "» зовёт поиграть.")
 	}
 }
 
 func requestNote(name string, en bool) desktopNote {
 	if en {
-		return desktopNote{"Veyra Together", name + " wants to add you as a friend."}
+		return noteOf(name + " wants to add you as a friend.")
 	}
-	return desktopNote{"Veyra Together", "«" + name + "» хочет добавить вас в друзья."}
+	return noteOf("«" + name + "» хочет добавить вас в друзья.")
 }
 
 // The tests see the notifications here instead of on screen (notify_test.go).

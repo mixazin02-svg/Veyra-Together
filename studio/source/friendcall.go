@@ -235,6 +235,9 @@ func (h *callHub) stop() {
 func (h *callHub) loop(ctx context.Context) {
 	defer guard("friend-calls")
 	backoff := 5 * time.Second
+	if h.board.resting == "" {
+		h.afterBell() // 14.2: one of the two listens at a time (bell.go)
+	}
 	go h.board.run(ctx, h) // 14.1: friends with 14.1 (pairs.go)
 	for ctx.Err() == nil {
 		_, _, code := h.friendsFn()
@@ -346,7 +349,13 @@ func (h *callHub) knock(pj *meetPoint) {
 
 // callable lists the friends who may call, favourites and the latest first.
 func (h *callHub) callable(most int) []friendEntry {
-	list, _, _ := h.friendsFn()
+	list, _ := h.callableCode(most)
+	return list
+}
+
+// callableCode also gives our own friend code.
+func (h *callHub) callableCode(most int) ([]friendEntry, string) {
+	list, _, code := h.friendsFn()
 	out := make([]friendEntry, 0, len(list))
 	for _, f := range list {
 		if !f.Blocked && validKey(f.Key) {
@@ -359,7 +368,7 @@ func (h *callHub) callable(most int) []friendEntry {
 		}
 		return out[i].Last > out[j].Last
 	})
-	return out[:min(len(out), most)]
+	return out[:min(len(out), most)], code
 }
 
 // called notes that a friend shares ("host") or waits for us to ("want").
@@ -381,7 +390,9 @@ func (h *callHub) called(id, kind string) {
 				name = f.Name
 			}
 		}
-		h.notifyFriend(callNote(kind, name, notifyEnglish.Load()))
+		n := callNote(kind, name, notifyEnglish.Load())
+		n.kind, n.friend = kind, id
+		h.notifyFriend(n)
 	}
 }
 
@@ -420,7 +431,9 @@ func (h *callHub) handle(pj *meetPoint, m peerMsg) {
 			h.requests = append(h.requests, friendRequest{Conn: p.ConnectionID, Src: m.Src, Name: name, Pub: p.Pub, At: time.Now()})
 			h.alertSeq++
 			h.mu.Unlock()
-			h.notifyFriend(requestNote(name, notifyEnglish.Load()))
+			n := requestNote(name, notifyEnglish.Load())
+			n.kind = "request"
+			h.notifyFriend(n)
 			return
 		}
 		h.mu.Unlock()

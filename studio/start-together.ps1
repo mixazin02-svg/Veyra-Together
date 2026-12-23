@@ -7,6 +7,9 @@ try { $icon.Save($stream) } finally { $stream.Dispose(); $icon.Dispose() }
 '1 ICON "together.ico"' | Set-Content -Encoding ascii together.rc
 rc.exe /nologo together.rc
 cl.exe /nologo /std:c++20 /EHsc /O2 /MT /DUNICODE /D_UNICODE studio/StartTogether.cpp together.res user32.lib /Fe:StartTogether.exe /link /SUBSYSTEM:WINDOWS
+# 14.2: the icon near the clock (studio/source/bell.go)
+rc.exe /nologo /i "$PWD" /fo VTBell.res studio/VTBell.rc
+cl.exe /nologo /std:c++20 /EHsc /O2 /MT /DUNICODE /D_UNICODE studio/VTBell.cpp VTBell.res user32.lib /Fe:stage6/VTBell.exe /link /SUBSYSTEM:WINDOWS
 Move-Item Veyra-Together/Veyra.exe Veyra-Together/VeyraPortable.exe
 Copy-Item StartTogether.exe Veyra-Together/Veyra.exe
 

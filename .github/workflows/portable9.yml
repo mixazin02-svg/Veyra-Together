@@ -1,4 +1,4 @@
-name: Portable Together 14.1.0 Alpha
+name: Portable Together 14.2.0 Alpha
 # 11.0: side menu, profiles, pad charts, engine stream; the patched Veyra engine ships as an optional overlay
 on:
   push:
@@ -35,7 +35,7 @@ jobs:
           VT6_TEST: ${{ github.workspace }}/stage6/Native6
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTPAssembler|RTPSink|RTPGuest|SplitNAL|Oberon|Slot|Version|PackPaths|OneClick|FEC|Keyboard|TurnSettings|OwnerCommand|Invite|SystemProxy|PeerJSReasons|Tier|Encoder|OwnerLive|PadView|FreshBridge|BeatBeforeReady|Friends|LossWait|Profiles|JitterAndPath|SealKey|SignedManifest|EngineStream|Pacer|ViewMotion|FriendCall|FriendCode|OwnerHear|OwnerCodec|Regression|Studio12|BWE|ProbeStart|PadFilter|Tailscale|Assembler|ResendOnce|LossMeter|NetWindow|Verdicts|PeerVersion|FeelOut|RefuseAnswers|ViewAccent|Assist|ReportButton|SoundBox|GuestSpeaker|OwnerOpus|SpeakerWindows|SmallUpdate|GameSummary|SummaryStates|PreCheck|ProbeNAT|FriendVersion|Meet|Pair|DHT|Bencode|FramePause' -v .
+          go test -count=1 -run 'RoundTrip|NetControl|PlayerStatus|Zone|FastLAN|RTPAssembler|RTPSink|RTPGuest|SplitNAL|Oberon|Slot|Version|PackPaths|OneClick|FEC|Keyboard|TurnSettings|OwnerCommand|Invite|SystemProxy|PeerJSReasons|Tier|Encoder|OwnerLive|PadView|FreshBridge|BeatBeforeReady|Friends|LossWait|Profiles|JitterAndPath|SealKey|SignedManifest|EngineStream|Pacer|ViewMotion|FriendCall|FriendCode|OwnerHear|OwnerCodec|Regression|Studio12|BWE|ProbeStart|PadFilter|Tailscale|Assembler|ResendOnce|LossMeter|NetWindow|Verdicts|PeerVersion|FeelOut|RefuseAnswers|ViewAccent|Assist|ReportButton|SoundBox|GuestSpeaker|OwnerOpus|SpeakerWindows|SmallUpdate|GameSummary|SummaryStates|PreCheck|ProbeNAT|FriendVersion|Meet|Pair|DHT|Bencode|FramePause|Ask|PadMenu|Bell' -v .
       - name: Compile Live and test native player with AV1
         run: ./studio/media8.ps1
       - uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005
@@ -87,6 +87,10 @@ jobs:
           python studio/verify_launch.py verify/Veyra-Together native-check.zip
       - name: Check native UI and capture limits
         run: python studio/verify_native.py verify/Veyra-Together
+      - name: Check the bell near the clock
+        run: |
+          $env:QT_QUICK_BACKEND='software'
+          python studio/verify_bell.py verify/Veyra-Together
       - name: Check Together runs without WebView2
         run: python studio/verify_runtime.py verify/Veyra-Together
       - name: Test actual packed media helpers
@@ -95,7 +99,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-14.1.0-Alpha-NVIDIA-win64-portable
+          name: Veyra-Together-14.2.0-Alpha-NVIDIA-win64-portable
           path: portable.zip
           retention-days: 14
           compression-level: 0
@@ -103,7 +107,7 @@ jobs:
         if: github.ref != 'refs/heads/release/video9'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-14.1.0-Alpha-update
+          name: Veyra-Together-14.2.0-Alpha-update
           path: update-pack.zip
           retention-days: 14
           compression-level: 0
@@ -174,7 +178,7 @@ jobs:
         if: steps.engine.outputs.found == '1'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Together-14.1.0-engine-overlay
+          name: Veyra-Together-14.2.0-engine-overlay
           path: overlay
           retention-days: 14
       - name: Publish standalone ZIP
@@ -185,20 +189,20 @@ jobs:
           VT_SIGN_KEY: ${{ secrets.VT_SIGN_KEY }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          $file='Veyra-Together-14.1.0-Alpha-NVIDIA-win64-portable.zip'
-          $tag='v14.1.0-alpha.1'
-          $pack='Veyra-Together-14.1.0-Alpha-update.zip'
+          $file='Veyra-Together-14.2.0-Alpha-NVIDIA-win64-portable.zip'
+          $tag='v14.2.0-alpha.1'
+          $pack='Veyra-Together-14.2.0-Alpha-update.zip'
           Move-Item portable.zip $file
           Move-Item update-pack.zip $pack
           $hash=(Get-FileHash $file).Hash.ToLower()
           $packHash=(Get-FileHash $pack).Hash.ToLower()
           # 11.7.1: one name for the notes; 11.5.2–11.7.0 wrote the hashes into an old file
-          $notes='portable1410-notes.md'
+          $notes='portable1420-notes.md'
           if (!(Test-Path $notes)) { throw "No $notes" }
           Add-Content $notes "`nSHA-256 полной сборки · $hash`nSHA-256 пакета обновления · $packHash"
           $assets=@($file,$pack)
           # 11.0 Zero Copy trial: the patched engine, checked above, as an optional overlay
-          $overlay='Veyra-Together-14.1.0-Alpha-engine-overlay.zip'
+          $overlay='Veyra-Together-14.2.0-Alpha-engine-overlay.zip'
           if ('${{ steps.engine.outputs.found }}' -ne '1') { throw 'The engine overlay was not built' }
           Push-Location overlay
           7z a -tzip -mx=9 -bso0 (Join-Path $env:GITHUB_WORKSPACE $overlay) Veyra-Together
@@ -208,7 +212,7 @@ jobs:
           Add-Content $notes "SHA-256 пробного движка · $overlayHash"
           $assets+=$overlay
           # 13.4: the list of files, so the updater takes only what changed (updatelist.go)
-          $list='Veyra-Together-14.1.0-Alpha-files.json'
+          $list='Veyra-Together-14.2.0-Alpha-files.json'
           Push-Location studio/source
           go run ./tools/filelist $tag (Join-Path $env:GITHUB_WORKSPACE $list) (Join-Path $env:GITHUB_WORKSPACE $pack) (Join-Path $env:GITHUB_WORKSPACE $overlay)
           Pop-Location
@@ -223,4 +227,4 @@ jobs:
           }
           # the updater of 10.2–11.7.0 reads this exact line (updater.go packHashPattern)
           if (-not (Select-String -Path $notes -SimpleMatch "SHA-256 пакета обновления · $packHash" -Encoding utf8)) { throw 'The pack hash is not in the release notes' }
-          gh release create $tag @assets --target $env:GITHUB_SHA --prerelease --title "Veyra Together 14.1.0 Alpha · x64 · друзья без длинных кодов" --notes-file $notes
+          gh release create $tag @assets --target $env:GITHUB_SHA --prerelease --title "Veyra Together 14.2.0 Alpha · x64 · звонок, даже когда Veyra закрыта" --notes-file $notes

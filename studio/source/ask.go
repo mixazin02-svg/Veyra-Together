@@ -175,13 +175,13 @@ func notifyAsk(name string) {
 func askNote(name string, en bool) desktopNote {
 	switch {
 	case en && name == "":
-		return desktopNote{"Veyra Together", "Your friend asks for the gamepad. Ctrl+Alt+F11 hands it over."}
+		return noteOf("Your friend asks for the gamepad. Ctrl+Alt+F11 hands it over.")
 	case en:
-		return desktopNote{"Veyra Together", name + " asks for the gamepad. Ctrl+Alt+F11 hands it over."}
+		return noteOf(name + " asks for the gamepad. Ctrl+Alt+F11 hands it over.")
 	case name == "":
-		return desktopNote{"Veyra Together", "Друг просит геймпад. Отдать: Ctrl+Alt+F11."}
+		return noteOf("Друг просит геймпад. Отдать: Ctrl+Alt+F11.")
 	}
-	return desktopNote{"Veyra Together", "«" + name + "» просит геймпад. Отдать: Ctrl+Alt+F11."}
+	return noteOf("«" + name + "» просит геймпад. Отдать: Ctrl+Alt+F11.")
 }
 
 // handKeys watches the owner's keys from bridge.tick (40 ms): Ctrl+Alt+F11

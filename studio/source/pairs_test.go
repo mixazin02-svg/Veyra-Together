@@ -192,7 +192,7 @@ func testOwner(t *testing.T, cfg ownerConfig) (*nativeOwner, chan func(*ownerSes
 }
 
 func testGuest(t *testing.T, cfg guestConfig) (*nativeGuest, chan *guestConfig, context.CancelFunc) {
-	g := &nativeGuest{run: 1, slot: -1, audioUp: make(chan struct{}, 1), copied: make(chan struct{}, 1), st: guestState{Phase: "connecting"}}
+	g := &nativeGuest{run: 1, slot: -1, asks: make(chan string, 4), audioUp: make(chan struct{}, 1), copied: make(chan struct{}, 1), st: guestState{Phase: "connecting"}}
 	ctx, cancel := context.WithCancel(context.Background())
 	end := make(chan *guestConfig, 1)
 	go func() { end <- g.session(ctx, 1, cfg) }()

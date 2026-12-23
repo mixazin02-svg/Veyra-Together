@@ -32,6 +32,15 @@ func VeyraPanel(open C.int) {
 	current.ended = open == 0
 }
 
+// VeyraBell is the whole life of VTBell.exe (14.2, bell.go): it returns when
+// the bell is closed.
+//
+//export VeyraBell
+func VeyraBell() C.int {
+	defer guard("bell")
+	return C.int(bellMain())
+}
+
 // VeyraGuest is the native guest's interface for Qt (10.0): a JSON command in
 // ({"op":"state"|"start"|"stop"|"pads"|"slot"|"audio"|"rumble", …}), the
 // guest state as JSON out. Returns the length written, 0 if out is too small.

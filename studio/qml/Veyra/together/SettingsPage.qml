@@ -37,6 +37,31 @@ ColumnLayout {
         // 11.2: "Меньше" keeps every screen still: no transitions, pulses or radar
         Choice { objectName: "setMotion"; label: hub.tr("Анимации"); options: [{ v: "full", t: hub.tr("Обычные") }, { v: "less", t: hub.tr("Меньше") }]; current: hub.lessMotion ? "less" : "full"; onPicked: v => hub.loadMotion(v) }
     }
+    // 14.2: the icon near the clock (bell.go)
+    SetGroup {
+        objectName: "setBell"
+        visible: hub.bell.can
+        title: hub.tr("Звонки, когда Veyra закрыта")
+        note: hub.bell.error ? hub.trGo(hub.bell.error)
+            : hub.bell.mode === "on" ? hub.tr("Значок у часов ждёт друзей. Перед заменой папки вручную закройте его: правая кнопка, «Закрыть».")
+            : hub.bell.mode === "quiet" ? hub.tr("Значок остаётся у часов, но друзья видят, что вас нет.")
+            : hub.tr("Друг позовёт, придёт уведомление Windows, а нажатие на него откроет Veyra и сразу подключит.")
+        Choice {
+            objectName: "setBellMode"
+            label: hub.tr("Значок у часов")
+            options: [{ v: "on", t: hub.tr("Принимать") }, { v: "quiet", t: hub.tr("Не беспокоить") }, { v: "off", t: hub.tr("Выключен") }]
+            current: hub.bell.mode || "off"
+            onPicked: v => hub.bellCall({ op: "bell-set", mode: v })
+        }
+        Choice {
+            objectName: "setBellAuto"
+            visible: hub.bell.mode === "on" || hub.bell.mode === "quiet"
+            label: hub.tr("Запускать вместе с Windows"); labelWidth: 220
+            options: [{ v: true, t: hub.tr("Да") }, { v: false, t: hub.tr("Нет") }]
+            current: hub.bell.auto
+            onPicked: v => hub.bellCall({ op: "bell-auto", on: v })
+        }
+    }
     SetGroup {
         id: drawing
         objectName: "setDrawing"
