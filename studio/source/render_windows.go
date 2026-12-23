@@ -48,7 +48,7 @@ static int copyRender(RenderFeed *s, uint8_t *dst, uint32_t capacity, uint64_t *
   if(u32(p+72)||!n||n==*seq)ok=0;
   else if(u32(p+12+4*i)==off&&u64(p+off+8)==n){
     memcpy(dst,p+off+32,s->size);*seq=n;ok=1;
-  }
+  }else ok=0; // 14.1: a frame being replaced: take the next one, the show goes on
  }
  ReleaseMutex(s->lock);return ok;
 }
@@ -105,7 +105,7 @@ func waitFrames(ctx context.Context, d time.Duration) bool {
 }
 func (r *renderReader) Read(b []byte) (int, error) {
 	if len(r.remaining) == 0 {
-		deadline := time.Now().Add(3 * time.Second)
+		deadline := time.Now().Add(8 * time.Second) // 14.1: as in VTEncode, Veyra rebuilds its picture for about 3 s
 		for {
 			if r.ctx.Err() != nil {
 				return 0, r.ctx.Err()

@@ -488,6 +488,8 @@ func (g *nativeGuest) startRun(cfg guestConfig, previous *uint64) {
 	g.st = guestState{Phase: "connecting", Text: "Ищем друга…", Room: cfg.Code, Input: "off", Slot: g.slot, Volume: int(g.volume.Load()), Muted: g.muted.Load(), Route: cfg.Route, Version: togetherVersion, Keyboard: g.keys.Load(), Relay: cfg.Route == "turn", InRate: int(g.rate.Load())}
 	if previous == nil {
 		g.game.reset()
+	} else {
+		g.game.again()
 	}
 	select {
 	case <-g.copied:

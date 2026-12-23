@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -110,10 +111,45 @@ func TestTierLive(t *testing.T) {
 }
 
 func TestEncoderChoice(t *testing.T) {
-	if e := chooseEncoder(func(n string) bool { return n == "h264_qsv" || n == "h264_amf" }); e != encAMF {
+	says := func(works func(n string) bool) func(string, time.Duration) probed {
+		return func(n string, _ time.Duration) probed { return probed{ok: works(n)} }
+	}
+	if e := chooseEncoder(false, says(func(n string) bool { return n == "h264_qsv" || n == "h264_amf" })); e != encAMF {
 		t.Fatal("AMF before Quick Sync", e)
 	}
-	if e := chooseEncoder(func(string) bool { return false }); e != encX264 || startHeight(e, 1080) != 720 || startHeight(encNVENC, 1080) != 1080 {
+	// 14.1: with an NVIDIA driver a late first answer is asked once more
+	tries := 0
+	slow := func(n string, wait time.Duration) probed {
+		if n != "h264_nvenc" {
+			return probed{ok: true}
+		}
+		tries++
+		return probed{ok: tries == 2 && wait > 12*time.Second, late: tries == 1}
+	}
+	if e := chooseEncoder(true, slow); e != encNVENC || tries != 2 {
+		t.Fatal("NVENC gets a second try", e, tries)
+	}
+	if e := chooseEncoder(false, slow); e != encAMF || tries != 3 {
+		t.Fatal("without the driver one try is enough", e, tries)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if awaitNVENC(ctx, false, 0, nil) != nil {
+		t.Fatal("nothing to wait for without NVIDIA")
+	}
+	asked := 0
+	select {
+	case <-awaitNVENC(ctx, true, time.Millisecond, func(context.Context) bool { asked++; return asked == 3 }):
+	case <-time.After(3 * time.Second):
+		t.Fatal("NVENC came back unnoticed")
+	}
+	if asked != 3 {
+		t.Fatal(asked)
+	}
+	if a := strings.Join(h264Args(encQSV, 10, 30), " "); strings.Contains(a, "low_delay_brc") || !strings.Contains(a, "-bufsize 1200k") {
+		t.Fatal("Quick Sync needs room for its keyframes", a)
+	}
+	if e := chooseEncoder(false, says(func(string) bool { return false })); e != encX264 || startHeight(e, 1080) != 720 || startHeight(encNVENC, 1080) != 1080 {
 		t.Fatal("x264 when no GPU encoder works, 720p at first", e)
 	}
 	a := strings.Join(h264Args(encX264, 10, 30), " ")

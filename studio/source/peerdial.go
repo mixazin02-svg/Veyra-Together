@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"syscall"
 )
@@ -24,6 +25,10 @@ import (
 // systemProxy returns the proxy of Windows Internet Settings ("" if none).
 var systemProxy = func() string { return "" }
 
+// pageTags (14.1) are not worth the room in the event log: a minute's knock at
+// a closed door filled it with the head of the same web page.
+var pageTags = regexp.MustCompile(`(?s)<!--.*?-->|<[^>]*>?`)
+
 type peerHTTPError struct {
 	status int
 	by     string // who answered: cloudflare, nginx… (Server header)
@@ -31,7 +36,8 @@ type peerHTTPError struct {
 }
 
 func (e *peerHTTPError) Error() string {
-	return fmt.Sprintf("http %d server=%q body=%q", e.status, e.by, e.body)
+	body := strings.Join(strings.Fields(pageTags.ReplaceAllString(e.body, " ")), " ")
+	return fmt.Sprintf("http %d server=%q body=%q", e.status, e.by, body)
 }
 
 func newPeerHTTPError(resp *http.Response) *peerHTTPError {

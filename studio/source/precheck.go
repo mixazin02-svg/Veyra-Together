@@ -145,11 +145,26 @@ func ownerSteps(c checkCommand) []checkStep {
 			}
 			return checkItem{State: "bad", Text: "Veyra ничего не показывает: выберите карту захвата.", Fix: "source"}
 		}},
-		{"encoder", func(context.Context) checkItem {
+		{"encoder", func(ctx context.Context) checkItem {
 			if checkEncoder == nil {
 				return checkItem{State: "warn", Text: "Кодировщик на этой системе не проверен."}
 			}
-			switch name := checkEncoder(); name {
+			// 14.1: a slow first answer of the video card must not hold the list
+			found := make(chan string, 1)
+			go func() {
+				defer guard("check-encoder")
+				found <- checkEncoder()
+			}()
+			var name string
+			select {
+			case name = <-found:
+			case <-ctx.Done():
+				return checkItem{State: "warn", Text: "Видеокарта долго не отвечает. Подождите минуту и проверьте ещё раз."}
+			}
+			if name != encNVENC && checkNVIDIA != nil && checkNVIDIA() {
+				return checkItem{State: "warn", Text: "Видеокарта NVIDIA есть, но сжимать видео отказалась: картинка будет проще. Обновите драйвер NVIDIA и перезапустите ПК.", Note: encoderLabel(name)}
+			}
+			switch name {
 			case encNVENC:
 				return checkItem{State: "ok", Text: "Видеокарта сжимает видео сама.", Note: "NVENC"}
 			case encAMF, encQSV:
@@ -237,6 +252,13 @@ func guestSteps(c checkCommand) []checkStep {
 
 // checkEncoder names the encoder a session would start with (Windows).
 var checkEncoder func() string
+
+// checkNVIDIA (14.1) reports an NVIDIA driver; warmEncoder runs the encoder
+// probes ahead of the show (encoder_windows.go).
+var (
+	checkNVIDIA func() bool
+	warmEncoder func()
+)
 
 func checkOwnerSound(ctx context.Context) checkItem {
 	hostNative.mu.Lock()

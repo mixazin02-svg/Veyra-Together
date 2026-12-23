@@ -250,6 +250,7 @@ Rectangle {
         if ((m = /^«(.*)» не принял запрос в друзья\.$/.exec(s))) return m[1] + " declined the friend request."
         if ((m = /^Запрос отправлен на код (.*)\. Ждём/.exec(s))) return "Request sent to code " + m[1] + ". Waiting for your friend to press “Accept”."
         if ((m = /^Veyra отдаёт картинку (\d+×\d+) — меньше выбранных (\d+)p/.exec(s))) return "Veyra gives a " + m[1] + " picture, smaller than the chosen " + m[2] + "p, so your friend sees it stretched. Maximize the Veyra window and choose 1080p stream quality in Veyra."
+        if ((m = /^Видеокарта NVIDIA пока не отвечает, видео сжимает (.*): картинка проще\./.exec(s))) return "The NVIDIA card does not answer yet, " + m[1].replace("процессор", "the processor") + " encodes the video: the picture is simpler. The program moves to the card as soon as it answers."
         if ((m = /^Не удалось сохранить отчёт: (.*)$/.exec(s))) return "Could not save the report: " + m[1]
         if ((m = /^Не удалось сохранить друга: (.*)$/.exec(s))) return "Could not save the friend: " + m[1]
         if ((m = /^(.*) Переподключаемся автоматически…$/.exec(s))) return trGo(m[1]) + " Reconnecting automatically…"

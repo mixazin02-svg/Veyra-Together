@@ -47,6 +47,20 @@ func TestGameSummary(t *testing.T) {
 	if s = g.summary("guest", "", now); s.Seconds != before {
 		t.Fatal(s.Seconds)
 	}
+	// 14.1: the owner's own pauses are no breaks, a restored session is one
+	own := &gameLog{own: true}
+	play(own, 30, netFine, nil, 20)
+	now = now.Add(9 * time.Second)
+	play(own, 30, netFine, nil, 20)
+	if s := own.summary("owner", "", now); s.Drops != 0 {
+		t.Fatal("an encoder restart is not a break", s.Drops)
+	}
+	own.again()
+	own.again()
+	play(own, 30, netFine, nil, 20)
+	if s := own.summary("owner", "", now); s.Drops != 1 {
+		t.Fatal("one break", s.Drops)
+	}
 }
 
 // The card is there after the session ends, by either side, and gone with the

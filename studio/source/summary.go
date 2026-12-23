@@ -45,6 +45,8 @@ type gameLog struct {
 	rate     float64
 	hurt     int
 	drops    int
+	own      bool // 14.1: the owner's log: its reports also pause while an encoder starts
+	broke    bool // 14.1: the session is being restored
 	verdicts map[string]int
 }
 
@@ -53,21 +55,33 @@ func (g *gameLog) reset() {
 	defer g.mu.Unlock()
 	g.seconds, g.last, g.ping, g.pings = 0, time.Time{}, 0, [summaryPings]int{}
 	g.loss, g.fps, g.rate, g.hurt, g.drops, g.verdicts = 0, 0, 0, 0, 0, nil
+	g.broke = false
 }
 
-// second notes one second of the picture. The reports come once a second, so
-// a pause of a few of them is a break in the connection.
+// again (14.1) says that the connection broke and is being restored.
+func (g *gameLog) again() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.broke = g.seconds > 0
+}
+
+// second notes one second of the picture. A friend's reports come once a
+// second, so a pause of a few of them is a break in the picture; the owner's
+// also pause while an encoder starts, which used to count as "2 breaks" in a
+// game without any.
 func (g *gameLog) second(verdict string, r *netReport, rttMs int, loss, rate, fps float64, now time.Time) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.last.IsZero() {
-		switch since := now.Sub(g.last); {
-		case since < 500*time.Millisecond:
+		since := now.Sub(g.last)
+		if since < 500*time.Millisecond {
 			return
-		case since > 4*time.Second:
+		}
+		if g.broke || since > 4*time.Second && !g.own {
 			g.drops++
 		}
 	}
+	g.broke = false
 	g.last = now
 	g.seconds++
 	g.ping += rttMs

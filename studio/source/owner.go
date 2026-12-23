@@ -407,6 +407,12 @@ func (o *nativeOwner) startRun(cfg ownerConfig, previous *uint64) {
 	}
 	if previous == nil {
 		o.game.reset()
+		o.game.own = true
+		if warmEncoder != nil {
+			go warmEncoder() // 14.1
+		}
+	} else {
+		o.game.again()
 	}
 	ownerActive.Store(true)
 	freshBridge()

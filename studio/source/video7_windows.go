@@ -185,6 +185,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	// Sync or x264 (encoder.go); VTEncode is NVENC only.
 	// 11.9: H.265 only from VTEncode, on a GPU whose NVENC has it; otherwise
 	// H.264, which every guest takes.
+	fullHeight := r.Height
 	if r.Codec == codecH264 || r.Codec == codecHEVC || r.Codec == codecAV1 {
 		if r.Encoder = pickEncoder(); r.Encoder != encNVENC {
 			r.Codec = codecH264
@@ -200,6 +201,13 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		}
 	}
 	emit(map[string]any{"codec": r.Codec})
+	// 14.1: a PC with an NVIDIA card starts with the spare encoder only until
+	// the card answers.
+	var better <-chan struct{}
+	if r.Encoder != encNVENC && encoderNVIDIA() {
+		emit(map[string]any{"note": spareNote(r.Encoder)})
+		better = awaitNVENC(ctx, true, 10*time.Second, nvencWorks)
+	}
 	if _, e := encoderArgs(r); e != nil {
 		fail(e.Error())
 		return
@@ -261,10 +269,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			for _, pkt := range pkts {
 				if _, ok := pkt.(*rtcp.PictureLossIndication); ok {
 					broken.Store(true)
-					if !live {
-						continue
-					}
-					select {
+					select { // an FFmpeg encoder takes no requests (controls is nil)
 					case refresh <- struct{}{}:
 					default:
 					}
@@ -405,6 +410,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		}
 		stop = kill
 		done = make(chan error, 1)
+		framed := live // 14.1: live may change while this encoder stops
 		go func() {
 			if feed != nil {
 				defer feed.close()
@@ -425,7 +431,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				return nil
 			}
 			var err error
-			if live {
+			if framed {
 				err = readLive(pipe, &encodeTime, write, stamp.set)
 				controls.Close()
 			} else {
@@ -509,6 +515,26 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				changed = time.Now()
 			}
 			emit(status(map[string]any{}))
+		case <-better: // 14.1: the NVIDIA card is there after all
+			better = nil
+			logEvent("rtp: NVENC answers, the show moves to it")
+			r.Encoder, r.Live, live = encNVENC, true, true
+			if ls.height < fullHeight && r.Adaptive {
+				ls.height = fullHeight
+				ls.tier = newTierControl(ls.height, ls.fps, r.Codec, time.Now())
+			}
+			emit(status(map[string]any{"note": nvencBack}))
+			r.Height, r.FPS, r.Render = ls.height, ls.fps, ls.render
+			vcam = r.Render
+			source = srcLabel()
+			if stop == nil {
+				continue // the next start takes it all
+			}
+			if e := restart(); e != nil {
+				fail(e.Error())
+				return
+			}
+			changed = time.Now()
 		case <-refresh:
 			if controls != nil && stop != nil && time.Since(lastKey) > 400*time.Millisecond {
 				if _, err := controls.Write([]byte{0}); err != nil {
