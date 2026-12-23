@@ -42,6 +42,26 @@ ColumnLayout {
             onPicked: v => hub.guestCall({ op: "input-rate", rate: v })
         }
     }
+    // 14.2: GameMenu.qml, padmenu.go
+    SetGroup {
+        id: padMenu
+        objectName: "devMenu"
+        readonly property var keys: hub.padNames(hub.autoModel(hub.guestPad))
+        property bool off: false
+        function read() { const v = hub.padRead("menu"); if (v) off = v.off === true }
+        onVisibleChanged: if (visible) read()
+        Component.onCompleted: read()
+        title: hub.tr("Меню поверх игры")
+        note: hub.tr("В гостях: попросить или вернуть геймпад, качество, звук, цифры и выход. На клавиатуре меню открывает F4.")
+        Choice {
+            objectName: "devMenuKeys"
+            label: hub.tr("Открывать с геймпада")
+            labelWidth: 170
+            options: [{ v: false, t: hub.tr("Держать ") + padMenu.keys[8] + " + " + padMenu.keys[9] }, { v: true, t: hub.tr("Не открывать") }]
+            current: padMenu.off
+            onPicked: v => { hub.studioAction({ op: "menu-off", on: v }); padMenu.read() }
+        }
+    }
     SetGroup {
         title: hub.tr("Консоль и захват")
         note: hub.tr("Источник видео для владельца и подключение Xbox.")

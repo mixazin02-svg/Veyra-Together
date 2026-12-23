@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// 14.2: a button over the video: always dark, whatever the theme (HandToast.qml).
+import QtQuick
+import QtQuick.Controls
+import ".."
+AbstractButton {
+    id: hb
+    property bool strong: false
+    implicitWidth: t.implicitWidth + 34; implicitHeight: 40
+    hoverEnabled: true
+    focusPolicy: Qt.NoFocus
+    scale: hb.down && hub.motion ? 0.96 : 1
+    Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 110 } }
+    background: Rectangle { radius: 20; color: hb.strong ? (hb.hovered ? Qt.lighter(hub.accent, 1.08) : hub.accent) : hb.hovered ? "#30ffffff" : "#1cffffff" }
+    contentItem: Item { Text { id: t; anchors.centerIn: parent; text: hb.text; font.family: hub.face; font.pixelSize: 14; font.weight: Font.DemiBold; color: hb.strong ? hub.onAccent : "#f4f6f9" } }
+    HoverHandler { cursorShape: Qt.PointingHandCursor }
+}

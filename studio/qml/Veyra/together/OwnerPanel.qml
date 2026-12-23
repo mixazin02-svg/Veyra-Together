@@ -95,7 +95,7 @@ GridLayout {
         SectionCard {
             visible: op.running
             title: hub.tr("Геймпад друга")
-            hint: hub.tr("Передавайте управление только тому, кому доверяете. Ctrl+Alt+F12 сразу отключает ввод.")
+            hint: hub.tr("Передавайте управление только тому, кому доверяете.") + " " + hub.tr("Ctrl+Alt+F11 отдаёт геймпад и забирает его, не выходя из игры. Ctrl+Alt+F12 сразу отключает ввод.")
             PadCheck { visible: hub.ownPadShow; remote: true; chips: false; width: parent.width }
             Flow {
                 width: parent.width; spacing: 9

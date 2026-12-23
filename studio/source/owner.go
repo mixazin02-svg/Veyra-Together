@@ -68,6 +68,8 @@ type ownerState struct {
 	Bitrate    int     `json:"bitrate"`
 	Source     string  `json:"source"`   // frame (Veyra engine frame) or window
 	Paused     bool    `json:"paused"`   // 14.1: Veyra gives no frames now, the game goes on after it (pause.go)
+	Ask        bool    `json:"ask"`      // 14.2: the friend asks for control (ask.go)
+	AskError   string  `json:"askError"` // why «Отдать» did not work
 	FellBack   bool    `json:"fellBack"` // 13.0: "frame" was chosen, the window is shown
 	Available  bool    `json:"available"`
 	Version    string  `json:"version"`
@@ -224,6 +226,11 @@ func (o *nativeOwner) command(raw []byte) []byte {
 		if c.On != nil {
 			on := *c.On
 			o.do(func(s *ownerSession) { s.arm(on) })
+		}
+	case "owner-ask": // 14.2: the answer to «Дай поиграть» (ask.go)
+		if c.On != nil {
+			on := *c.On
+			o.do(func(s *ownerSession) { s.askAnswer(on) })
 		}
 	case "owner-background":
 		if c.On != nil {
@@ -444,7 +451,7 @@ func (o *nativeOwner) stop(reason string) {
 		o.over()
 		o.st.Phase, o.st.Text, o.st.Armed = "ended", reason, false
 		o.st.Invite, o.st.Code, o.st.Audio, o.st.Video, o.st.Input = "", "", false, "", ""
-		o.st.FellBack = false
+		o.st.FellBack, o.st.Ask, o.st.AskError = false, false, ""
 	}
 	if cancel != nil {
 		cancel()
@@ -469,7 +476,7 @@ func (o *nativeOwner) finish(run uint64, reason string, failed bool) {
 	o.over()
 	o.st.Phase, o.st.Armed = "ended", false
 	o.st.Invite, o.st.Code, o.st.Audio, o.st.Video, o.st.Input = "", "", false, "", ""
-	o.st.FellBack = false
+	o.st.FellBack, o.st.Ask, o.st.AskError = false, false, ""
 	if failed {
 		o.st.Error, o.st.Text = reason, ""
 	} else {
@@ -551,6 +558,8 @@ type ownerSession struct {
 	roomPC    *rtc.PeerConnection // the guest who came through the room
 	direct    bool                // the session runs on the VC3 connection
 	peerMeets bool                // 14.1: the friend finds rooms without PeerJS
+	askedAt   time.Time           // 14.2 (ask.go): the friend asks for control since
+	askNext   time.Time           // and may ask again after this
 	inviteID  string              // VC3: the id the VR3 answer must carry
 	answered  bool                // VC3: the answer was applied
 	connectBy time.Time           // VC3: give up when the channel is not open by then
@@ -1049,7 +1058,7 @@ func (s *ownerSession) lost(reason string) *ownerConfig {
 		next.Secret, next.Count, next.Since = s.secret, s.cfg.Count+1, time.Now()
 		next.Invite = false // the guest comes back through the room
 		s.o.updateRun(s.run, func(x *ownerState) {
-			x.Phase, x.Armed = "resuming", false
+			x.Phase, x.Armed, x.Ask = "resuming", false, false
 			x.Text = reason + " Ждём друга в той же комнате…"
 		})
 		logEvent("owner: lost (%s), resuming #%d", reason, next.Count)
@@ -1157,6 +1166,10 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 		var v string
 		raw, ok := m[k]
 		return v, ok && json.Unmarshal(raw, &v) == nil
+	}
+	if raw, ok := m["ask"]; ok {
+		s.askMessage(raw) // 14.2 (ask.go)
+		return
 	}
 	if raw, ok := m["device12"]; ok {
 		var msg deviceReport
@@ -1684,10 +1697,10 @@ func (s *ownerSession) arm(on bool) {
 	}
 	b.beat = time.Now()
 	b.Unlock()
-	s.armed = on
+	s.armed, s.askedAt = on, time.Time{} // 14.2: the question, if any, is answered
 	s.send(map[string]any{"armed": on})
 	s.o.updateRun(s.run, func(x *ownerState) {
-		x.Armed, x.Error = on, ""
+		x.Armed, x.Error, x.Ask, x.AskError = on, "", false, ""
 		if on {
 			x.Text = "Управление у друга. Держите окно Veyra активным или включите управление в фоне."
 		} else {
@@ -1744,6 +1757,7 @@ func (s *ownerSession) second() {
 		b.beat = time.Now()
 		b.Unlock()
 	}
+	s.askTick(time.Now())
 	s.o.updateRun(s.run, func(x *ownerState) {
 		if x.Audio {
 			x.AudioState, x.Level = s.meter.read(time.Now())

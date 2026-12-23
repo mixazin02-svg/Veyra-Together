@@ -65,6 +65,17 @@ Rectangle {
                     LabelText { text: hub.gs.armed ? hub.tr("Вы управляете") : hub.tr("Играет владелец"); font.pixelSize: 13; font.weight: Font.DemiBold; color: hub.gs.armed ? hub.mintInk : hub.sub }
                 }
             }
+            // 14.2: "Дай поиграть" (ask.go)
+            Btn {
+                objectName: "stageAsk"
+                readonly property bool waits: hub.gs.ask === "wait"
+                visible: !!hub.gs.canAsk
+                implicitHeight: 34; live: !hub.gs.armed && !waits; flat: !live
+                text: hub.gs.armed ? hub.tr("Вернуть") : waits ? hub.tr("Просим… отменить") : hub.gs.ask === "no" ? hub.tr("Пока не отдаёт") : hub.tr("Дай поиграть")
+                ToolTip.visible: hovered; ToolTip.delay: 400
+                ToolTip.text: hub.gs.armed ? hub.tr("Вернуть геймпад другу") : hub.tr("Попросить управление у друга")
+                onClicked: hub.askPad(hub.gs.armed ? "back" : waits ? "cancel" : "control")
+            }
             LabelText {
                 Layout.fillWidth: true; Layout.leftMargin: 8; elide: Text.ElideRight; font.pixelSize: 13; color: hub.verdictSide(hub.gs.verdict) !== "fine" ? hub.warnInk : hub.dim
                 text: hub.verdictSide(hub.gs.verdict) !== "fine" ? hub.trGo(hub.gs.verdict)
@@ -80,6 +91,7 @@ Rectangle {
                 onMoved: hub.guestCall({ op: "audio", volume: Math.round(value) })
             }
             Rectangle { implicitWidth: 1; implicitHeight: 24; color: hub.hair; Layout.leftMargin: 4; Layout.rightMargin: 4 }
+            IconBtn { objectName: "stageMenu"; glyph: "more"; tip: hub.tr("Меню поверх игры (F4)"); onClicked: hub.padRead("menu-toggle") }
             IconBtn { glyph: "diag"; on: hub.gameHud; tip: hub.tr("Цифры поверх игры (F3)"); onClicked: hub.gameHud = !hub.gameHud }
             Btn { objectName: "stageDown"; visible: bar.roomy; flat: true; implicitHeight: 36; text: hub.tr("Качество −"); ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: hub.tr("Попросить картинку легче"); onClicked: hub.guestCall({ op: "quality", dir: "down" }) }
             Btn { objectName: "stageUp"; visible: bar.roomy; flat: true; implicitHeight: 36; text: "+"; Accessible.name: hub.tr("Попросить картинку лучше"); ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: hub.tr("Попросить картинку лучше"); onClicked: hub.guestCall({ op: "quality", dir: "up" }) }

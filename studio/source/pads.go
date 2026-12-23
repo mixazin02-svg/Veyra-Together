@@ -262,6 +262,14 @@ func runPads(done <-chan struct{}, effects <-chan [8]byte, publish func([]sdlSta
 				halt()
 			}
 			state := reader.poll(now, active)
+			if active && menuLive.Load() { // 14.2 (padmenu.go)
+				slot := guest.activeSlot()
+				for i := range state {
+					if int64(state[i].Slot) == slot {
+						gameMenu.pad(&state[i], now)
+					}
+				}
+			}
 			// Native path: the binary report leaves here, on the SDL thread, without JSON or JavaScript.
 			native := sender.active()
 			if native {

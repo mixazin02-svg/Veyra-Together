@@ -81,7 +81,7 @@ Card {
             width: parent.width; horizontalAlignment: Text.AlignHCenter
             font.pixelSize: hero.wide ? 32 : 25; font.family: hub.display
             text: hero.own
-                ? (hub.ow.phase === "live" ? (hub.ow.armed ? hub.tr("Управление у друга") : hub.tr("Идёт показ")) : hub.ow.phase === "check" ? hub.tr("Сверьте число") : hub.ow.phase === "starting" ? hub.tr("Запуск видео…") : hub.ow.phase === "resuming" ? hub.tr("Переподключение") : hero.code ? hub.tr("Код для друга") : hub.ow.phase === "invite" ? hub.tr("Приглашение готово") : hub.ow.phase === "opening" && hub.ow.mode === "invite" ? hub.tr("Готовим код…") : hub.ow.phase === "connecting" ? hub.tr("Подключение…") : hub.ow.friend ? hub.tr("Ждём друга") : hub.tr("Комната открыта"))
+                ? (hub.ow.phase === "live" ? (hub.ow.ask ? hub.tr("Друг просит геймпад") : hub.ow.armed ? hub.tr("Управление у друга") : hub.tr("Идёт показ")) : hub.ow.phase === "check" ? hub.tr("Сверьте число") : hub.ow.phase === "starting" ? hub.tr("Запуск видео…") : hub.ow.phase === "resuming" ? hub.tr("Переподключение") : hero.code ? hub.tr("Код для друга") : hub.ow.phase === "invite" ? hub.tr("Приглашение готово") : hub.ow.phase === "opening" && hub.ow.mode === "invite" ? hub.tr("Готовим код…") : hub.ow.phase === "connecting" ? hub.tr("Подключение…") : hub.ow.friend ? hub.tr("Ждём друга") : hub.tr("Комната открыта"))
                 : (hub.gs.phase === "playing" ? (hub.gs.armed ? hub.tr("Вы управляете") : hub.tr("Идёт показ")) : hub.gs.phase === "check" ? hub.tr("Сверьте число") : hub.gs.phase === "resuming" ? hub.tr("Переподключение") : hub.gs.phase === "reply" ? hub.tr("Ответ готов") : hub.tr("Подключение…"))
         }
         Item { width: 1; height: 8 }
@@ -92,7 +92,9 @@ Card {
             width: Math.min(parent.width, 560); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 5; font.pixelSize: 15; lineHeight: 1.2
             color: hero.st.error ? hub.badInk : hub.trouble ? hub.warnInk : hub.sub
             text: hero.checking ? (hero.own ? hub.tr("Число должно совпасть с числом «Сверка» у друга. Если нет — завершите сеанс: подключился кто-то другой.") : hub.tr("Назовите это число владельцу: у него должно быть такое же."))
-                : hero.code && !hero.st.error ? hub.tr("Скажите эти шесть цифр другу или отправьте в чат. Он введёт их у себя в Veyra Together, и вы встретитесь.") : spoken ? hub.trGo(hero.st.verdict) : hub.trGo(hero.st.error || hero.st.text || "")
+                : hero.code && !hero.st.error ? hub.tr("Скажите эти шесть цифр другу или отправьте в чат. Он введёт их у себя в Veyra Together, и вы встретитесь.") : hero.own && hub.ow.ask ? (hub.ow.askError ? hub.trGo(hub.ow.askError) : hub.tr("Отдайте управление или ответьте «Не сейчас»: друг увидит это поверх игры."))
+                : !hero.own && hub.gs.ask ? (hub.gs.ask === "wait" ? hub.tr("Друг видит вашу просьбу поверх игры. Ждём ответа.") : hub.gs.ask === "no" ? hub.tr("Друг пока не отдаёт геймпад.") : hub.tr("Друг не ответил. Можно попросить ещё раз."))
+                : spoken ? hub.trGo(hero.st.verdict) : hub.trGo(hero.st.error || hero.st.text || "")
         }
         Item { width: 1; height: 24 }
         Flow {
@@ -108,14 +110,25 @@ Card {
             CopyBtn { objectName: "guestCopyReply"; visible: !hero.own && hub.gs.phase === "reply"; implicitHeight: 48; words: hub.tr("Скопировать ответ"); what: hub.gs.reply || ""; onClicked: hub.guestCall({ op: "copied" }) }
             HoldBtn {
                 objectName: "ownArm"
-                visible: hero.own && (hub.ow.phase === "starting" || hub.ow.phase === "live" && !hub.ow.armed)
+                visible: hero.own && !hub.ow.ask && (hub.ow.phase === "starting" || hub.ow.phase === "live" && !hub.ow.armed)
                 enabled: hub.ow.phase === "live"
                 implicitHeight: 48; highlight: true; glyph: "pad"; rest: hub.tr("Передать управление")
                 onHeld: hub.ownCall({ op: "owner-arm", on: true })
             }
+            // 14.2: the friend asks (ask.go): one press, the question itself is the check
+            Btn { objectName: "ownGive"; visible: hero.own && !!hub.ow.ask; implicitHeight: 48; live: true; glyph: "pad"; text: hub.tr("Отдать геймпад"); onClicked: hub.ownCall({ op: "owner-ask", on: true }) }
+            Btn { objectName: "ownLater"; visible: hero.own && !!hub.ow.ask; implicitHeight: 48; text: hub.tr("Не сейчас"); onClicked: hub.ownCall({ op: "owner-ask", on: false }) }
             // taking control back is one press: it may be urgent
             Btn { objectName: "ownBack"; visible: hero.own && hub.ow.phase === "live" && !!hub.ow.armed; implicitHeight: 48; highlight: true; glyph: "swap"; text: hub.tr("Вернуть управление"); onClicked: hub.ownCall({ op: "owner-arm", on: false }) }
             Btn { objectName: "guestBack"; visible: !hero.own && hub.watchable && hub.details; implicitHeight: 48; highlight: true; glyph: "play"; text: hub.tr("Вернуться к видео"); onClicked: hub.details = false }
+            Btn {
+                objectName: "guestAsk"
+                readonly property bool waits: hub.gs.ask === "wait"
+                visible: !hero.own && hub.gs.phase === "playing" && !!hub.gs.canAsk
+                implicitHeight: 48; live: !hub.gs.armed && !waits; glyph: hub.gs.armed ? "swap" : "pad"
+                text: hub.gs.armed ? hub.tr("Вернуть геймпад") : waits ? hub.tr("Отменить просьбу") : hub.tr("Дай поиграть")
+                onClicked: hub.askPad(hub.gs.armed ? "back" : waits ? "cancel" : "control")
+            }
             EndBtn {
                 objectName: "endBtn"; yesName: hero.own ? "ownEnd" : "guestEnd"
                 tall: 48; ask: hub.liveSince > 0; words: hub.liveSince > 0 ? hub.tr("Завершить") : hub.tr("Отменить")

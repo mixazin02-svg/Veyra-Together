@@ -101,6 +101,8 @@ type guestState struct {
 	Peer    string       `json:"peer"`
 	PeerAge string       `json:"peerAge"`
 	Paused  bool         `json:"paused"` // 14.1: the owner's Veyra gives no frames now (pause.go)
+	Ask     string       `json:"ask"`    // 14.2 (ask.go): "", wait, no or late
+	CanAsk  bool         `json:"canAsk"` // the owner's Together knows the question
 }
 
 type guestCommand struct {
@@ -135,6 +137,7 @@ type nativeGuest struct {
 	copied  chan struct{} // 10.3: the VR3 answer was copied (invite.go)
 	quality chan string   // 10.5: ask the owner for a lighter or better picture
 	outbox  chan any      // 10.7: friend messages for the live session
+	asks    chan string   // 14.2 (ask.go)
 	rate    atomic.Int32  // 11.0: input send rate in Hz, 0 = automatic
 	game    gameLog       // 13.4 (summary.go)
 }
@@ -149,6 +152,7 @@ func init() {
 	guest.copied = make(chan struct{}, 1)
 	guest.quality = make(chan string, 1)
 	guest.outbox = make(chan any, 4)
+	guest.asks = make(chan string, 4)
 }
 
 func (g *nativeGuest) update(f func(*guestState)) {
@@ -165,6 +169,9 @@ func (g *nativeGuest) command(raw []byte) []byte {
 	}
 	if strings.HasPrefix(c.Op, "owner-") {
 		return hostNative.command(raw) // 10.2: the native owner (owner.go)
+	}
+	if strings.HasPrefix(c.Op, "menu") {
+		return gameMenu.command(raw) // 14.2: the menu over the game (padmenu.go)
 	}
 	if strings.HasPrefix(c.Op, "check-") {
 		return checks.command(raw) // 13.4: the check before a game (precheck.go)
@@ -228,6 +235,8 @@ func (g *nativeGuest) command(raw []byte) []byte {
 			default:
 			}
 		}
+	case "ask": // 14.2: control, cancel or back (ask.go)
+		g.ask(c.Dir)
 	case "copied":
 		select {
 		case g.copied <- struct{}{}:
@@ -495,6 +504,9 @@ func (g *nativeGuest) startRun(cfg guestConfig, previous *uint64) {
 	case <-g.copied:
 	default:
 	}
+	for len(g.asks) > 0 {
+		<-g.asks // meant for the session before
+	}
 	if cfg.Code == "" && cfg.Invite != "" {
 		g.st.Text = "Готовим ответ на приглашение…"
 	}
@@ -542,6 +554,14 @@ func (g *nativeGuest) startRun(cfg guestConfig, previous *uint64) {
 	}()
 }
 
+// ask (14.2) hands a request to the running session (ask.go).
+func (g *nativeGuest) ask(what string) {
+	select {
+	case g.asks <- what:
+	default:
+	}
+}
+
 func (g *nativeGuest) stop(reason string) {
 	friendCalls.unwantAll()
 	g.mu.Lock()
@@ -553,7 +573,7 @@ func (g *nativeGuest) stop(reason string) {
 		g.st.Phase = "ended"
 		g.st.Text = reason
 		g.st.Armed = false
-		g.st.Input, g.st.Video, g.st.Audio, g.st.Reply, g.st.Focused = "off", "", false, "", false
+		g.st.Input, g.st.Video, g.st.Audio, g.st.Reply, g.st.Focused, g.st.Ask = "off", "", false, "", false, ""
 	}
 	g.mu.Unlock()
 	if cancel != nil {
@@ -576,7 +596,7 @@ func (g *nativeGuest) finish(run uint64, reason string, failed bool) {
 	g.over()
 	g.st.Phase = "ended"
 	g.st.Armed = false
-	g.st.Input, g.st.Video, g.st.Audio, g.st.Reply, g.st.Focused = "off", "", false, "", false
+	g.st.Input, g.st.Video, g.st.Audio, g.st.Reply, g.st.Focused, g.st.Ask = "off", "", false, "", false, ""
 	if failed {
 		g.st.Error = reason
 		g.st.Text = ""
@@ -937,6 +957,8 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 			if s.ready {
 				s.send(v)
 			}
+		case what := <-g.asks:
+			s.askFor(what)
 		case dir := <-g.quality:
 			if s.ready && s.vt6 == "playing" {
 				s.send(map[string]string{"vt6": "quality", "dir": dir})
@@ -1102,6 +1124,10 @@ type guestSession struct {
 	armed          bool
 	farewell       bool
 	peerMeets      bool // 14.1: the owner opens rooms outside PeerJS too
+	peerAsks       bool // 14.2 (ask.go): the owner's Together knows "ask"
+	askedAt        time.Time
+	askNext        time.Time
+	askSaid        time.Time
 	resumed        bool
 	secret         string
 	prints         string
@@ -1266,7 +1292,7 @@ func (s *guestSession) lost(reason string) *guestConfig {
 		}
 		next := guestConfig{Code: code, Route: s.cfg.Route, GPU: s.cfg.GPU, ICE: s.cfg.ICE, Secret: s.secret, Count: count + 1, Since: time.Now(), Friend: s.cfg.Friend}
 		s.g.updateRun(s.run, func(x *guestState) {
-			x.Phase, x.Armed = "resuming", false
+			x.Phase, x.Armed, x.Ask = "resuming", false, ""
 			x.Text = reason + " Переподключаемся автоматически…"
 		})
 		logEvent("guest: lost (%s), resuming #%d", reason, next.Count)
@@ -1333,8 +1359,8 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 		json.Unmarshal(raw, &c)
 		version, age := peerVersion(c.Version) // 13.3
 		logEvent("guest: owner's version %q %s", version, age)
-		s.peerMeets = meetsAnywhere(version)
-		s.g.updateRun(s.run, func(x *guestState) { x.Peer, x.PeerAge = version, age })
+		s.peerMeets, s.peerAsks = meetsAnywhere(version), knowsAsk(version)
+		s.g.updateRun(s.run, func(x *guestState) { x.Peer, x.PeerAge, x.CanAsk = version, age, s.peerAsks })
 		noteFriendVersion(s.cfg.Secret, version)
 		s.ownerInput = c.Input
 		if c.Native && !s.nativeWant {
@@ -1415,12 +1441,19 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 		})
 		return
 	}
+	if v, ok := str("asked"); ok {
+		s.asked(v) // 14.2 (ask.go)
+		return
+	}
 	if v, ok := boolean("armed"); ok && s.ready {
 		s.g.rumble(0, 0, 0)
-		s.armed = v
+		if v && !s.askedAt.IsZero() {
+			s.g.rumble(110, 150, 160) // the gamepad says "yours"
+		}
+		s.armed, s.askedAt, s.askSaid = v, time.Time{}, time.Time{}
 		s.gate()
 		s.g.updateRun(s.run, func(x *guestState) {
-			x.Armed, x.Focused = v, v
+			x.Armed, x.Focused, x.Ask = v, v, ""
 			if v {
 				x.Text = "Управление передано вам."
 			} else {
@@ -1759,6 +1792,7 @@ func (d deviceReport) label() string {
 	return "SDL"
 }
 func (s *guestSession) second() {
+	s.askTick(time.Now())
 	if s.open && s.dc != nil {
 		slot := s.g.activeSlot()
 		d := deviceReport{Focus: padFocused()}

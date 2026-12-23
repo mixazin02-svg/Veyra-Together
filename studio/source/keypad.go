@@ -88,8 +88,9 @@ func keyboardPad(ctx context.Context, enabled func() bool, active func() bool) {
 		case <-t.C:
 		}
 		var r report
-		if enabled() && active() {
-			if down := readKeys(); down != nil {
+		if active() {
+			down := readKeys()
+			if gameMenu.keyboard(down, time.Now()) && down != nil && enabled() { // 14.2: the menu first (padmenu.go)
 				r = keyboardReport(down)
 			}
 		}

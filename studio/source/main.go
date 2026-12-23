@@ -27,6 +27,7 @@ type bridge struct {
 	status8                          string
 	seen                             report
 	seenAt                           time.Time
+	hand                             handKeys // 14.2 (ask.go)
 }
 
 func (b *bridge) neutral() {
@@ -111,6 +112,7 @@ func (b *bridge) feed(src uint8, pkt []byte) (string, bool) {
 	return status, true
 }
 func (b *bridge) tick(now time.Time) {
+	b.hand.poll(handChord(), askKey()) // before the lock: it takes the owner's
 	b.Lock()
 	defer b.Unlock()
 	if emergency() {

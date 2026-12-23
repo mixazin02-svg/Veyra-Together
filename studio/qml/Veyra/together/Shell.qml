@@ -192,8 +192,9 @@ Rectangle {
     }
     readonly property bool ownLive: ["opening", "waiting", "invite", "connecting", "check", "starting", "live", "resuming"].indexOf(ow.phase) >= 0
     Timer {
-        interval: hub.ownLive ? 300 : 1000
-        running: hub.owning && hub.visible
+        interval: !hub.ownLive ? 1000 : hub.visible ? 300 : 500
+        // 14.2: a game in Veyra's own full screen hides this page, but a friend may ask for the gamepad (HandToast.qml)
+        running: hub.owning && (hub.visible || hub.ownLive)
         repeat: true
         triggeredOnStart: true
         onTriggered: hub.ownCall({ op: "owner-state" })
@@ -211,6 +212,9 @@ Rectangle {
     onWatchingChanged: { if (watching && compact) barHidden = true; Qt.callLater(sendView) }
     Shortcut { sequence: "F3"; enabled: hub.visible && hub.watching; onActivated: hub.gameHud = !hub.gameHud }
     GameHud { }
+    GameMenu { }
+    HandToast { }
+    function askPad(dir) { guestCall({ op: "ask", dir: dir }) } // 14.2: control, cancel or back (ask.go)
     onWatchableChanged: if (!watchable) details = false
     onVisibleChanged: Qt.callLater(sendView)
     function sendView() {

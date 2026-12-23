@@ -14,6 +14,13 @@ var keyDown = user.NewProc("GetAsyncKeyState")
 func pressed(k uintptr) bool { x, _, _ := keyDown.Call(k); return x&0x8000 != 0 }
 func emergency() bool        { return pressed(0x11) && pressed(0x12) && pressed(0x7b) }
 
+// 14.2 (ask.go): Ctrl+Alt+F11 hands control over or takes it back; F4 alone
+// answers the friend's question while Veyra is in front.
+func handChord() bool { return pressed(0x11) && pressed(0x12) && pressed(0x7a) }
+func askKey() bool {
+	return pressed(0x73) && !pressed(0x11) && !pressed(0x12) && !pressed(0x10) && veyraFocused()
+}
+
 // Only the current process may own the foreground. No filename probe or
 // permission to inspect unrelated processes is needed on the 60 Hz input path.
 func foregroundPID() uint32 {

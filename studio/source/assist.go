@@ -152,12 +152,13 @@ func fetchReleases() ([]byte, error) {
 var accentPattern = regexp.MustCompile(`^[0-9a-f]{6}$`)
 
 type viewFile struct {
-	Theme  string `json:"theme"`
-	Accent string `json:"accent"`
-	Color  string `json:"color"`
-	Lang   string `json:"lang"`
-	Motion string `json:"motion,omitempty"` // 11.2: "less" = fewer animations on the Qt screens
-	Hear   string `json:"hear,omitempty"`   // 11.4: "off" = the owner does not hear the game while sharing
+	Theme   string `json:"theme"`
+	Accent  string `json:"accent"`
+	Color   string `json:"color"`
+	Lang    string `json:"lang"`
+	Motion  string `json:"motion,omitempty"`  // 11.2: "less" = fewer animations on the Qt screens
+	PadMenu string `json:"padMenu,omitempty"` // 14.2: "off" = View+Menu do not open the menu over the game
+	Hear    string `json:"hear,omitempty"`    // 11.4: "off" = the owner does not hear the game while sharing
 }
 
 func writeView(v viewFile) {
