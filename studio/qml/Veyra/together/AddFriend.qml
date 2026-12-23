@@ -57,7 +57,9 @@ SectionCard {
     }
     LabelText {
         visible: !!hub.fr.callNote
-        width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.mintInk
+        width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13
+        // «Нет связи…», «Не удалось…», «Друг не ответил…»: something to do about it
+        color: /^(Нет|Не|Друг|Код|Это)\s/.test(hub.fr.callNote || "") ? hub.warnInk : hub.mintInk
         text: hub.trGo(hub.fr.callNote || "")
     }
 }

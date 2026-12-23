@@ -39,7 +39,7 @@ type mqttSub struct{ fn func([]byte) }
 var publicBrokers = []*mqttBroker{
 	{name: "EMQX", doors: []string{"wss://broker.emqx.io:8084/mqtt", "tls://broker.emqx.io:8883", "tcp://broker.emqx.io:1883"}},
 	{name: "HiveMQ", doors: []string{"wss://broker.hivemq.com:8884/mqtt", "tls://broker.hivemq.com:8883", "tcp://broker.hivemq.com:1883"}},
-	{name: "Mosquitto", doors: []string{"wss://test.mosquitto.org:8081/mqtt", "tls://test.mosquitto.org:8886", "tcp://test.mosquitto.org:1883"}},
+	{name: "Mosquitto", doors: []string{"tls://test.mosquitto.org:8886", "tcp://test.mosquitto.org:1883", "wss://test.mosquitto.org:8081/mqtt"}},
 	{name: "shiftr.io", doors: []string{"wss://public:public@public.cloud.shiftr.io", "tls://public:public@public.cloud.shiftr.io:8883", "tcp://public:public@public.cloud.shiftr.io:1883"}},
 }
 

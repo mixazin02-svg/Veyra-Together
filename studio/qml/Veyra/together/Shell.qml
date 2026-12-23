@@ -50,7 +50,7 @@ Rectangle {
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "14.0.0 α"
+    readonly property string versionText: "14.1.0 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
@@ -543,8 +543,8 @@ Rectangle {
                 columns: body.width < 760 ? 1 : 2
                 columnSpacing: 16; rowSpacing: 16
                 FriendStage { objectName: "friendStage"; visible: parent.known; Layout.fillHeight: parent.columns > 1; Layout.rowSpan: parent.columns > 1 && parent.known ? 3 : 1; Layout.preferredHeight: parent.columns > 1 ? parent.tall : 478 }
-                RoleTile { objectName: "chooseHost"; host: true; slim: parent.known; Layout.fillHeight: parent.known && parent.columns > 1; text: hub.tr("Создать приглашение"); hint: hub.tr("Консоль у вас: друг увидит игру и сможет взять геймпад."); enabled: hub.nativeGuest; onClicked: hub.startOwner() }
-                RoleTile { objectName: "chooseGuest"; host: false; slim: parent.known; Layout.fillHeight: parent.known && parent.columns > 1; text: hub.tr("У меня приглашение"); hint: hub.tr("Консоль у друга: играйте на ней со своего ПК."); enabled: hub.nativeGuest; onClicked: hub.startGuest() }
+                RoleTile { objectName: "chooseHost"; host: true; slim: parent.known; Layout.fillHeight: parent.known && parent.columns > 1; text: hub.tr("Позвать по коду"); hint: hub.tr("Консоль у вас: друг увидит игру и сможет взять геймпад."); enabled: hub.nativeGuest; onClicked: hub.startOwner() }
+                RoleTile { objectName: "chooseGuest"; host: false; slim: parent.known; Layout.fillHeight: parent.known && parent.columns > 1; text: hub.tr("У меня есть код"); hint: hub.tr("Консоль у друга: играйте на ней со своего ПК."); enabled: hub.nativeGuest; onClicked: hub.startGuest() }
                 CheckCard { brief: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; Layout.fillHeight: parent.known && parent.columns > 1 }
                 AddFriend { visible: hub.nativeGuest && !parent.known; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop }
             }

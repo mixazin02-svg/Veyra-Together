@@ -41,8 +41,8 @@ Item {
     }
     Rectangle {
         visible: av.dot.a > 0
-        anchors { right: parent.right; bottom: parent.bottom }
-        width: Math.max(10, av.size * 0.27); height: width; radius: width / 2
+        anchors { right: parent.right; bottom: parent.bottom; margins: av.size > 80 ? av.size * 0.05 : 0 }
+        width: Math.max(10, Math.min(22, av.size * 0.27)); height: width; radius: width / 2
         color: av.dot; border.color: hub.bg; border.width: 2
     }
 }

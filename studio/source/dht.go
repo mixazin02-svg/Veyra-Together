@@ -211,7 +211,8 @@ func (d *dhtClient) read() {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
-			continue // Windows reports a closed port over there as our error
+			time.Sleep(2 * time.Millisecond) // no network: do not spin
+			continue                         // Windows reports a closed port over there as our error
 		}
 		from = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
 		v, _, err := bdecode(bytes.Clone(buf[:n]), 0)
