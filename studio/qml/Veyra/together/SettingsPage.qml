@@ -40,7 +40,7 @@ ColumnLayout {
     // 14.2: the icon near the clock (bell.go)
     SetGroup {
         objectName: "setBell"
-        visible: hub.bell.can
+        visible: hub.bell.can === true
         title: hub.tr("Звонки, когда Veyra закрыта")
         note: hub.bell.error ? hub.trGo(hub.bell.error)
             : hub.bell.mode === "on" ? hub.tr("Значок у часов ждёт друзей. Перед заменой папки вручную закройте его: правая кнопка, «Закрыть».")

@@ -7,6 +7,7 @@ Veyra Together — неофициальное дополнение к [Veyra](ht
 | Каталог | Что это |
 |---|---|
 | studio/source | VeyraLink.dll на Go: соединение, видео, звук, ввод, обновления |
+| studio/VTBell.cpp | VTBell.exe: значок у часов, вся работа в VeyraLink.dll (`bell.go`) |
 | studio/qml, studio/plugin | экраны Together и модуль Qt |
 | studio/media8, studio/media9 | кодировщик VTEncode и плеер VTPlay |
 | studio/veyra-patch | патч движка Veyra для Zero Copy (пробный) |

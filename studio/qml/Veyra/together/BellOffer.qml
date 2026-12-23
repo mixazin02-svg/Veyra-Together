@@ -8,7 +8,7 @@ Note {
     objectName: "bellOffer"
     property bool more: false // the second question
     readonly property bool first: hub.bell.mode === ""
-    visible: hub.bell.can && !!(hub.fr.list || []).length && (first || more)
+    visible: hub.bell.can === true && !!(hub.fr.list || []).length && (first || more)
     Layout.fillWidth: true; Layout.preferredHeight: visible ? implicitHeight : 0
     kind: "info"
     title: first ? hub.tr("Слышать друзей, когда Veyra закрыта?") : hub.tr("Включать вместе с Windows?")

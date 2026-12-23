@@ -66,6 +66,9 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         assert event('BellQuit',True)
         until('goes when told to',lambda:p.poll() is not None,6)
         assert p.returncode==0 and not there('Bell') and not (data/'bell-run.json').exists(),p.returncode
+        log=(data/'bell-log.txt').read_text('utf8')
+        assert 'bell: listens' in log and 'bell: closed' in log,log
+        print(log)
     finally:
         if p.poll() is None: p.kill()
     # the packaged Veyra starts it, and it stays when Veyra closes

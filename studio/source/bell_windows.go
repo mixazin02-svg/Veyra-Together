@@ -199,7 +199,7 @@ func bellMain() int {
 	if once == 0 || errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		return 0 // one is enough
 	} // held to the very end: whoever waits for it may then replace the files
-	w := &bellWindow{bell: bell{make: bellHub}, mode: readBell().Mode, notes: make(chan desktopNote, 4)}
+	w := &bellWindow{bell: bell{make: bellHub, began: time.Now().Format(time.RFC3339) + " " + togetherVersion}, mode: readBell().Mode, notes: make(chan desktopNote, 4)}
 	if !bellWanted(w.mode) {
 		return 0
 	}
@@ -224,7 +224,7 @@ func bellMain() int {
 	}
 	logEvent("bell: started")
 	w.turn()
-	var msg [64]byte
+	var msg [8]uint64 // MSG, aligned
 	for {
 		r, _, _ := getMessage.Call(uintptr(unsafe.Pointer(&msg[0])), 0, 0, 0)
 		if int32(r) <= 0 {
@@ -235,6 +235,7 @@ func bellMain() int {
 	w.keep(false, false)
 	time.Sleep(400 * time.Millisecond) // "bye" goes out
 	logEvent("bell: closed")
+	w.save()
 	return 0
 }
 
@@ -300,6 +301,9 @@ func (w *bellWindow) turn() {
 	if w.keep(ring, w.veyra) && !ring {
 		// the address at the meeting server is free once the line is closed
 		time.AfterFunc(300*time.Millisecond, func() { windows.SetEvent(w.quiet) })
+	}
+	if w.turns%20 == 10 {
+		w.save()
 	}
 	if !w.added && w.turns%6 == 0 {
 		w.icon()

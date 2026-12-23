@@ -110,11 +110,15 @@ func writeReport(session []byte) (string, error) {
 	add("report.txt", []byte(info))
 	add("session.json", session)
 	add("events.txt", []byte(strings.Join(eventLines(), "\n")+"\n"))
+	add("bell/state.json", bellCommand([]byte(`{"op":"bell"}`))) // 14.2 (bell.go)
 	if data, e := json.MarshalIndent(stats.snapshot(), "", "  "); e == nil {
 		add("input-stats.json", data)
 	}
 	// crash notes and VTPlay dumps, newest first
 	if dir, e := togetherDir(); e == nil {
+		if data, e := readTail(filepath.Join(dir, bellLogName), 1<<20); e == nil {
+			add("bell/log.txt", data)
+		}
 		files, _ := filepath.Glob(filepath.Join(dir, "crash-*"))
 		sort.Sort(sort.Reverse(sort.StringSlice(files)))
 		for i, f := range files {

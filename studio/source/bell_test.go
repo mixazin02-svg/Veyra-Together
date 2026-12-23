@@ -54,6 +54,12 @@ func TestBellCalls(t *testing.T) {
 		t.Fatal("one call, one notification", n)
 	}
 
+	b.save()
+	dir, _ := togetherDir()
+	if log, err := os.ReadFile(filepath.Join(dir, bellLogName)); err != nil || !strings.Contains(string(log), "test1: up true") || !strings.Contains(string(log), "bell: listens") || strings.Contains(string(log), key) {
+		t.Fatal("the log for the report", string(log), err)
+	}
+
 	// The click: Veyra opens and knows what for, once.
 	b.last = note
 	b.errand()

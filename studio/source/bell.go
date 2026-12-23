@@ -4,8 +4,10 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -194,6 +196,8 @@ type bell struct {
 	hub  *callHub
 	make func() *callHub // bellHub, or the test's
 	last desktopNote     // what a click on the notification means
+
+	began, saved string // the log for the report
 }
 
 // slowBell: a program that is always there asks seldom. Only for VTBell.exe:
@@ -245,6 +249,7 @@ func (b *bell) keep(ring, veyra bool) (changed bool) {
 		}
 		b.hub = h
 		b.hub.start()
+		logEvent("bell: listens")
 	case !ring && b.hub != nil:
 		b.hub.board.silent.Store(veyra)
 		b.hub.stop()
@@ -255,11 +260,38 @@ func (b *bell) keep(ring, veyra bool) (changed bool) {
 			bellFile("bell-req.json", list, true)
 		}
 		b.hub = nil
+		logEvent("bell: silent, Veyra open: %v", veyra)
 	default:
 		return false
 	}
 	return true
 }
+
+// save writes what the bell knows for «Отчёт о проблеме», when it changed: a
+// call that did not come through is otherwise nobody's to explain.
+func (b *bell) save() {
+	text := "started " + b.began + "\n"
+	if list := meetServers.Load(); list != nil {
+		for _, m := range *list {
+			up, door, _, err := m.state()
+			text += fmt.Sprintf("%s: up %v %s", m.name, up, door)
+			if !up && err != nil {
+				text += " " + err.Error()
+			}
+			text += "\n"
+		}
+	}
+	text += strings.Join(eventLines(), "\n") + "\n"
+	dir, err := togetherDir()
+	if err != nil || text == b.saved {
+		return
+	}
+	if os.MkdirAll(dir, 0700) == nil && os.WriteFile(filepath.Join(dir, bellLogName), []byte(text), 0600) == nil {
+		b.saved = text
+	}
+}
+
+const bellLogName = "bell-log.txt"
 
 // errand leaves word for Veyra before a click on the notification opens it.
 func (b *bell) errand() {
