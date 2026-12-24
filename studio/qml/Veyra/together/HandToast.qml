@@ -18,22 +18,32 @@ Window {
     readonly property bool guestHas: hub.guesting && hub.gs.phase === "playing" && !!hub.gs.armed
     // the page of the game says the same in its middle (Hero.qml)
     readonly property bool onPage: hub.owning ? hub.visible && hub.section === "play" : !hub.watching
-    property string mode // ask, given, back, error; wait, no, late, mine, theirs
+    // 16.1: the response test (response.go) runs over the game and ends there
+    readonly property var resp: hub.guesting && hub.gs.phase === "playing" && hub.gs.resp || null
+    readonly property string respKey: resp ? resp.state + resp.seq : ""
+    property int respSeq: 0
+    onRespKeyChanged: {
+        if (!resp) { if (mode === "meter") say(""); return }
+        if (resp.state === "run") say("meter")
+        else if (resp.state && (mode === "meter" || resp.seq !== respSeq)) say(resp.state === "done" ? "metered" : "unmetered")
+        respSeq = resp.seq
+    }
+    property string mode // ask, given, back, error; wait, no, late, mine, theirs; meter, metered, unmetered
     readonly property string who: hub.partner
     readonly property bool asks: mode === "ask"
-    readonly property bool bad: mode === "error" || asks && !!hub.ow.askError
+    readonly property bool bad: mode === "error" || mode === "unmetered" || asks && !!hub.ow.askError
     function say(m) {
         mode = m; off.stop()
         if (m === "") return // the words stay while the line goes away
         shownWords = words; shownMore = more
-        if (m !== "ask" && m !== "wait") off.restart()
+        if (m !== "ask" && m !== "wait" && m !== "meter") off.restart()
     }
     onOwnAskChanged: if (ownAsk) say("ask"); else if (mode === "ask") say("")
     onOwnHasChanged: if (hub.owning) say(ownHas ? "given" : ownLive ? "back" : "")
     onOwnErrorChanged: if (ownError) say("error"); else if (mode === "error") say("")
     onGuestAskChanged: if (guestAsk) say(guestAsk); else if (["wait", "no", "late"].indexOf(mode) >= 0) say("")
     onGuestHasChanged: if (hub.guesting) say(guestHas ? "mine" : hub.gs.phase === "playing" ? "theirs" : "")
-    Timer { id: off; interval: toast.mode === "error" ? 7000 : 3600; onTriggered: toast.mode = "" }
+    Timer { id: off; interval: ["error", "metered", "unmetered"].indexOf(toast.mode) >= 0 ? 9000 : 3600; onTriggered: toast.mode = "" }
     readonly property string words: {
         const n = who ? "«" + who + "»" : ""
         switch (mode) {
@@ -45,6 +55,9 @@ Window {
         case "no": return n ? n + hub.tr(" пока не отдаёт") : hub.tr("Друг пока не отдаёт")
         case "late": return n ? n + hub.tr(" не ответил") : hub.tr("Друг не ответил")
         case "mine": return hub.tr("Геймпад у вас")
+        case "meter": return hub.tr("Меряем отклик: ") + (resp ? resp.step + hub.tr(" из ") + resp.of : "")
+        case "metered": return hub.tr("Отклик ") + (resp && resp.now ? resp.now.ms + hub.tr(" мс") : "")
+        case "unmetered": return hub.tr("Не получилось измерить")
         case "theirs": return n ? hub.tr("Геймпад у ") + n : hub.tr("Геймпад у владельца")
         }
         return ""
@@ -52,7 +65,10 @@ Window {
     readonly property string more: mode === "ask" ? (hub.ow.askError ? hub.trGo(hub.ow.askError) : hub.tr("F4 — отдать"))
         : mode === "error" ? hub.trGo(ownError)
         : mode === "given" ? hub.tr("Забрать: Ctrl+Alt+F11")
-        : mode === "mine" ? hub.tr("Вы управляете") : ""
+        : mode === "mine" ? hub.tr("Вы управляете")
+        : mode === "meter" ? hub.tr("Не трогайте геймпад, программа нажимает сама")
+        : mode === "unmetered" ? hub.trGo(resp && resp.why || "")
+        : mode === "metered" && resp && resp.now ? hub.tr("сеть ") + resp.now.net + hub.tr(" · ПК ") + (resp.now.owner + resp.now.here) + hub.tr(" · Xbox и игра ") + resp.now.rest : ""
     property string shownWords
     property string shownMore
     onWordsChanged: if (mode) shownWords = words

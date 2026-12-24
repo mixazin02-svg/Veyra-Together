@@ -78,7 +78,7 @@ func keyboardPad(ctx context.Context, enabled func() bool, active func() bool) {
 	if readKeys == nil {
 		return
 	}
-	t := time.NewTicker(4 * time.Millisecond)
+	t := time.NewTicker(2 * time.Millisecond) // 16.1: was 4
 	defer t.Stop()
 	defer sender.setOverlay(report{})
 	for {

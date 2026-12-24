@@ -56,5 +56,8 @@ func playerArgs8(mode string, parent uintptr, codec string) []string {
 	if mode == "gpu" && loadStudio().Smooth {
 		args = append(args, "pace")
 	}
+	if eye := eyeName(); eye != "" {
+		args = append(args, "eye="+eye) // 16.1 (response.go)
+	}
 	return args
 }

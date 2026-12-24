@@ -16,6 +16,11 @@ func watchPlayer(r io.Reader, latest *atomic.Value) {
 	defer guard("player-log")
 	s := bufio.NewScanner(r)
 	for n := 0; s.Scan(); n++ {
+		if f, ok := parseEye(s.Text()); ok {
+			eyeSeen(f) // 16.1 (response.go)
+			n--
+			continue
+		}
 		// statistics once every 10 s, everything else as it comes
 		if text := s.Text(); !strings.HasPrefix(text, "VT9 stat") || n%10 == 0 {
 			logEvent("VTPlay: %s", text)
@@ -34,7 +39,8 @@ func watchPlayer(r io.Reader, latest *atomic.Value) {
 type playerNums struct {
 	At                         time.Time
 	Decoded, Shown, Superseded uint64
-	Present95, Dec50, Dec95    float64
+	Present50, Present95       float64
+	Dec50, Dec95               float64
 	Gap50, Gap95               float64
 	Paced                      bool // 13.0: VTPlay shows one frame per refresh
 }
@@ -63,6 +69,8 @@ func parsePlayerNums(line string) (playerNums, bool) {
 			n.Shown = u
 		case "superseded":
 			n.Superseded = u
+		case "p50":
+			n.Present50 = v
 		case "p95":
 			n.Present95 = v
 		case "dec50":

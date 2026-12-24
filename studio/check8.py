@@ -64,3 +64,32 @@ print('Video8 test source, bitrate commands, H264 transport native player, raw H
 av1=sp.check_output([ffmpeg,'-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=320x180:rate=30','-frames:v','32','-c:v','libaom-av1','-cpu-used','8','-threads','2','-lag-in-frames','0','-f','obu','pipe:1'],timeout=45)
 sp.run([root/'VTPlay.exe','check','av1'],input=av1,check=True,timeout=25)
 print("AV1 OBU playback OK")
+
+# 16.1: the response test's eye (response.go): with its event set VTPlay says how
+# much of the picture changed with every shown frame. A grey picture gets a white
+# box after 40 frames: exactly one frame differs, by about the size of the box.
+import ctypes,os,re
+k=ctypes.WinDLL('kernel32',use_last_error=True)
+k.CreateEventW.restype=ctypes.c_void_p
+k.SetEvent.argtypes=k.ResetEvent.argtypes=[ctypes.c_void_p]
+name=f'Local\\VeyraTogetherEyeTest-{os.getpid()}'
+event=k.CreateEventW(None,True,False,name)
+assert event,ctypes.get_last_error()
+box="drawbox=x=320:y=180:w=640:h=360:color=white:t=fill:enable='gte(n,40)'"
+video=sp.check_output([ffmpeg,'-hide_banner','-loglevel','error','-f','lavfi','-i','color=gray:size=1280x720:rate=60','-vf',box,'-frames:v','80','-c:v','libx264','-profile:v','baseline','-bf','0','-x264-params','aud=1','-f','h264','pipe:1'],timeout=45)
+def eye(mode):
+    r=sp.run([root/'VTPlay.exe',mode,'h264','eye='+name],input=video,stderr=sp.PIPE,timeout=25)
+    lines=[tuple(map(int,m)) for m in re.findall(rb'^VT9E (\d+) (\d+) (\d+)',r.stderr,re.M)]
+    return r.returncode,lines
+code,lines=eye('check')
+assert code==0 and not lines,('the eye is open without the event',code,lines[:3])
+k.SetEvent(event)
+code,lines=eye('check')
+changed=[c for _,c,_ in lines if c>40]
+assert code==0 and len(lines)>=60,(code,len(lines))
+assert all(n==320*180 for _,_,n in lines) and [t for t,_,_ in lines]==sorted(t for t,_,_ in lines)
+assert len(changed)==1 and 0.9<changed[0]/(160*90)<1.1,changed
+code,lines=eye('checkgpu') # for information: the machine may have no usable card
+print('eye on the GPU path: exit',code,'lines',len(lines),'changed',[c for _,c,_ in lines if c>40])
+k.ResetEvent(event)
+print('The eye of the response test OK')

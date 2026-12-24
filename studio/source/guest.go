@@ -100,9 +100,10 @@ type guestState struct {
 	Summary *gameSummary `json:"summary,omitempty"` // 13.4: after the game (summary.go)
 	Peer    string       `json:"peer"`
 	PeerAge string       `json:"peerAge"`
-	Paused  bool         `json:"paused"` // 14.1: the owner's Veyra gives no frames now (pause.go)
-	Ask     string       `json:"ask"`    // 14.2 (ask.go): "", wait, no or late
-	CanAsk  bool         `json:"canAsk"` // the owner's Together knows the question
+	Paused  bool         `json:"paused"`         // 14.1: the owner's Veyra gives no frames now (pause.go)
+	Ask     string       `json:"ask"`            // 14.2 (ask.go): "", wait, no or late
+	CanAsk  bool         `json:"canAsk"`         // the owner's Together knows the question
+	Resp    *respState   `json:"resp,omitempty"` // 16.1 (response.go)
 }
 
 type guestCommand struct {
@@ -240,6 +241,8 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		}
 	case "ask": // 14.2: control, cancel or back (ask.go)
 		g.ask(c.Dir)
+	case "response": // 16.1 (response.go)
+		g.respond(c.On == nil || *c.On)
 	case "copied":
 		select {
 		case g.copied <- struct{}{}:
@@ -320,6 +323,7 @@ func (g *nativeGuest) command(raw []byte) []byte {
 			// 11.0: profile, input rate, the selected ICE pair and the receiver's numbers
 			"profile": st.Profile, "inputRateHz": st.InRate, "path": st.Path, "rtp": st.Diag,
 			"net": st.Net, "verdict": st.Verdict, "ownerVersion": st.Peer,
+			"response": readResponses(), // 16.1, the newest last
 		}, "", " ")
 		return out
 	}
@@ -497,7 +501,7 @@ func (g *nativeGuest) startRun(cfg guestConfig, previous *uint64) {
 	g.cancel = cancel
 	g.run++
 	run := g.run
-	g.st = guestState{Phase: "connecting", Text: "Ищем друга…", Room: cfg.Code, Input: "off", Slot: g.slot, Volume: int(g.volume.Load()), Muted: g.muted.Load(), Route: cfg.Route, Version: togetherVersion, Keyboard: g.keys.Load(), Relay: cfg.Route == "turn", InRate: int(g.rate.Load())}
+	g.st = guestState{Phase: "connecting", Text: "Ищем друга…", Room: cfg.Code, Input: "off", Slot: g.slot, Volume: int(g.volume.Load()), Muted: g.muted.Load(), Route: cfg.Route, Version: togetherVersion, Keyboard: g.keys.Load(), Relay: cfg.Route == "turn", InRate: int(g.rate.Load()), Resp: lastResponses()}
 	if previous == nil {
 		g.game.reset()
 	} else {
@@ -1539,11 +1543,12 @@ func (s *guestSession) gate() {
 	slot := s.g.activeSlot()
 	if s.fastOpen && s.fastIn != nil {
 		select {
-		case s.fastIn <- fastRequest{Op: "gate", On: on, Slot: slot, Rate: s.inputRate()}:
+		case s.fastIn <- fastRequest{Op: "gate", On: on, Slot: slot, Rate: s.inputRate(), Quick: s.g.rate.Load() == 0}:
 		default:
 		}
 		return
 	}
+	sender.quickly(s.pad, s.g.rate.Load() == 0)
 	sender.gateFor(s.pad, on, slot, s.inputRate(), nil)
 }
 

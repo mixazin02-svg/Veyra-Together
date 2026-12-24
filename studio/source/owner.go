@@ -41,6 +41,7 @@ type ownerState struct {
 	GuestAudio   bool        `json:"guestAudio"`
 	GuestMuted   bool        `json:"guestMuted"`          // 12.1: the guest turned its sound off
 	GuestSilent  bool        `json:"guestSilent"`         // 12.1: packets arrive but are not played
+	Resp         *respResult `json:"resp,omitempty"`      // 16.1: the friend measured the response (response.go)
 	GuestView    *viewReport `json:"guestView,omitempty"` // 13.0: what the friend's screen shows
 	GuestRumble  int         `json:"guestRumble"`
 	MediaRetries int         `json:"mediaRetries"`
@@ -1221,6 +1222,13 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 	if raw, ok := m["friend"]; ok {
 		if s.ready {
 			friends.message(raw) // 10.7 (friends.go)
+		}
+		return
+	}
+	if raw, ok := m["resp"]; ok {
+		if r := responseTold(raw); r != nil && s.ready {
+			logEvent("owner: the friend measured %d ms from a press to the picture, console and game %d", r.Ms, r.Rest)
+			s.o.updateRun(s.run, func(x *ownerState) { x.Resp = r })
 		}
 		return
 	}

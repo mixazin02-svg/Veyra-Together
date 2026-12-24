@@ -261,7 +261,9 @@ func runPads(done <-chan struct{}, effects <-chan [8]byte, publish func([]sdlSta
 			if !active && running != 0 {
 				halt()
 			}
+			began := time.Now()
 			state := reader.poll(now, active)
+			sender.cost(time.Since(began))
 			if active && menuLive.Load() { // 14.2 (padmenu.go)
 				slot := guest.activeSlot()
 				for i := range state {

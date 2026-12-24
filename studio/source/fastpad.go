@@ -33,6 +33,7 @@ type fastRequest struct {
 	On        bool            `json:"on"`
 	Slot      int64           `json:"slot"`
 	Rate      int             `json:"rate"`
+	Quick     bool            `json:"-"` // 16.1: look every millisecond, a press leaves at once
 	Reset     bool            `json:"reset"`
 	Zone      *deadZone       `json:"zone"`
 	Relay     bool            `json:"relay"`
@@ -247,6 +248,7 @@ func (b *bridge) fastLink(ctx context.Context, req fastRequest, emit func(any) b
 				}
 				answered = true
 			case !host && m.Op == "gate":
+				sender.quickly(dc, m.Quick)
 				sender.gateFor(dc, m.On, m.Slot, m.Rate, m.Zone)
 			case m.Op == "close":
 				return
@@ -271,9 +273,16 @@ type padSender struct {
 	gate     bool
 	slot     int64
 	overlay  report
-	interval time.Duration
+	tapped   report        // 16.1: the response test presses (response.go)
+	tapping  bool          // it runs
+	touched  bool          // and somebody pressed a button of the real gamepad
+	interval time.Duration // between two packets of a moving stick
+	quick    bool          // 16.1: see period
+	heavy    bool          // 16.1: this PC needs too long for one look at the gamepads
 	zone     zoneConfig
 	seq      uint32
+	looks    int
+	slow     int
 	last     report
 	lastSent time.Time
 	repeatAt time.Time
@@ -297,12 +306,13 @@ func (s *padSender) attachContext(ctx context.Context, dc *rtc.DataChannel) {
 		return
 	}
 	s.dc, s.gate, s.last, s.edges, s.lastSent = dc, false, report{}, nil, time.Time{}
+	s.quick, s.heavy, s.looks, s.slow, s.tapped = false, false, 0, 0, report{}
 }
 func (s *padSender) detach(dc *rtc.DataChannel) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.dc == dc {
-		s.dc, s.gate, s.overlay = nil, false, report{}
+		s.dc, s.gate, s.overlay, s.tapped = nil, false, report{}, report{}
 	}
 }
 func (s *padSender) active() bool {
@@ -330,7 +340,7 @@ func (s *padSender) gateFor(dc *rtc.DataChannel, on bool, slot int64, rate int, 
 		s.interval = 4 * time.Millisecond
 	}
 	if !on {
-		s.overlay = report{}
+		s.overlay, s.tapped = report{}, report{}
 	}
 }
 func (s *padSender) setOverlay(r report) {
@@ -338,10 +348,45 @@ func (s *padSender) setOverlay(r report) {
 	s.overlay = r
 	s.mu.Unlock()
 }
+
+// quickly (16.1) turns the fast look on: the automatic input rate.
+func (s *padSender) quickly(dc *rtc.DataChannel, on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if dc == s.dc {
+		s.quick = on
+	}
+}
+
+// period is how often the gamepads are looked at. Until 16.1 it was the send
+// rate too, so a press waited 2 ms on average and 4 at worst for the next
+// packet. Now, while this PC plays, it is one millisecond: a button goes out
+// at once and only the sticks keep to the send rate (build).
 func (s *padSender) period() time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.quick && s.gate && !s.heavy {
+		return time.Millisecond
+	}
 	return s.interval
+}
+
+// cost (16.1) notes how long one look at the gamepads takes. Some drivers need
+// most of a millisecond; there the old pace is the better one.
+func (s *padSender) cost(took time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.quick && s.gate && !s.heavy {
+		if s.looks++; took > 600*time.Microsecond {
+			s.slow++
+		}
+		if s.looks == 1000 {
+			if s.heavy = s.slow > 200; s.heavy {
+				logEvent("input: %d of 1000 looks at the gamepads took over 0.6 ms, back to the usual pace", s.slow)
+			}
+			s.looks, s.slow = 0, 0
+		}
+	}
 }
 func (s *padSender) echoed(seq uint32, now time.Time) {
 	s.mu.Lock()
@@ -401,8 +446,21 @@ func merge(a, k report) report {
 	return a
 }
 
-// step builds and sends a packet: immediately on change, once more 6 ms after
-// a button edge, otherwise every 22 ms as a keepalive.
+// tap (16.1) holds buttons for the response test while on. held is false when
+// the control is not here; touched says that a person pressed something.
+func (s *padSender) tap(buttons uint16, on bool) (held, touched bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if on != s.tapping {
+		s.tapping, s.touched = on, false
+	}
+	s.tapped = report{}
+	binary.LittleEndian.PutUint16(s.tapped[:2], buttons)
+	return s.dc != nil && s.gate, s.touched
+}
+
+// step builds and sends a packet: a button immediately, a stick at the send
+// rate, once more 6 ms after a button edge, otherwise every 22 ms as a keepalive.
 func (s *padSender) step(states []sdlState, active bool, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -425,9 +483,16 @@ func (s *padSender) build(states []sdlState, active bool, now time.Time, send fu
 			}
 		}
 		r = merge(r, s.overlay)
+		if s.tapping {
+			s.touched = s.touched || digital(r) != 0
+			r = merge(r, s.tapped)
+		}
 	}
 	changed := r != s.last
 	edgeNow := digital(r) != digital(s.last)
+	if changed && !edgeNow && r != (report{}) && now.Sub(s.lastSent) < s.interval-500*time.Microsecond {
+		changed = false // 16.1: a stick waits for its turn, the next look brings it
+	}
 	if !changed && now.Sub(s.lastSent) < 22*time.Millisecond && (s.repeatAt.IsZero() || now.Before(s.repeatAt)) {
 		return
 	}

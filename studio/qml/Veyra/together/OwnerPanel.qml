@@ -129,6 +129,13 @@ GridLayout {
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
         spacing: 18
         CheckCard { role: "owner"; visible: !hub.ownLive }
+        SectionCard {
+            objectName: "ownResponse"
+            visible: hub.ow.phase === "live" && !!hub.ow.resp // 16.1: the friend measured it (response.go)
+            title: hub.tr("Отклик у друга")
+            hint: hub.tr("Сколько проходит у друга от нажатия до ответа на экране. Последнюю часть чувствуете и вы: её уменьшают режим 60 или 120 к/с в игре и выключенная генерация кадров в Veyra.")
+            ResponseWire { width: parent.width; own: true; r: hub.ow.resp || null }
+        }
         // 10.5: quality, also during the stream
         SectionCard {
             objectName: "ownQuality"

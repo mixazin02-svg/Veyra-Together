@@ -46,6 +46,7 @@ Window {
         case "volume": return hub.tr("Звук игры")
         case "quality": return hub.tr("Качество")
         case "hud": return hub.tr("Цифры поверх игры")
+        case "response": return hub.tr("Измерить отклик")
         case "end": return hub.tr("Завершить игру")
         }
         return ""
@@ -56,11 +57,12 @@ Window {
         case "volume": return it.on ? it.v + " %" : hub.tr("выключен")
         case "quality": return told ? hub.tr("Попросили у друга") : hub.nowRate ? Math.round(hub.nowFps || 0) + hub.tr(" к/с · ") + hub.nowRate.toFixed(1) + hub.tr(" Мбит/с") : ""
         case "hud": return hub.gameHud ? hub.tr("включены") : hub.tr("выключены")
+        case "response": return hub.tr("Сначала откройте меню в самой игре")
         case "end": return hub.tr("Удерживайте ") + (byPad ? keys[0] : "Enter")
         }
         return ""
     }
-    readonly property var glyphs: ({ ask: "pad", volume: "sound", quality: "sliders", hud: "diag", end: "x" })
+    readonly property var glyphs: ({ ask: "pad", volume: "sound", quality: "sliders", hud: "diag", response: "clock", end: "x" })
     Rectangle { anchors.fill: parent; color: "#ee111016"; opacity: menu.show; MouseArea { anchors.fill: parent; onClicked: if (menu.up) menu.read({ op: "menu-toggle" }) } }
     Column {
         id: col

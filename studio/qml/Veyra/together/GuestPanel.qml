@@ -94,6 +94,30 @@ GridLayout {
             }
             LabelText { visible: !!hub.gs.player; width: parent.width; text: hub.gs.player || ""; color: hub.dim; font.pixelSize: 13; elide: Text.ElideRight }
         }
+        // 16.1: from a press to the picture (response.go)
+        SectionCard {
+            id: resp
+            objectName: "responseCard"
+            readonly property var s: hub.gs.resp || ({ state: "" })
+            readonly property bool runs: s.state === "run"
+            visible: hub.guestLive && hub.gs.phase === "playing"
+            title: hub.tr("Отклик")
+            hint: hub.tr("Сколько проходит от нажатия до ответа на экране. Откройте в игре меню, где стрелки двигают выбор: программа сама нажмёт вниз и вверх десять раз.")
+            ResponseWire { visible: !!resp.s.now && !resp.runs; width: parent.width; r: resp.s.now || null; prev: resp.s.prev || null }
+            Note { visible: resp.s.state === "fail"; width: parent.width; kind: "warn"; title: hub.trGo(resp.s.why || "") }
+            Btn {
+                objectName: "responseGo"
+                implicitHeight: 48; glyph: resp.runs ? "x" : "clock"
+                text: resp.runs ? hub.tr("Меряем: ") + resp.s.step + hub.tr(" из ") + resp.s.of + hub.tr(" · остановить") : resp.s.now ? hub.tr("Измерить ещё раз") : hub.tr("Измерить отклик")
+                enabled: resp.runs || !!hub.gs.armed
+                onClicked: {
+                    const on = !resp.runs
+                    if (on) hub.details = false // the game has to be seen
+                    hub.guestCall({ op: "response", on: on })
+                }
+            }
+            LabelText { visible: !hub.gs.armed; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; color: hub.dim; text: hub.tr("Сначала возьмите геймпад: программа будет нажимать за вас.") }
+        }
         SectionCard {
             visible: hub.guestLive && !!hub.fr.live && (!!hub.fr.incoming || !!hub.fr.note || !hub.partner && !hub.fr.sent)
             title: hub.tr("Играть вместе снова")

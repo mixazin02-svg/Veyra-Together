@@ -90,7 +90,7 @@ function controller(port, token, queue, control = () => {}) {
         return release()
       retries = 0
       last = performance.now() || 0.01
-      queue(frame(data))
+      queue(frame(data), true)
     }
     sock.onclose = () => {
       if (sock !== ws) return

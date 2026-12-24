@@ -43,3 +43,26 @@ console.log('PASS recovery, input, release and stop')
  assert(fs.readFileSync(__dirname+'/source/player.js','utf8').includes(require('./player.cjs').controller.toString()),'player.js does not carry the current adapter (player.cjs)')
  console.log('PASS player copies match the adapter')
 }
+// 16.1: a friend's press goes to the console when it arrives, not with the next
+// 4 ms timer of the player; everything else keeps to the timer.
+{
+ let ws3,now=[]
+ global.WebSocket=class{constructor(){ws3=this;this.readyState=1}send(){}close(){this.onclose?.()}}
+ const p=controller(1,'k',(s,n)=>now.push([s.A,!!n]))
+ p.start(true);p.inputReady();ws3.onopen()
+ const a=new ArrayBuffer(12);new Uint8Array(a)[1]=16
+ ws3.onmessage({data:a});assert.deepEqual(now.at(-1),[1,true])
+ ws3.onclose();assert.deepEqual(now.at(-1),[0,false]) // the release of a lost bridge may wait
+ p.local({A:1});assert.deepEqual(now.at(-1),[1,false])
+ p.stop()
+ // the player's own class: at most one packet in 2 ms, none without a channel
+ const js=require('node:fs').readFileSync(__dirname+'/source/player.js','utf8')
+ const body=/sendNow\(\)\{(.*?)\}mergeState\(/.exec(js)[1]
+ let clock=100,sent=0
+ const run=new Function('performance',body)
+ const it={_inputInterval:0,_sendInput(){sent++;this._sentAt=clock}}
+ const call=()=>run.call(it,{now:()=>clock})
+ call();assert.equal(sent,0);it._inputInterval=7
+ call();assert.equal(sent,1);clock+=1;call();assert.equal(sent,1);clock+=1;call();assert.equal(sent,2)
+ console.log('PASS a press goes out at once')
+}

@@ -36,7 +36,7 @@ const (
 )
 
 type menuItem struct {
-	K  string `json:"k"` // ask, quality, volume, hud, end
+	K  string `json:"k"` // ask, quality, volume, hud, response, end
 	V  int    `json:"v"`
 	On bool   `json:"on"`
 	St string `json:"st,omitempty"` // ask: give, ask, wait, no
@@ -477,7 +477,11 @@ func menuItems() []menuItem {
 	if g.st.Audio {
 		out = append(out, menuItem{K: "volume", V: g.st.Volume, On: !g.st.Muted})
 	}
-	return append(out, menuItem{K: "quality"}, menuItem{K: "hud"}, menuItem{K: "end"})
+	out = append(out, menuItem{K: "quality"}, menuItem{K: "hud"})
+	if g.st.Armed { // 16.1 (response.go)
+		out = append(out, menuItem{K: "response"})
+	}
+	return append(out, menuItem{K: "end"})
 }
 
 func menuDo(k string, dir int) {
@@ -508,6 +512,8 @@ func menuDo(k string, dir int) {
 		send(map[string]any{"op": "audio", "volume": v, "mute": false})
 	case "quality":
 		send(map[string]any{"op": "quality", "dir": map[bool]string{false: "down", true: "up"}[dir > 0]})
+	case "response":
+		g.respond(true)
 	case "end":
 		g.stop("Сеанс завершён.")
 	}

@@ -282,11 +282,11 @@ func TestPadMenuCommands(t *testing.T) {
 		t.Fatal(it)
 	}
 	guest.update(func(s *guestState) { s.Armed, s.Audio = true, false })
-	if it := menuItems(); len(it) != 4 || it[0].St != "give" {
+	if it := menuItems(); len(it) != 5 || it[0].St != "give" || it[3].K != "response" {
 		t.Fatal(it)
 	}
 	guest.update(func(s *guestState) { s.CanAsk = false })
-	if it := menuItems(); len(it) != 3 || it[2].K != "end" {
+	if it := menuItems(); len(it) != 4 || it[3].K != "end" {
 		t.Fatal(it)
 	}
 	r.m.command([]byte(`{"op":"menu-off","on":true}`))

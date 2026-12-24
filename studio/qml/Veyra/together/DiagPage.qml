@@ -62,6 +62,7 @@ ColumnLayout {
             Stat { label: hub.en ? "Input RTT" : "RTT ввода"; value: hub.num(g.inputRtt || undefined, " мс"); grade: hub.grade(g.inputRtt, 40, 90) }
             Stat { label: hub.tr("Опрос геймпада"); value: hub.num(g.pollHz || undefined, " Гц") }
             Stat { label: hub.tr("Частота ввода"); value: g.inRate ? g.inRate + hub.tr(" Гц") : hub.tr("авто") }
+            Stat { label: hub.tr("Отклик, замер"); value: hub.num(g.resp && g.resp.now ? g.resp.now.ms : undefined, " мс") }
         }
         LabelText {
             visible: !!g.view
@@ -135,6 +136,7 @@ ColumnLayout {
             title: hub.tr("Геймпад"); glyph: "pad"
             Stat { label: "Xbox"; value: o.xbox || "—" }
             Stat { label: hub.tr("Ввод"); value: o.armed ? hub.tr("у друга") : hub.tr("у вас") }
+            Stat { label: hub.tr("Отклик у друга"); value: hub.num(o.resp ? o.resp.ms : undefined, " мс") }
             Stat { label: hub.tr("Последний ввод"); value: o.armed && o.inputAgeMs >= 0 ? hub.num(o.inputAgeMs, hub.tr(" мс назад")) : "—" }
         }
         LabelText { visible: !!o.note; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; color: hub.dim; text: hub.trGo(o.note || "") }

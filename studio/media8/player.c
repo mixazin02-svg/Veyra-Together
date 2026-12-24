@@ -12,6 +12,9 @@
 // unseen; a queue that stays full for half a second drops one to catch up.
 // 14.1: a frame the processor had to decode is lifted to the GPU and shown the
 // same way, and the turn to present is kept until a frame uses it (render).
+// 16.1 "eye=<event>": while the bridge holds that event set (the response test,
+// response.go), a line "VT9E <time> <changed> <of>" follows every shown frame:
+// how many points of the picture differ from the frame before.
 // Once a second a line "VT9 ..." with counters and decode->present latency
 // percentiles is written to stderr.
 #define COBJMACROS
@@ -111,6 +114,47 @@ static void report(const char *tag){
     fprintf(stderr,"VT9 %s path=%s pace=%d decoded=%ld shown=%ld superseded=%ld fallbacks=%ld p50=%.2f p95=%.2f p99=%.2f dec50=%.2f dec95=%.2f gap50=%.2f gap95=%.2f late=%ld soft=%ld\n",
         tag,gpu&&!gpuDead?"gpu":"cpu",pace&&gpu&&!gpuDead,received,gpu&&!gpuDead?presented:painted,skipped,fallbacks,p50,p95,p99,d50,d95,g50,g95,lateTurns,lifted);
     fflush(stderr);
+}
+
+/* 16.1: the response test. The event is the bridge's; without it, or while it
+   is not set, a frame costs one wait of zero length and nothing else. The
+   brightness of every fourth point in both directions is kept from one frame
+   to the next. The time is that of the frame on the screen, taken before. */
+#define EYE_W (2560/4)
+#define EYE_H (1440/4)
+#define EYE_STEP 8
+static HANDLE eye;
+static uint8_t eyeWas[EYE_W*EYE_H];
+static int eyeW,eyeH;
+static int eyeOpen(void){
+    if(eye&&WaitForSingleObject(eye,0)==WAIT_OBJECT_0)return 1;
+    eyeW=eyeH=0;
+    return 0;
+}
+/* f lies in ordinary memory: NV12, P010 or planar YUV, the brightness first */
+static void eyeLook(const AVFrame *f,int64_t at){
+    const int deep=f->format==AV_PIX_FMT_P010LE||f->format==AV_PIX_FMT_P016LE;
+    if(!deep&&f->format!=AV_PIX_FMT_NV12&&f->format!=AV_PIX_FMT_YUV420P&&f->format!=AV_PIX_FMT_YUVJ420P)return;
+    const int w=f->width/4,h=f->height/4,first=w!=eyeW||h!=eyeH;
+    if(w<1||h<1||w>EYE_W||h>EYE_H)return;
+    int changed=0;
+    uint8_t *was=eyeWas;
+    for(int y=0;y<h;y++){
+        const uint8_t *row=f->data[0]+(ptrdiff_t)y*4*f->linesize[0]+deep; /* P010: the high byte */
+        for(int x=0;x<w;x++,was++){
+            const uint8_t v=row[x<<(2+deep)];
+            const int d=v-*was;
+            changed+=d>=EYE_STEP||d<=-EYE_STEP;
+            *was=v;
+        }
+    }
+    eyeW=w;eyeH=h;
+    if(!first){fprintf(stderr,"VT9E %lld %d %d\n",(long long)at,changed,w*h);fflush(stderr);}
+}
+static void eyeLookGPU(AVFrame *f,int64_t at){
+    AVFrame *cpu=av_frame_alloc();
+    if(cpu&&av_hwframe_transfer_data(cpu,f,0)==0){cpu->width=f->width;cpu->height=f->height;eyeLook(cpu,at);}
+    av_frame_free(&cpu);
 }
 
 static void dxLock(void){dx->lock(dx->lock_ctx);}
@@ -270,7 +314,10 @@ static DWORD WINAPI render(void *unused){
         if(late){av_frame_free(&late);InterlockedIncrement(&skipped);}
         if(!f)continue;
         turn=0;
-        if(present(f)){InterlockedIncrement(&presented);sample(micros()-at);shownNow();}
+        if(present(f)){
+            InterlockedIncrement(&presented);sample(micros()-at);shownNow();
+            if(eyeOpen())eyeLookGPU(f,micros());
+        }
         else{
             fprintf(stderr,"GPU presentation failed, continuing with CPU copy\n");
             InterlockedIncrement(&fallbacks);
@@ -424,13 +471,13 @@ static DWORD WINAPI decode(void *unused){
             uint8_t *planes[4]={back};
             int stride[4]={w*4};
             if(sws_scale(scale,(const uint8_t *const *)v->data,v->linesize,0,h,planes,stride)!=h)return 9;
-            av_frame_unref(f);
             AcquireSRWLockExclusive(&lock);
             uint8_t *old=front;front=back;back=old;width=w;height=h;
             ReleaseSRWLockExclusive(&lock);
             sample(micros()-start);
             if(!InterlockedExchange(&pending,1))PostMessageW(win,WM_APP+1,0,0);
             else InterlockedIncrement(&skipped);
+            if(eyeOpen())eyeLook(v,micros());
         }
     }
     return received?0:10;
@@ -644,6 +691,7 @@ int main(int argc,char **argv){
     for(int i=3;i<argc;i++)
         if(!strncmp(argv[i],"parent=",7))parentWin=(HWND)(uintptr_t)_strtoui64(argv[i]+7,NULL,10);
         else if(!strcmp(argv[i],"pace"))pace=1;
+        else if(!strncmp(argv[i],"eye=",4))eye=OpenEventA(SYNCHRONIZE,FALSE,argv[i]+4);
     if(parentWin&&!IsWindow(parentWin))parentWin=NULL;
     if(parentWin){
         /* hidden until Veyra gives it a place */
