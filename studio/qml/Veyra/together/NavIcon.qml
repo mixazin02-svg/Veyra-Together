@@ -91,6 +91,8 @@ Canvas {
             line([16, 10, 4, 10]); line([9, 5, 4, 10, 9, 15]); break
         case "chevron":
             line([8, 5.5, 12.5, 10, 8, 14.5]); break
+        case "back": // 15.0
+            line([12, 5.5, 7.5, 10, 12, 14.5]); break
         case "plus":
             line([10, 4.5, 10, 15.5]); line([4.5, 10, 15.5, 10]); break
         case "copy":

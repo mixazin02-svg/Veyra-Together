@@ -91,6 +91,14 @@ probe=b'''
             stop()
             shell.go("home")
             root.studioAction.trigger()
+            // 15.0: the fonts come with the package: what Windows really draws with
+            for (const f of [[shell.face, Font.Normal], [shell.face, Font.DemiBold], [shell.face, Font.Bold], [shell.display, Font.DemiBold]]) {
+                const t = Qt.createQmlObject("import QtQuick; Text { text: 'Жё' }", shell)
+                t.font.family = f[0]
+                t.font.weight = f[1]
+                console.warn("Together probe font " + f[0] + " " + f[1] + ": " + t.fontInfo.family + ", " + t.fontInfo.styleName + ", " + t.fontInfo.weight)
+                t.destroy()
+            }
             console.warn("Together probe done")
         }
     }
@@ -114,6 +122,8 @@ try:
         assert 'Together probe '+tab+' ready' in text, 'Empty or invisible screen: '+tab
     assert 'Together probe backend d3d11' in text
     assert 'Together probe done' in text
+    for font, drawn in (('Onest 400','Onest'),('Onest 600','Onest'),('Unbounded','Unbounded')):
+        assert any('Together probe font '+font in line and ': '+drawn in line.split('probe font')[1] for line in text.splitlines()), 'font not used: '+font
     # 11.0: the screen is together/Shell.qml and one file per part, loaded by URL
     assert 'Together shell failed' not in text, 'together/Shell.qml did not load'
     assert not [l for l in text.splitlines() if 'together/' in l and '.qml:' in l], 'a together/ QML file reported an error'

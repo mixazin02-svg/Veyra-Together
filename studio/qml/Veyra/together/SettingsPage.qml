@@ -7,12 +7,17 @@ import QtQuick.Window
 import ".."
 // 11.0: "Настройки": language, theme and the Veyra settings
 ColumnLayout {
-    spacing: 26
+    spacing: 36
     SetGroup {
         objectName: "setLook"
         title: hub.tr("Язык и вид")
         Choice { objectName: "setLang"; label: hub.tr("Язык"); options: [{ v: "ru", t: "Русский" }, { v: "en", t: "English" }]; current: hub.en ? "en" : "ru"; onPicked: v => hub.guestCall({ op: "lang", code: v }) }
-        Choice { objectName: "setTheme"; label: hub.tr("Тема"); options: [{ v: "dark", t: hub.tr("Тёмная") }, { v: "light", t: hub.tr("Светлая") }]; current: hub.light ? "light" : "dark"; onPicked: v => hub.guestCall({ op: "theme", code: v }) }
+        Row {
+            objectName: "setTheme"
+            width: parent.width; spacing: 14
+            ThemeTile { width: (parent.width - 14) / 2; text: hub.tr("Тёмная") }
+            ThemeTile { width: (parent.width - 14) / 2; day: true; text: hub.tr("Светлая") }
+        }
         // 13.4: the accent, before only in the old panel. 14.0: it marks what is alive
         SetRow {
             label: hub.tr("Цвет"); hint: hub.tr("Им светится всё, что сейчас работает.")
@@ -24,11 +29,11 @@ ColumnLayout {
                     AbstractButton {
                         id: sw
                         readonly property bool on: Qt.colorEqual(hub.accent, modelData)
-                        width: 34; height: 34; hoverEnabled: true
+                        width: 44; height: 44; hoverEnabled: true
                         Accessible.name: hub.tr("Цвет") + " " + (index + 1)
                         onClicked: hub.guestCall({ op: "accent", code: modelData.slice(1) })
-                        background: Rectangle { radius: 17; color: "transparent"; border.width: sw.on ? 2.5 : sw.hovered || sw.visualFocus ? 1.5 : 0; border.color: sw.on ? hub.ink : hub.dim }
-                        contentItem: Item { Rectangle { anchors.centerIn: parent; width: sw.on ? 22 : 26; height: width; radius: width / 2; color: modelData; Behavior on width { enabled: hub.motion; NumberAnimation { duration: 140 } } } }
+                        background: Rectangle { radius: 22; color: "transparent"; border.width: sw.on ? 3 : sw.hovered || sw.visualFocus ? 1.5 : 0; border.color: sw.on ? hub.ink : hub.dim }
+                        contentItem: Item { Rectangle { anchors.centerIn: parent; width: sw.on ? 30 : 34; height: width; radius: width / 2; color: modelData; Behavior on width { enabled: hub.motion; NumberAnimation { duration: 140 } } } }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                     }
                 }
@@ -56,7 +61,7 @@ ColumnLayout {
         Choice {
             objectName: "setBellAuto"
             visible: hub.bell.mode === "on" || hub.bell.mode === "quiet"
-            label: hub.tr("Запускать вместе с Windows"); labelWidth: 220
+            label: hub.tr("Запускать вместе с Windows"); labelWidth: 250
             options: [{ v: true, t: hub.tr("Да") }, { v: false, t: hub.tr("Нет") }]
             current: hub.bell.auto
             onPicked: v => hub.bellCall({ op: "bell-auto", on: v })
@@ -94,11 +99,11 @@ ColumnLayout {
         title: "Veyra"
         SetRow {
             label: hub.tr("Настройки самой Veyra"); hint: hub.tr("Устройства, звук, горячие клавиши.")
-            Btn { objectName: "setVeyra"; implicitHeight: 38; text: hub.tr("Открыть"); onClicked: hub.page("set") }
+            Btn { objectName: "setVeyra"; implicitHeight: 46; text: hub.tr("Открыть"); onClicked: hub.page("set") }
         }
         SetRow {
             label: hub.tr("Классический экран"); hint: hub.tr("Все источники и страницы Veyra.")
-            Btn { implicitHeight: 38; text: hub.tr("Перейти"); onClicked: hub.classic() }
+            Btn { implicitHeight: 46; text: hub.tr("Перейти"); onClicked: hub.classic() }
         }
     }
 }

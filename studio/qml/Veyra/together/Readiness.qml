@@ -6,7 +6,7 @@ import ".."
 Column {
     id: check
     objectName: "readiness"
-    spacing: 11
+    spacing: 16
     readonly property var o: hub.ow
     readonly property bool sourceOn: typeof veyra !== "undefined" && !!veyra && !!veyra.hasSource && !!veyra.running
     readonly property string sound: o.audioState || ""
@@ -24,22 +24,22 @@ Column {
             width: check.width; height: Math.max(34, words.implicitHeight)
             Rectangle {
                 id: tag
-                width: 34; height: 34; radius: 11
-                color: modelData.ok ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.3 : 0.12) : Qt.rgba(hub.warnInk.r, hub.warnInk.g, hub.warnInk.b, 0.13)
-                NavIcon { anchors.centerIn: parent; width: 17; height: 17; name: modelData.i; color: modelData.ok ? hub.mintInk : hub.warnInk }
+                width: 46; height: 46; radius: 23
+                color: modelData.ok ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.4 : 0.2) : Qt.rgba(hub.warnInk.r, hub.warnInk.g, hub.warnInk.b, 0.2)
+                NavIcon { anchors.centerIn: parent; width: 22; height: 22; name: modelData.i; color: modelData.ok ? hub.mintInk : hub.warnInk }
             }
             Column {
                 id: words
-                anchors { left: tag.right; leftMargin: 13; right: parent.right; verticalCenter: parent.verticalCenter }
+                anchors { left: tag.right; leftMargin: 16; right: parent.right; verticalCenter: parent.verticalCenter }
                 spacing: 1
-                LabelText { width: parent.width; text: modelData.t; font.pixelSize: 12; color: hub.dim }
-                LabelText { width: parent.width; wrapMode: Text.Wrap; text: modelData.line; font.pixelSize: 14; font.weight: Font.Medium; color: modelData.ok ? hub.ink : hub.warnInk }
+                LabelText { width: parent.width; text: modelData.t; font.pixelSize: 14; color: hub.sub }
+                LabelText { width: parent.width; wrapMode: Text.Wrap; text: modelData.line; font.pixelSize: 16; font.weight: Font.DemiBold; color: modelData.ok ? hub.ink : hub.warnInk }
             }
         }
     }
     // how loud the game is now
     Rectangle {
-        width: parent.width; height: 4; radius: 2; color: hub.well; visible: !!check.o.audio
-        Rectangle { width: parent.width * Math.min(100, check.o.level || 0) / 100; height: 4; radius: 2; color: hub.mint; Behavior on width { enabled: hub.motion; NumberAnimation { duration: 260 } } }
+        width: parent.width; height: 8; radius: 4; color: hub.raised; visible: !!check.o.audio
+        Rectangle { width: parent.width * Math.min(100, check.o.level || 0) / 100; height: 8; radius: 4; color: hub.mint; Behavior on width { enabled: hub.motion; NumberAnimation { duration: 260 } } }
     }
 }

@@ -10,11 +10,11 @@ import ".."
 GridLayout {
     id: op
     columns: hub.slim ? 1 : 2
-    columnSpacing: 16; rowSpacing: 16
+    columnSpacing: 18; rowSpacing: 18
     readonly property bool running: ["starting", "live", "resuming"].indexOf(hub.ow.phase) >= 0
     ColumnLayout {
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-        spacing: 16
+        spacing: 18
         SectionCard {
             visible: !hub.ownLive
             title: hub.tr("Кого зовём?")
@@ -22,12 +22,12 @@ GridLayout {
             Or { visible: (hub.fr.list || []).length > 0; text: hub.tr("или нового друга") }
             Btn {
                 objectName: "ownStart"
-                width: parent.width; implicitHeight: 48; highlight: true; glyph: "cast"; text: hub.tr("Получить код для друга")
+                width: parent.width; implicitHeight: 56; highlight: true; glyph: "cast"; text: hub.tr("Получить код для друга")
                 enabled: hub.ownRoute !== "turn" || !!hub.ow.turn
                 onClicked: hub.ownCall({ op: "owner-start", route: hub.ownRoute, height: hub.ownHeight, fps: hub.ownFps, rate: hub.ownRate, source: hub.ownSource, auto: hub.ownAuto, invite: true })
             }
             LabelText {
-                width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.dim
+                width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.sub
                 text: hub.tr("Шесть цифр: друг введёт их у себя и подключится. После первой игры добавьте друг друга, и код больше не понадобится.")
             }
             Fold {
@@ -48,10 +48,10 @@ GridLayout {
                 id: bigWay
                 width: parent.width; title: hub.tr("Встретиться без кода"); open: !hub.ow.code
                 visible: !!hub.ow.invite
-                CopyBtn { objectName: "ownCopyBig"; visible: !!hub.ow.code; implicitHeight: 40; words: hub.tr("Скопировать большое приглашение"); what: hub.ow.invite || "" }
+                CopyBtn { objectName: "ownCopyBig"; visible: !!hub.ow.code; implicitHeight: 44; words: hub.tr("Скопировать большое приглашение"); what: hub.ow.invite || "" }
                 CodeBox { id: inviteOut; onTextChanged: if (replyIn) replyIn.text = ""; objectName: "ownInvite"; text: hub.ow.invite || ""; readOnly: true }
-                LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.dim; text: hub.tr("Друг вставит его у себя и пришлёт ответ, он начинается с VR3:") }
-                CodeBox { id: replyIn; objectName: "ownReply"; placeholderText: "VR3.…"; height: 64 }
+                LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.sub; text: hub.tr("Друг вставит его у себя и пришлёт ответ, он начинается с VR3:") }
+                CodeBox { id: replyIn; objectName: "ownReply"; placeholderText: "VR3.…"; height: 76 }
                 Btn {
                     objectName: "ownApply"
                     highlight: enabled; glyph: "check"; text: hub.tr("Применить ответ")
@@ -99,16 +99,16 @@ GridLayout {
             PadCheck { visible: hub.ownPadShow; remote: true; chips: false; width: parent.width }
             Flow {
                 width: parent.width; spacing: 9
-                Btn { objectName: "ownPadToggle"; implicitHeight: 38; glyph: hub.ownPadShow ? "x" : "pad"; text: hub.ownPadShow ? hub.tr("Скрыть кнопки друга") : hub.tr("Кнопки друга"); onClicked: hub.ownPadShow = !hub.ownPadShow }
-                Btn { visible: hub.ow.xbox !== "ready" && !(hub.ow.oberon && hub.ow.oberon.on) && typeof veyra !== "undefined" && !!veyra; implicitHeight: 38; glyph: "link"; text: "Xbox V2"; onClicked: veyra.openXboxDialog() }
-                Btn { objectName: "ownOberonToggle"; implicitHeight: 38; glyph: "link"; text: hub.ow.oberon && hub.ow.oberon.on ? hub.tr("Выключить Oberon") : "Oberon"; onClicked: hub.ownCall({ op: "owner-oberon", on: !(hub.ow.oberon && hub.ow.oberon.on) }) }
-                Btn { visible: !!hub.ow.armed; implicitHeight: 38; glyph: "layers"; text: hub.ow.background ? hub.tr("Управление в фоне: вкл") : hub.tr("Управление в фоне: выкл"); onClicked: hub.ownCall({ op: "owner-background", on: !hub.ow.background }) }
+                Btn { objectName: "ownPadToggle"; implicitHeight: 44; glyph: hub.ownPadShow ? "x" : "pad"; text: hub.ownPadShow ? hub.tr("Скрыть кнопки друга") : hub.tr("Кнопки друга"); onClicked: hub.ownPadShow = !hub.ownPadShow }
+                Btn { visible: hub.ow.xbox !== "ready" && !(hub.ow.oberon && hub.ow.oberon.on) && typeof veyra !== "undefined" && !!veyra; implicitHeight: 44; glyph: "link"; text: "Xbox V2"; onClicked: veyra.openXboxDialog() }
+                Btn { objectName: "ownOberonToggle"; implicitHeight: 44; glyph: "link"; text: hub.ow.oberon && hub.ow.oberon.on ? hub.tr("Выключить Oberon") : "Oberon"; onClicked: hub.ownCall({ op: "owner-oberon", on: !(hub.ow.oberon && hub.ow.oberon.on) }) }
+                Btn { visible: !!hub.ow.armed; implicitHeight: 44; glyph: "layers"; text: hub.ow.background ? hub.tr("Управление в фоне: вкл") : hub.tr("Управление в фоне: выкл"); onClicked: hub.ownCall({ op: "owner-background", on: !hub.ow.background }) }
             }
             // 13.4.1: the friend's number on the console, for Xbox V2 as well as Oberon
             Choice { objectName: "ownSlot"; label: hub.tr("Игрок"); options: [{ v: 0, t: "1" }, { v: 1, t: "2" }, { v: 2, t: "3" }, { v: 3, t: "4" }]; current: hub.ow.oberon ? hub.ow.oberon.slot : 0; onPicked: v => hub.ownCall({ op: "owner-oberon", slot: v }) }
             LabelText {
                 visible: !!hub.ow.oberon && hub.ow.oberon.slot > 0
-                width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.sub
+                width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.sub
                 text: hub.tr("Друг — отдельный игрок на Xbox, ваш геймпад может работать одновременно. Это проба: поддержка зависит от консоли и игры.")
             }
             // 10.5: Oberon Remote Input without the panel (oberon.go)
@@ -117,7 +117,7 @@ GridLayout {
                 visible: !!hub.ow.oberon && hub.ow.oberon.on
                 width: parent.width; spacing: 10
                 LabelText {
-                    width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.sub
+                    width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.sub
                     text: hub.ow.oberon && hub.ow.oberon.ready ? hub.tr("Oberon на Xbox подключён и принимает ввод.")
                         : hub.tr("В приложении Oberon Remote Input на Xbox введите адрес этого ПК: ") + ((hub.ow.oberon && hub.ow.oberon.addresses || []).join(hub.tr(" или ")) || "—") + hub.tr(", порт ") + (hub.ow.oberon ? hub.ow.oberon.port : 26401) + "."
                 }
@@ -127,7 +127,7 @@ GridLayout {
     }
     ColumnLayout {
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-        spacing: 16
+        spacing: 18
         CheckCard { role: "owner"; visible: !hub.ownLive }
         // 10.5: quality, also during the stream
         SectionCard {
@@ -136,8 +136,8 @@ GridLayout {
             hint: op.running ? hub.tr("Битрейт меняется сразу, картинка и источник — с паузой около секунды.") : hub.tr("Если сеть не потянет, качество снизится само и потом вернётся.")
             OwnerControls { width: parent.width }
             HearChoice { }
-            LabelText { visible: op.running && !!hub.ow.note; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.mintInk; text: hub.trGo(hub.ow.note || "") }
-            LabelText { visible: op.running && !!hub.ow.video; width: parent.width; text: hub.ow.video || ""; color: hub.dim; font.pixelSize: 11; wrapMode: Text.Wrap; maximumLineCount: 3 }
+            LabelText { visible: op.running && !!hub.ow.note; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.mintInk; text: hub.trGo(hub.ow.note || "") }
+            LabelText { visible: op.running && !!hub.ow.video; width: parent.width; text: hub.ow.video || ""; color: hub.dim; font.pixelSize: 13; wrapMode: Text.Wrap; maximumLineCount: 3 }
         }
     }
 }

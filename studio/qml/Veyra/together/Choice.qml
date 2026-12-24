@@ -14,11 +14,11 @@ Item {
     property string hint
     property var options: []
     property var current
-    property int labelWidth: 118
+    property int labelWidth: 130
     signal picked(var v)
     width: parent ? parent.width : implicitWidth
     implicitWidth: (label ? labelWidth + 12 : 0) + natural
-    implicitHeight: (stacked ? name.height + 9 : 0) + box.height
+    implicitHeight: (stacked ? name.height + 12 : 0) + box.height
     opacity: enabled ? 1 : 0.5
     readonly property real natural: { let n = 6; for (let i = 0; i < rep.count; i++) n += (rep.itemAt(i) ? rep.itemAt(i).implicitWidth : 0) + 2; return n }
     readonly property bool stacked: label !== "" && natural + labelWidth + 12 > width
@@ -26,17 +26,17 @@ Item {
     LabelText {
         id: name
         visible: ch.label !== ""
-        text: ch.label
+        text: ch.label; font.pixelSize: 16; font.weight: Font.Medium
         width: ch.stacked ? ch.width : ch.width - box.width - 12
         y: ch.stacked ? 0 : (box.height - height) / 2
     }
     Rectangle {
         id: box
         x: ch.label === "" || ch.stacked ? 0 : ch.width - width
-        y: ch.stacked ? name.height + 9 : 0
-        width: Math.min(ch.natural, ch.width); height: 38
-        radius: 19
-        color: hub.well
+        y: ch.stacked ? name.height + 12 : 0
+        width: Math.min(ch.natural, ch.width); height: 46
+        radius: 23
+        color: hub.light ? hub.raised : hub.well
         // 11.2: the chosen option's background slides to the new choice
         Rectangle {
             id: pill
@@ -44,8 +44,8 @@ Item {
             readonly property Item target: at >= 0 && rep.count > at ? rep.itemAt(at) : null
             visible: !!target
             x: target ? target.x + 3 : 0; y: 3; width: target ? target.width : 0
-            height: 32; radius: 16
-            color: hub.light ? "#ffffff" : hub.lift
+            height: 40; radius: 20
+            color: hub.light ? "#ffffff" : "#38ffffff"
             Behavior on x { enabled: hub.motion && pill.visible; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
             Behavior on width { enabled: hub.motion && pill.visible; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         }
@@ -60,20 +60,20 @@ Item {
                     id: opt
                     readonly property bool on: modelData.v === ch.current
                     text: modelData.t
-                    implicitWidth: optText.implicitWidth + 26; implicitHeight: 32
+                    implicitWidth: optText.implicitWidth + 32; implicitHeight: 40
                     width: ch.shared ? (ch.width - 6 - (ch.options.length - 1) * 2) / ch.options.length : implicitWidth
                     hoverEnabled: true
                     onClicked: ch.picked(modelData.v)
                     background: Rectangle {
-                        radius: 16; color: !opt.on && opt.hovered ? Qt.rgba(hub.ink.r, hub.ink.g, hub.ink.b, 0.05) : "transparent"
+                        radius: 20; color: !opt.on && opt.hovered ? Qt.rgba(hub.ink.r, hub.ink.g, hub.ink.b, 0.05) : "transparent"
                         border.width: opt.visualFocus ? 2 : 0; border.color: hub.mintInk
                     }
                     contentItem: Item {
                         LabelText {
                             id: optText
                             anchors.centerIn: parent; width: Math.min(implicitWidth, opt.width - 8)
-                            text: opt.text; font.pixelSize: 13; font.weight: opt.on ? Font.DemiBold : Font.Medium
-                            color: opt.on ? hub.ink : opt.hovered ? hub.sub : hub.dim
+                            text: opt.text; font.pixelSize: 14; font.weight: opt.on ? Font.DemiBold : Font.Medium
+                            color: opt.on ? hub.ink : opt.hovered ? hub.ink : hub.sub
                         }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }

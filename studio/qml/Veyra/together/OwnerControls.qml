@@ -9,14 +9,14 @@ Column {
     id: oc
     objectName: "ownerControls"
     property alias open: more.open
-    spacing: 12
+    spacing: 16
     // the bitrate goes out once the slider rests, not on every step
     Timer { id: rateSend; interval: 350; onTriggered: hub.ownSet() }
     Presets { onChosen: rateSend.stop() }
     // 13.0: 120 needs Veyra giving 120 frames (frame generation) and a fast line; the friend sees "Показано" in F3
-    LabelText { visible: hub.ownFps === 120; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim; text: hub.tr("120 к/с — опыт: имеет смысл, если Veyra сама выдаёт 120 кадров (генерация кадров) и у друга монитор 120 Гц. Если Veyra даёт 60, уйдёт 60. Сколько кадров друг реально видит — в его F3 и в «Диагностике».") }
+    LabelText { visible: hub.ownFps === 120; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; color: hub.dim; text: hub.tr("120 к/с — опыт: имеет смысл, если Veyra сама выдаёт 120 кадров (генерация кадров) и у друга монитор 120 Гц. Если Veyra даёт 60, уйдёт 60. Сколько кадров друг реально видит — в его F3 и в «Диагностике».") }
     Fold {
-        id: more; gap: 10
+        id: more; gap: 18
         objectName: "ownMore"
         width: parent.width
         title: hub.tr("Точные настройки")
@@ -34,7 +34,7 @@ Column {
                 onMoved: { hub.ownRate = Math.round(value); rateSend.restart() }
                 Accessible.name: hub.tr("Мбит/с")
             }
-            LabelText { anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; text: hub.ownRate; font.pixelSize: 15; font.weight: Font.DemiBold; width: 26 }
+            LabelText { anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; text: hub.ownRate; font.pixelSize: 17; font.weight: Font.DemiBold; width: 30 }
         }
         Choice { objectName: "ownAuto"; label: hub.tr("Плохая сеть"); options: [{ v: true, t: hub.tr("Снижать качество") }, { v: false, t: hub.tr("Не снижать") }]; current: hub.ownAuto; onPicked: v => { hub.ownAuto = v; hub.ownSet() } }
         // the guest's wait for a lost packet before it asks for a new keyframe (rtpguest.go lossWait)
@@ -42,6 +42,6 @@ Column {
         // 11.9: H.265 from VTEncode when the friend decodes it (owner.go sendCodec)
         Choice { objectName: "ownCodec"; enabled: !hub.ownLive; label: hub.tr("Кодек"); options: [{ v: "auto", t: hub.tr("Авто") }, { v: "av1", t: "AV1" }, { v: "hevc", t: "H.265" }, { v: "h264", t: "H.264" }]; current: hub.ownCodec; onPicked: v => { hub.ownCodec = v; hub.ownSet() } }
         Choice { objectName: "ownSource"; label: hub.tr("Источник"); options: [{ v: "frame", t: hub.tr("Кадр Veyra") }, { v: "window", t: hub.tr("Окно Veyra") }]; current: hub.ownSource; onPicked: v => { hub.ownSource = v; hub.ownSet() } }
-        LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim; lineHeight: 1.15; text: hub.tr("«Быстрее» меньше ждёт потерянные пакеты, «Плавнее» даёт им больше времени. Кодек выбирается при запуске видео; для AV1 нужны подходящие видеокарты на обоих ПК. «Кадр Veyra» не зависит от окна, «Окно Veyra» — запасной вариант.") }
+        LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; color: hub.dim; lineHeight: 1.2; text: hub.tr("«Быстрее» меньше ждёт потерянные пакеты, «Плавнее» даёт им больше времени. Кодек выбирается при запуске видео; для AV1 нужны подходящие видеокарты на обоих ПК. «Кадр Veyra» не зависит от окна, «Окно Veyra» — запасной вариант.") }
     }
 }

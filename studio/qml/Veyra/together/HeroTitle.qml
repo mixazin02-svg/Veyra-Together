@@ -8,7 +8,7 @@ LabelText {
     id: ht
     wrapMode: Text.Wrap
     font.weight: Font.DemiBold
-    font.letterSpacing: -0.7
+    font.letterSpacing: -1.3; lineHeight: 1.05
     transform: Translate { id: shift }
     property bool ready: false
     Component.onCompleted: ready = true

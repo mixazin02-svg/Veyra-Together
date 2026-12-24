@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// 13.4: a sheet. 14.0: plain: no gradients, no lit edges and no outline; what
-// differs is said by the colour of the stage. The light theme has a soft
-// shadow (shadow.png).
+// 13.4: a sheet. 15.0: glass over the light of the window; the light theme has
+// a soft shadow (shadow.png).
 import QtQuick
 import ".."
 Rectangle {
@@ -9,12 +8,12 @@ Rectangle {
     // the colour a card may carry: a friend who calls, a warning
     property color wash: "transparent"
     property real washed: 0
-    radius: 24
+    radius: 30
     color: hub.paper
     BorderImage {
         z: -1
-        visible: hub.light && card.visible
-        opacity: 0.6
+        visible: hub.light && card.visible && card.color.a > 0.6
+        opacity: 0.35
         anchors.fill: parent; anchors.margins: -48
         border { left: 48; top: 48; right: 48; bottom: 48 }
         source: "shadow.png"

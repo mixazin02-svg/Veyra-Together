@@ -7,7 +7,7 @@ import QtQuick.Window
 import ".."
 // 11.0: "Видео и звук": what the owner sends, what the guest hears, the Veyra picture
 ColumnLayout {
-    spacing: 26
+    spacing: 36
     SetGroup {
         title: hub.tr("Когда вы в гостях")
         note: hub.tr("Как этот ПК показывает игру друга.") + " "
@@ -40,7 +40,7 @@ ColumnLayout {
                 onMoved: hub.guestCall({ op: "audio", volume: Math.round(value) })
                 Accessible.name: hub.tr("Громкость")
             }
-            LabelText { anchors.verticalCenter: parent.verticalCenter; text: Math.round(vol.value) + "%"; width: 40; horizontalAlignment: Text.AlignRight; color: hub.sub }
+            LabelText { anchors.verticalCenter: parent.verticalCenter; text: Math.round(vol.value) + "%"; width: 48; horizontalAlignment: Text.AlignRight; color: hub.sub }
         }
     }
     SetGroup {
@@ -55,7 +55,7 @@ ColumnLayout {
         note: hub.tr("Масштаб, цвет и эффекты Veyra действуют и на то, что видит друг.")
         SetRow {
             label: hub.tr("Масштаб, цвет, эффекты")
-            Btn { implicitHeight: 38; text: hub.tr("Открыть"); onClicked: hub.page("pro") }
+            Btn { implicitHeight: 46; text: hub.tr("Открыть"); onClicked: hub.page("pro") }
         }
     }
 }

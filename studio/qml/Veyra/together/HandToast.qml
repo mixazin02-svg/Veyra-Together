@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 14.2: "Дай поиграть" over the game (ask.go). A circle with the friend's
-// letter comes in from the top edge and opens into a line: who asks, and the
+// face comes in from the top edge and opens into a line: who asks, and the
 // two answers. The same line tells both sides when the gamepad changes hands.
 // A window of its own: the video of a guest is one, and the owner may be in
 // Veyra's own full screen, where the Together page is hidden.
@@ -79,40 +79,40 @@ Window {
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
     color: "transparent"
     visible: drop > 0 && !!transientParent && transientParent.visible
-    readonly property int tall: Math.max(64, texts.implicitHeight + 26)
-    readonly property int full: 64 + texts.width + (acts.visible ? acts.implicitWidth + 30 : 26)
-    width: Math.max(64, full); height: tall + 14
+    readonly property int tall: Math.max(80, texts.implicitHeight + 32)
+    readonly property int full: 82 + texts.width + (acts.visible ? acts.implicitWidth + 38 : 34)
+    width: Math.max(80, full); height: tall + 14
     x: transientParent ? transientParent.x + Math.round((transientParent.width - width) / 2) : 0
     y: transientParent ? transientParent.y + 26 : 0
-    readonly property color ink: "#f4f6f9"
-    readonly property color dim: "#a5aebb"
+    readonly property color ink: "#ffffff"
+    readonly property color dim: "#c9c7d6"
     Rectangle {
         id: pill
         anchors.horizontalCenter: parent.horizontalCenter
         y: -(height + 4) * (1 - toast.drop)
-        width: 64 + (toast.width - 64) * toast.open
-        height: 64 + (toast.tall - 64) * toast.open
-        radius: Math.min(height / 2, 32)
-        color: "#f2101318"; border.color: toast.bad ? "#66ff9489" : "#26ffffff"
+        width: 80 + (toast.width - 80) * toast.open
+        height: 80 + (toast.tall - 80) * toast.open
+        radius: Math.min(height / 2, 40)
+        color: "#f70a0a0f"; border.width: toast.bad ? 2 : 0; border.color: "#ff8f8a"
         clip: true
         Avatar {
             id: face
-            x: 10; y: 10; size: 44; name: toast.who; unknown: !toast.who
+            x: 11; y: 11; size: 58; name: toast.who; unknown: !toast.who; happy: toast.asks || ["given", "mine"].indexOf(toast.mode) >= 0; look: toast.open > 0.5 ? 0.8 : 0
             ring: toast.asks || toast.mode === "wait"
         }
         Column {
             id: texts
-            x: 66; anchors.verticalCenter: parent.verticalCenter
+            x: 84; anchors.verticalCenter: parent.verticalCenter
             opacity: Math.max(0, toast.open * 2 - 1); spacing: 2
-            readonly property real most: Math.max(150, (toast.transientParent ? toast.transientParent.width : 900) - 380)
-            width: Math.min(most, Math.max(head.implicitWidth, foot.visible ? Math.min(330, foot.implicitWidth) : 0))
-            Text { id: head; objectName: "handWords"; width: Math.min(implicitWidth, texts.most); elide: Text.ElideRight; text: toast.shownWords; font.family: hub.face; font.pixelSize: 16; font.weight: Font.DemiBold; color: toast.ink }
-            Text { id: foot; visible: text !== ""; width: Math.min(implicitWidth, texts.width); wrapMode: Text.Wrap; text: toast.shownMore; font.family: hub.face; font.pixelSize: 13; color: toast.bad ? "#ff9489" : toast.dim }
+            readonly property real most: Math.max(150, (toast.transientParent ? toast.transientParent.width : 900) - 430)
+            width: Math.min(most, Math.max(head.implicitWidth, foot.visible ? Math.min(360, foot.implicitWidth) : 0))
+            Text { id: head; objectName: "handWords"; width: Math.min(implicitWidth, texts.most); elide: Text.ElideRight; text: toast.shownWords; font.family: hub.face; font.pixelSize: 19; font.weight: Font.DemiBold; color: toast.ink }
+            Text { id: foot; visible: text !== ""; width: Math.min(implicitWidth, texts.width); wrapMode: Text.Wrap; text: toast.shownMore; font.family: hub.face; font.pixelSize: 15; color: toast.bad ? "#ffa19c" : toast.dim }
         }
         Row {
             id: acts
             visible: toast.asks || toast.mode === "wait"
-            anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+            anchors { right: parent.right; rightMargin: 17; verticalCenter: parent.verticalCenter }
             opacity: texts.opacity; spacing: 8
             HandBtn { objectName: "handYes"; visible: toast.asks; strong: true; text: hub.tr("Отдать"); onClicked: hub.ownCall({ op: "owner-ask", on: true }) }
             HandBtn { objectName: "handNo"; text: toast.asks ? hub.tr("Не сейчас") : hub.tr("Отменить"); onClicked: toast.asks ? hub.ownCall({ op: "owner-ask", on: false }) : hub.guestCall({ op: "ask", dir: "cancel" }) }

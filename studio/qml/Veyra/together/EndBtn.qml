@@ -10,7 +10,7 @@ Row {
     property bool open: false
     property string words: hub.tr("Завершить")
     property string yesName
-    property real tall: 42
+    property real tall: 44
     signal ended()
     spacing: 8
     function press() { if (!ask) ended(); else { open = true; fresh.restart(); close.restart(); yes.forceActiveFocus() } }

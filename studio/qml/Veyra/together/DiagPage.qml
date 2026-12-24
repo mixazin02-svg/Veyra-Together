@@ -8,7 +8,7 @@ import QtQuick.Layouts
 import ".."
 ColumnLayout {
     id: diag
-    spacing: 16
+    spacing: 18
     readonly property bool asGuest: hub.guesting && hub.guestLive
     readonly property bool asOwner: hub.owning && hub.ownLive
     readonly property var g: asGuest ? hub.gs : ({})
@@ -65,14 +65,14 @@ ColumnLayout {
         }
         LabelText {
             visible: !!g.view
-            width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
+            width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; color: hub.dim
             text: hub.tr("Интервал кадров: обычный / 95-й процентиль. При 60 к/с ровная картинка — около 16,7 / 17 мс; если второе число вдвое больше, кадры приходят рывками. «Вытеснено» — кадры, которые не успели показать, потому что пришёл более новый.")
         }
         LabelText {
             // 13.0: jerky frames with the fast mode: suggest «Кадры: Плавнее»; say when it is on.
             objectName: "diagSmooth"
             visible: !!g.view && (g.view.paced || (g.view.gap50 > 0 && g.view.gap95 / g.view.gap50 >= 1.6 && g.view.dropped >= 1))
-            width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12
+            width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14
             color: g.view && g.view.paced ? hub.dim : hub.warnInk
             text: g.view && g.view.paced ? hub.tr("Включён плавный показ: кадры выходят по одному на обновление экрана.")
                                          : hub.tr("Кадры приходят рывками и вытесняют друг друга. Попробуйте «Видео и звук» → «Кадры: Плавнее» и подключитесь снова.")
@@ -91,10 +91,10 @@ ColumnLayout {
             }
             LabelText {
                 visible: !!g.diag
-                width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
+                width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; color: hub.dim
                 text: hub.tr("Разрывы: сколько раз ждали повтор потерянного пакета / сколько так и не дождались (тогда просим ключевой кадр).")
             }
-            LabelText { visible: !!g.player; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim; text: g.player || "" }
+            LabelText { visible: !!g.player; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; color: hub.dim; text: g.player || "" }
         }
     }
     SectionCard {
@@ -137,14 +137,14 @@ ColumnLayout {
             Stat { label: hub.tr("Ввод"); value: o.armed ? hub.tr("у друга") : hub.tr("у вас") }
             Stat { label: hub.tr("Последний ввод"); value: o.armed && o.inputAgeMs >= 0 ? hub.num(o.inputAgeMs, hub.tr(" мс назад")) : "—" }
         }
-        LabelText { visible: !!o.note; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim; text: hub.trGo(o.note || "") }
+        LabelText { visible: !!o.note; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; color: hub.dim; text: hub.trGo(o.note || "") }
     }
     SectionCard {
         objectName: "diagReport"
         title: hub.tr("Что-то не так?")
         hint: hub.tr("Отчёт соберёт в один файл цифры и события этого ПК. Кодов, ключей и паролей в нём нет. Лучше всего сделать его сразу после плохой игры и на обоих ПК.")
         Flow {
-            width: parent.width; spacing: 9
+            width: parent.width; spacing: 10
             ReportButton { }
             Btn {
                 objectName: "diagMeasure"
@@ -156,6 +156,6 @@ ColumnLayout {
                 Timer { id: copiedD; interval: 1800; onTriggered: parent.copied = false }
             }
         }
-        LabelText { visible: !!hub.rep.file; width: parent.width; wrapMode: Text.WrapAnywhere; font.pixelSize: 12; color: hub.dim; text: hub.rep.file || "" }
+        LabelText { visible: !!hub.rep.file; width: parent.width; wrapMode: Text.WrapAnywhere; font.pixelSize: 14; color: hub.dim; text: hub.rep.file || "" }
     }
 }

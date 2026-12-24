@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 14.2: the menu over the game for the gamepad (padmenu.go decides everything,
-// this only draws it): plates one under another, the chosen one is bright,
-// the others step back. The mouse works too.
+// this only draws it): plates one under another, the chosen one is white, the
+// others glass; the game behind takes the friend's colour. The mouse works too.
 import QtQuick
 import QtQuick.Window
 import ".."
@@ -61,13 +61,19 @@ Window {
         return ""
     }
     readonly property var glyphs: ({ ask: "pad", volume: "sound", quality: "sliders", hud: "diag", end: "x" })
-    Rectangle { anchors.fill: parent; color: "#a606080b"; opacity: menu.show; MouseArea { anchors.fill: parent; onClicked: if (menu.up) menu.read({ op: "menu-toggle" }) } }
+    Rectangle { anchors.fill: parent; color: "#d908080d"; opacity: menu.show; Aura { anchors.fill: parent; dark: true; tone: menu.show > 0 ? hub.aura : "transparent"; power: 0.8 } MouseArea { anchors.fill: parent; onClicked: if (menu.up) menu.read({ op: "menu-toggle" }) } }
     Column {
         id: col
         anchors.centerIn: parent
-        width: Math.min(440, menu.width - 40)
+        width: Math.min(500, menu.width - 40)
         opacity: menu.show; scale: 0.96 + 0.04 * menu.show
-        spacing: 9
+        spacing: 10
+        Column {
+            visible: menu.height >= 690
+            width: parent.width; bottomPadding: 14; spacing: 8
+            Avatar { anchors.horizontalCenter: parent.horizontalCenter; size: 104; name: hub.partner; unknown: !hub.partner; happy: true }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, parent.width); elide: Text.ElideRight; text: hub.partner || hub.tr("Друг"); font.family: hub.display; font.pixelSize: 30; font.weight: Font.DemiBold; font.letterSpacing: -0.9; color: "#ffffff" }
+        }
         Repeater {
             model: menu.m.items.length
             Item {
@@ -78,28 +84,27 @@ Window {
                 readonly property bool on: menu.m.index === index
                 readonly property bool two: it.k === "volume" || it.k === "quality"
                 readonly property bool end: it.k === "end"
-                width: col.width; height: 68
+                width: col.width; height: 74
                 Rectangle {
                     id: plate
-                    anchors.fill: parent; radius: 24
-                    color: row.on ? "#f4f6f9" : "#d91a1e24"
-                    border.color: row.on ? "transparent" : "#14ffffff"
-                    scale: row.on ? 1.03 : 1
-                    Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                    anchors.fill: parent; radius: 37
+                    color: row.on ? "#ffffff" : "#24ffffff"
+                    scale: row.on ? 1.04 : 1
+                    Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
                     Behavior on color { enabled: hub.motion; ColorAnimation { duration: 110 } }
                     // how far «Завершить игру» is held
                     Item {
                         visible: row.end && row.on && menu.m.hold > 0
                         width: parent.width * menu.m.hold; height: parent.height; clip: true
-                        Rectangle { width: plate.width; height: plate.height; radius: 24; color: "#ff9489" }
+                        Rectangle { width: plate.width; height: plate.height; radius: 37; color: "#ff8f8a" }
                     }
-                    readonly property color ink: row.on ? "#101318" : row.end ? "#ff9489" : "#e9ecf1"
-                    readonly property color quiet: row.on ? "#565e6a" : "#98a1ae"
-                    NavIcon { x: 22; anchors.verticalCenter: parent.verticalCenter; width: 22; height: 22; name: row.it.k === "volume" && !row.it.on ? "mute" : menu.glyphs[row.it.k] || ""; color: plate.ink }
+                    readonly property color ink: row.on ? "#12111a" : row.end ? "#ffa19c" : "#ffffff"
+                    readonly property color quiet: row.on ? "#5b586b" : "#c9c7d6"
+                    NavIcon { x: 28; anchors.verticalCenter: parent.verticalCenter; width: 26; height: 26; name: row.it.k === "volume" && !row.it.on ? "mute" : menu.glyphs[row.it.k] || ""; color: plate.ink }
                     Column {
-                        x: 60; width: parent.width - 60 - (row.two ? 150 : 22); anchors.verticalCenter: parent.verticalCenter; spacing: 1
-                        Text { width: parent.width; elide: Text.ElideRight; text: menu.label(row.it); font.family: hub.face; font.pixelSize: 16; font.weight: Font.DemiBold; color: plate.ink }
-                        Text { width: parent.width; elide: Text.ElideRight; visible: text !== ""; text: menu.note(row.it); font.family: hub.face; font.pixelSize: 13; color: plate.quiet }
+                        x: 72; width: parent.width - 72 - (row.two ? 170 : 26); anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                        Text { width: parent.width; elide: Text.ElideRight; text: menu.label(row.it); font.family: hub.face; font.pixelSize: 18; font.weight: Font.DemiBold; color: plate.ink }
+                        Text { width: parent.width; elide: Text.ElideRight; visible: text !== ""; text: menu.note(row.it); font.family: hub.face; font.pixelSize: 14; color: plate.quiet }
                     }
                     MouseArea {
                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -119,9 +124,9 @@ Window {
                             model: 2
                             Rectangle {
                                 readonly property bool plus: index === 1
-                                width: 62; height: 38; radius: 19
+                                width: 72; height: 48; radius: 24
                                 color: row.on ? (step.containsMouse ? "#24101318" : "#14101318") : (step.containsMouse ? "#24ffffff" : "#12ffffff")
-                                Text { anchors.centerIn: parent; text: row.it.k === "volume" ? (parent.plus ? "+" : "−") : parent.plus ? hub.tr("лучше") : hub.tr("легче"); font.family: hub.face; font.pixelSize: row.it.k === "volume" ? 18 : 13; font.weight: Font.DemiBold; color: plate.ink }
+                                Text { anchors.centerIn: parent; text: row.it.k === "volume" ? (parent.plus ? "+" : "−") : parent.plus ? hub.tr("лучше") : hub.tr("легче"); font.family: hub.face; font.pixelSize: row.it.k === "volume" ? 22 : 14; font.weight: Font.DemiBold; color: plate.ink }
                                 MouseArea { id: step; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: menu.read({ op: "menu-step", index: row.nr, on: parent.plus }) }
                             }
                         }
@@ -130,9 +135,9 @@ Window {
             }
         }
         Text {
-            anchors.horizontalCenter: parent.horizontalCenter; topPadding: 8
+            anchors.horizontalCenter: parent.horizontalCenter; topPadding: 12
             text: menu.byPad ? menu.keys[0] + hub.tr(" — выбрать   ") + menu.keys[1] + hub.tr(" — назад в игру") : hub.tr("Enter — выбрать   F4 — назад в игру")
-            font.family: hub.face; font.pixelSize: 13; color: "#c4cad3"
+            font.family: hub.face; font.pixelSize: 15; color: "#d9d8e2"
         }
     }
 }

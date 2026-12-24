@@ -10,10 +10,11 @@ Card {
     readonly property string phase: hub.up.state.phase
     visible: hub.section === "home" && !hub.guestLive && (phase === "ready" || hub.upBusy || !!hub.up.latest)
     Layout.fillWidth: true
-    Layout.preferredHeight: 70
-    wash: hub.violet; washed: hub.light ? 0.16 : 0.1
+    Layout.preferredHeight: 82
+    radius: 41
+    wash: hub.violet; washed: hub.light ? 0.16 : 0.3
     RowLayout {
-        anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 14; spacing: 14
+        anchors.fill: parent; anchors.leftMargin: 28; anchors.rightMargin: 15; spacing: 18
         Item {
             implicitWidth: 22; implicitHeight: 22
             NavIcon { anchors.centerIn: parent; visible: updateBar.phase !== "ready"; name: "updates"; color: hub.violetInk }
@@ -47,15 +48,15 @@ Card {
             Layout.fillWidth: true
             spacing: 4
             LabelText {
-                width: parent.width; elide: Text.ElideRight; font.weight: Font.DemiBold
+                width: parent.width; elide: Text.ElideRight; font.weight: Font.DemiBold; font.pixelSize: 17
                 text: updateBar.phase === "ready" ? hub.tr("Версия ") + (hub.up.state.tag || "").replace(/^v/, "") + hub.tr(" установлена — перезапустите Veyra")
                     : updateBar.phase === "downloading" ? hub.tr("Загрузка обновления ") + (hub.up.state.tag || "").replace(/^v/, "") + (hub.up.state.total ? " · " + Math.floor(100 * hub.up.state.got / hub.up.state.total) + "%" : "…")
                     : updateBar.phase === "installing" ? hub.tr("Установка обновления…")
                     : hub.tr("Вышла версия ") + (hub.up.latest || "").replace(/^v/, "") + hub.tr(" · обновление в один клик")
             }
             LabelText {
-                width: parent.width; elide: Text.ElideRight; font.pixelSize: 12
-                color: updateBar.phase === "error" ? hub.badInk : hub.dim
+                width: parent.width; elide: Text.ElideRight; font.pixelSize: 14
+                color: updateBar.phase === "error" ? hub.badInk : hub.sub
                 visible: text !== ""
                 text: updateBar.phase === "error" ? hub.trGo(hub.up.state.error)
                     : hub.up.startError ? hub.trGo(hub.up.startError)
@@ -65,16 +66,16 @@ Card {
             }
             Rectangle {
                 visible: updateBar.phase === "downloading"
-                width: parent.width; height: 4; radius: 2; color: hub.line
+                width: parent.width; height: 6; radius: 3; color: hub.raised
                 Rectangle {
                     id: fill
-                    height: 4; radius: 2; color: hub.violetInk; clip: true
+                    height: 6; radius: 3; color: hub.ink; clip: true
                     width: hub.up.state.total ? parent.width * hub.up.state.got / hub.up.state.total : 0
                     Behavior on width { enabled: hub.motion; NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
                     // 11.2: a glint runs along the filled part
                     Rectangle {
                         id: glint
-                        width: 46; height: 4; x: -width
+                        width: 46; height: 6; x: -width
                         gradient: Gradient {
                             orientation: Gradient.Horizontal
                             GradientStop { position: 0; color: "#00ffffff" }
@@ -92,14 +93,14 @@ Card {
         Btn {
             objectName: "updateNow"
             visible: updateBar.phase === "idle" || updateBar.phase === "error"
-            highlight: true; glyph: "right"
+            implicitHeight: 52; highlight: true; glyph: "right"
             text: updateBar.phase === "error" ? hub.tr("Повторить") : hub.tr("Обновить")
             onClicked: hub.upCall({ op: "update-start", tag: hub.up.state.tag && updateBar.phase === "error" ? hub.up.state.tag : hub.up.latest })
         }
         Btn {
             objectName: "restartVeyra"
             visible: updateBar.phase === "ready" && !!hub.vyView && typeof hub.vyView.restart === "function"
-            highlight: true; glyph: "play"; text: hub.tr("Перезапустить")
+            implicitHeight: 52; highlight: true; glyph: "play"; text: hub.tr("Перезапустить")
             onClicked: hub.vyView.restart()
         }
     }

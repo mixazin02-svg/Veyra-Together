@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 13.4: the two doors into a game: show yours or join another one. The whole
-// card is the button; its drawing wakes up under the pointer. 14.0: the
-// drawing is the only colour; beside the friends' stage they are lower.
+// tile is the button; its drawing wakes up under the pointer. 15.0: large,
+// each in a colour of its own.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -10,35 +10,41 @@ AbstractButton {
     id: rt
     property string hint
     property bool host: true
-    property bool slim: false
     readonly property bool tight: width < 400
+    readonly property var kin: hub.kins[host ? 3 : 7]
     Layout.fillWidth: true
     Layout.preferredWidth: 1
-    Layout.preferredHeight: slim ? 148 : tight ? 210 : 260
+    Layout.preferredHeight: tight ? 220 : 300
     hoverEnabled: true
-    background: Card {
-        radius: rt.slim ? 24 : 30
-        color: rt.hovered && rt.enabled ? hub.raised : hub.paper
-        border.color: hub.mintInk; border.width: rt.visualFocus ? 2 : 0
-        Behavior on color { enabled: hub.motion; ColorAnimation { duration: 160 } }
+    scale: rt.down && hub.motion ? 0.985 : 1
+    Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 120 } }
+    background: Item {
+        Rectangle {
+            anchors.fill: parent; radius: 36; opacity: rt.enabled ? 1 : 0.4
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.darker(rt.kin[1], hub.light ? 1.0 : 1.25) }
+                GradientStop { position: 1; color: Qt.darker(rt.kin[1], hub.light ? 1.25 : 2.1) }
+            }
+        }
+        Rectangle { visible: rt.visualFocus; anchors.fill: parent; anchors.margins: -4; radius: 40; color: "transparent"; border.width: 2; border.color: hub.mintInk }
     }
     contentItem: Item {
         opacity: rt.enabled ? 1 : 0.5
         Loader {
-            anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: rt.slim || rt.tight ? -8 : 6 }
-            width: rt.slim ? Math.min(178, rt.width * 0.44) : Math.min(rt.width * 0.5, 300); height: parent.height - (rt.slim ? 14 : 0)
-            scale: rt.hovered && rt.enabled && hub.motion ? 1.05 : 1
-            Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: rt.tight ? -8 : 10; verticalCenterOffset: rt.tight ? 0 : -14 }
+            width: Math.min(rt.width * 0.54, 330); height: parent.height
+            scale: rt.hovered && rt.enabled && hub.motion ? 1.06 : 1
+            Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 320; easing.type: Easing.OutBack } }
             sourceComponent: rt.host ? hostArt : guestArt
             Component { id: hostArt; HeroArt { lively: rt.hovered } }
             Component { id: guestArt; GuestArt { lively: rt.hovered } }
         }
         Column {
-            x: rt.slim ? 24 : 30; width: rt.width * (rt.slim ? 0.58 : 0.52) - x
-            y: rt.slim ? (parent.height - height) / 2 : parent.height - height - 28
-            spacing: 6
-            LabelText { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; text: rt.text; font.pixelSize: rt.slim || rt.tight ? 18 : 27; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.4; lineHeight: 1.05 }
-            LabelText { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 4; text: rt.hint; color: hub.dim; font.pixelSize: 13; lineHeight: 1.15 }
+            x: 30; width: rt.width * 0.56 - x
+            y: parent.height - height - 28
+            spacing: 8
+            LabelText { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 3; text: rt.text; color: "#ffffff"; font.pixelSize: rt.tight ? 21 : 30; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.9; lineHeight: 1.02 }
+            LabelText { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 4; text: rt.hint; color: "#e8ffffff"; font.pixelSize: 14; lineHeight: 1.15 }
         }
     }
     HoverHandler { cursorShape: Qt.PointingHandCursor }

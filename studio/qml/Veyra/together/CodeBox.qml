@@ -11,15 +11,15 @@ ScrollView {
     property alias text: area.text
     property alias readOnly: area.readOnly
     property alias placeholderText: area.placeholderText
-    width: parent.width; height: 82
+    width: parent.width; height: 96
     clip: true
     TextArea {
         id: area
         wrapMode: TextEdit.WrapAnywhere
         selectByMouse: true
-        font.family: "Consolas"; font.pixelSize: 12; leftPadding: 14; rightPadding: 14; topPadding: 11
+        font.family: "Consolas"; font.pixelSize: 13; leftPadding: 20; rightPadding: 20; topPadding: 15
         color: hub.ink
-        placeholderTextColor: hub.light ? "#9aa3ad" : "#5d656e"
-        background: Rectangle { radius: 16; color: hub.well; border.width: area.activeFocus ? 2 : 0; border.color: hub.sub }
+        placeholderTextColor: hub.light ? "#8b889b" : "#8a8899"
+        background: Rectangle { radius: 22; color: hub.light ? hub.raised : hub.well; border.width: area.activeFocus ? 2 : 0; border.color: hub.ink }
     }
 }

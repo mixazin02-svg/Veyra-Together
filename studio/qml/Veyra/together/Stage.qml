@@ -9,18 +9,19 @@ Rectangle {
     property alias area: videoArea
     visible: hub.watching
     anchors.fill: parent
-    color: "#050607"
+    color: "#050508"
     Item {
         id: videoArea
         // 11.2: the video takes its new size at once (VTPlay moves its window
         // once); only the bar below animates into the space
-        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; bottomMargin: bar.shown ? 60 : 8 }
+        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; bottomMargin: bar.shown ? 76 : 8 }
         onWidthChanged: Qt.callLater(hub.sendView)
         onHeightChanged: Qt.callLater(hub.sendView)
         Column {
-            anchors.centerIn: parent; spacing: 14
-            Spinner { anchors.horizontalCenter: parent.horizontalCenter; on: stage.visible; size: 30; color: "#8c95a2" }
-            LabelText { text: hub.tr("ждём кадры"); color: "#8c95a2"; font.pixelSize: 14 }
+            anchors.centerIn: parent; spacing: 20
+            Avatar { anchors.horizontalCenter: parent.horizontalCenter; size: 120; name: hub.partner; unknown: !hub.partner; ring: stage.visible; look: 0 }
+            Spinner { anchors.horizontalCenter: parent.horizontalCenter; on: stage.visible; size: 44; color: "#ffffff" }
+            LabelText { anchors.horizontalCenter: parent.horizontalCenter; text: hub.tr("ждём кадры"); color: "#d9d8e2"; font.pixelSize: 18; font.weight: Font.Medium }
         }
     }
     // 11.0: the bar can hide to a thin strip; pointing at the strip brings it
@@ -29,14 +30,14 @@ Rectangle {
         id: bar
         objectName: "stageBar"
         readonly property bool shown: !hub.barHidden || peek
-        readonly property bool roomy: hub.width >= 1000 && !hub.compact
+        readonly property bool roomy: hub.width >= 1180 && !hub.compact
+        readonly property bool tight: hub.width < 760 // the rest is in the menu over the game (F4)
         property bool peek: false
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: shown ? 60 : 8
+        height: shown ? 76 : 8
         Behavior on height { enabled: hub.motion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         clip: true
-        color: hub.paper
-        Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: 1; color: hub.hair }
+        color: hub.light ? "#ffffff" : "#0d0c13"
         HoverHandler {
             id: barHover
             onHoveredChanged: if (hovered) { bar.peek = true; peekOff.stop() } else peekOff.restart()
@@ -45,24 +46,25 @@ Rectangle {
         Rectangle {
             opacity: bar.shown ? 0 : 1
             Behavior on opacity { enabled: hub.motion; NumberAnimation { duration: 160 } }
-            anchors.centerIn: parent; width: 56; height: 3; radius: 2; color: hub.dim
+            anchors.centerIn: parent; width: 64; height: 4; radius: 2; color: hub.dim
         }
         RowLayout {
             visible: opacity > 0
             opacity: bar.shown ? 1 : 0
             Behavior on opacity { enabled: hub.motion; NumberAnimation { duration: 180 } }
-            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 16; rightMargin: 12 }
-            height: 60
-            spacing: 6
+            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 16; rightMargin: 16 }
+            height: 76
+            spacing: 8
             // who holds the gamepad
             Rectangle {
-                implicitWidth: who.implicitWidth + 28; implicitHeight: 34; radius: 17
-                color: hub.gs.armed ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, 0.16) : hub.raised
+                implicitWidth: bar.tight && hub.gs.canAsk ? 48 : who.implicitWidth + 26; implicitHeight: 48; radius: 24
+                color: hub.gs.armed ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.4 : 0.2) : hub.raised
                 Row {
                     id: who
-                    anchors.centerIn: parent; spacing: 8
-                    NavIcon { name: "pad"; width: 17; height: 17; color: hub.gs.armed ? hub.mintInk : hub.dim; anchors.verticalCenter: parent.verticalCenter }
-                    LabelText { text: hub.gs.armed ? hub.tr("Вы управляете") : hub.tr("Играет владелец"); font.pixelSize: 13; font.weight: Font.DemiBold; color: hub.gs.armed ? hub.mintInk : hub.sub }
+                    x: 6; anchors.verticalCenter: parent.verticalCenter; spacing: 10
+                    // the face of the one who plays now
+                    Avatar { size: 36; name: hub.gs.armed ? hub.fr.me || "V" : hub.partner; unknown: !hub.gs.armed && !hub.partner; happy: true; anchors.verticalCenter: parent.verticalCenter }
+                    LabelText { visible: !bar.tight || !hub.gs.canAsk; anchors.verticalCenter: parent.verticalCenter; text: hub.gs.armed ? hub.tr("Вы управляете") : hub.tr("Играет владелец"); font.pixelSize: 15; font.weight: Font.DemiBold; color: hub.gs.armed ? hub.mintInk : hub.ink }
                 }
             }
             // 14.2: "Дай поиграть" (ask.go)
@@ -70,34 +72,34 @@ Rectangle {
                 objectName: "stageAsk"
                 readonly property bool waits: hub.gs.ask === "wait"
                 visible: !!hub.gs.canAsk
-                implicitHeight: 34; live: !hub.gs.armed && !waits; flat: !live
+                implicitHeight: 48; live: !hub.gs.armed && !waits; flat: !live
                 text: hub.gs.armed ? hub.tr("Вернуть") : waits ? hub.tr("Просим… отменить") : hub.gs.ask === "no" ? hub.tr("Пока не отдаёт") : hub.tr("Дай поиграть")
                 ToolTip.visible: hovered; ToolTip.delay: 400
                 ToolTip.text: hub.gs.armed ? hub.tr("Вернуть геймпад другу") : hub.tr("Попросить управление у друга")
                 onClicked: hub.askPad(hub.gs.armed ? "back" : waits ? "cancel" : "control")
             }
             LabelText {
-                Layout.fillWidth: true; Layout.leftMargin: 8; elide: Text.ElideRight; font.pixelSize: 13; color: hub.verdictSide(hub.gs.verdict) !== "fine" ? hub.warnInk : hub.dim
+                Layout.fillWidth: true; Layout.leftMargin: 8; elide: Text.ElideRight; font.pixelSize: 15; color: hub.verdictSide(hub.gs.verdict) !== "fine" ? hub.warnInk : hub.dim
                 text: hub.verdictSide(hub.gs.verdict) !== "fine" ? hub.trGo(hub.gs.verdict)
                     : (hub.gs.frames ? Math.round(hub.gs.fps) + hub.tr(" к/с · ") + (hub.gs.rate || 0).toFixed(1) + hub.tr(" Мбит/с") : hub.tr("ждём кадры")) + (hub.gs.rtt ? "  ·  " + hub.gs.rtt + hub.tr(" мс") : "")
             }
-            Btn { objectName: "stageFriend"; visible: !!hub.fr.incoming; highlight: true; implicitHeight: 36; glyph: "friends"; text: hub.tr("Принять в друзья ") + "«" + (hub.fr.incoming || "") + "»"; onClicked: hub.frCall({ op: "friend-accept", on: true }) }
-            IconBtn { visible: !!hub.gs.audio; glyph: hub.gs.muted ? "mute" : "sound"; tip: hub.gs.muted ? hub.tr("Включить звук") : hub.tr("Выключить звук"); onClicked: hub.guestCall({ op: "audio", mute: !hub.gs.muted }) }
+            Btn { objectName: "stageFriend"; visible: !!hub.fr.incoming; highlight: true; implicitHeight: 48; glyph: "friends"; text: hub.tr("Принять в друзья ") + "«" + (hub.fr.incoming || "") + "»"; onClicked: hub.frCall({ op: "friend-accept", on: true }) }
+            IconBtn { implicitWidth: 48; implicitHeight: 48; visible: !!hub.gs.audio; glyph: hub.gs.muted ? "mute" : "sound"; tip: hub.gs.muted ? hub.tr("Включить звук") : hub.tr("Выключить звук"); onClicked: hub.guestCall({ op: "audio", mute: !hub.gs.muted }) }
             StudioSlider {
                 visible: !!hub.gs.audio && bar.roomy
-                implicitWidth: 96; from: 0; to: 100; stepSize: 5; value: hub.gs.volume === undefined ? 100 : hub.gs.volume
+                implicitWidth: 110; from: 0; to: 100; stepSize: 5; value: hub.gs.volume === undefined ? 100 : hub.gs.volume
                 opacity: hub.gs.muted ? 0.4 : 1
                 Accessible.name: hub.tr("Громкость")
                 onMoved: hub.guestCall({ op: "audio", volume: Math.round(value) })
             }
-            Rectangle { implicitWidth: 1; implicitHeight: 24; color: hub.hair; Layout.leftMargin: 4; Layout.rightMargin: 4 }
-            IconBtn { objectName: "stageMenu"; glyph: "more"; tip: hub.tr("Меню поверх игры (F4)"); onClicked: hub.padRead("menu-toggle") }
-            IconBtn { glyph: "diag"; on: hub.gameHud; tip: hub.tr("Цифры поверх игры (F3)"); onClicked: hub.gameHud = !hub.gameHud }
-            Btn { objectName: "stageDown"; visible: bar.roomy; flat: true; implicitHeight: 36; text: hub.tr("Качество −"); ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: hub.tr("Попросить картинку легче"); onClicked: hub.guestCall({ op: "quality", dir: "down" }) }
-            Btn { objectName: "stageUp"; visible: bar.roomy; flat: true; implicitHeight: 36; text: "+"; Accessible.name: hub.tr("Попросить картинку лучше"); ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: hub.tr("Попросить картинку лучше"); onClicked: hub.guestCall({ op: "quality", dir: "up" }) }
-            IconBtn { objectName: "stageHide"; glyph: hub.barHidden ? "expand" : "shrink"; tip: hub.barHidden ? hub.tr("Закрепить панель") : hub.tr("Скрыть панель"); onClicked: { hub.barHidden = !hub.barHidden; bar.peek = false } }
-            IconBtn { glyph: "sliders"; tip: hub.tr("Подробности и настройки"); onClicked: hub.details = true }
-            EndBtn { objectName: "stageEnd"; Layout.leftMargin: 4; tall: 36; onEnded: hub.guestCall({ op: "stop" }) }
+            Rectangle { implicitWidth: 1; implicitHeight: 30; color: hub.hair; Layout.leftMargin: 4; Layout.rightMargin: 4 }
+            IconBtn { implicitWidth: 48; implicitHeight: 48; objectName: "stageMenu"; glyph: "more"; tip: hub.tr("Меню поверх игры (F4)"); onClicked: hub.padRead("menu-toggle") }
+            IconBtn { implicitWidth: 48; implicitHeight: 48; visible: !bar.tight; glyph: "diag"; on: hub.gameHud; tip: hub.tr("Цифры поверх игры (F3)"); onClicked: hub.gameHud = !hub.gameHud }
+            Btn { objectName: "stageDown"; visible: bar.roomy; flat: true; implicitHeight: 48; text: hub.tr("Качество −"); ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: hub.tr("Попросить картинку легче"); onClicked: hub.guestCall({ op: "quality", dir: "down" }) }
+            IconBtn { objectName: "stageUp"; visible: bar.roomy; implicitWidth: 48; implicitHeight: 48; glyph: "plus"; tip: hub.tr("Попросить картинку лучше"); onClicked: hub.guestCall({ op: "quality", dir: "up" }) }
+            IconBtn { implicitWidth: 48; implicitHeight: 48; objectName: "stageHide"; visible: !bar.tight; glyph: hub.barHidden ? "expand" : "shrink"; tip: hub.barHidden ? hub.tr("Закрепить панель") : hub.tr("Скрыть панель"); onClicked: { hub.barHidden = !hub.barHidden; bar.peek = false } }
+            IconBtn { implicitWidth: 48; implicitHeight: 48; glyph: "sliders"; tip: hub.tr("Подробности и настройки"); onClicked: hub.details = true }
+            EndBtn { objectName: "stageEnd"; Layout.leftMargin: 4; tall: 48; onEnded: hub.guestCall({ op: "stop" }) }
         }
     }
 }

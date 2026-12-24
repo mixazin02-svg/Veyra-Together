@@ -13,17 +13,17 @@ Card {
     property string hint
     default property alias content: inner.data
     Layout.fillWidth: true
-    Layout.preferredHeight: col.implicitHeight + 44
-    implicitHeight: col.implicitHeight + 44
+    Layout.preferredHeight: col.implicitHeight + 56
+    implicitHeight: col.implicitHeight + 56
     Column {
         id: col
-        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 22 }
-        spacing: 16
+        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 28 }
+        spacing: 18
         Column {
             visible: !!sc.title
-            width: parent.width; spacing: 4
-            LabelText { width: parent.width; text: sc.title; font.pixelSize: 18; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.2 }
-            LabelText { visible: !!sc.hint; width: parent.width; wrapMode: Text.Wrap; text: sc.hint; color: hub.dim; font.pixelSize: 13; lineHeight: 1.15 }
+            width: parent.width; spacing: 6
+            LabelText { width: parent.width; text: sc.title; font.pixelSize: 22; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.5; wrapMode: Text.Wrap; maximumLineCount: 2 }
+            LabelText { visible: !!sc.hint; width: parent.width; wrapMode: Text.Wrap; text: sc.hint; color: hub.sub; font.pixelSize: 15; lineHeight: 1.18 }
         }
         Column { id: inner; width: parent.width; spacing: 12 }
     }

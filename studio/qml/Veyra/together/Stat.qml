@@ -14,7 +14,7 @@ Column {
     property string grade: ""
     // 11.2: reveal shows a code one character at a time (the check number)
     property bool reveal: false
-    spacing: 3
+    spacing: 4
     // in a group (StatGroup.qml) every number has the same width and long texts are cut
     property real cell: 0
     onCellChanged: if (cell > 0) width = cell
@@ -32,12 +32,12 @@ Column {
     onPartsChanged: if (parts) shown = parts.n
     onValueChanged: if (reveal && primed && hub.motion) typing.restart(); else chars = value.length
     Component.onCompleted: { if (parts) shown = parts.n; chars = value.length; primed = true }
-    LabelText { width: st.cell > 0 ? st.cell : implicitWidth; text: st.label; color: hub.dim; font.pixelSize: 12 }
+    LabelText { width: st.cell > 0 ? st.cell : implicitWidth; text: st.label; color: hub.dim; font.pixelSize: 13 }
     LabelText {
         width: st.cell > 0 ? st.cell : implicitWidth
         text: st.reveal ? st.value.slice(0, st.chars) : st.parts ? st.shown.toFixed(st.parts.d) + st.parts.rest : st.value
         color: st.grade === "good" ? hub.mintInk : st.grade === "warn" ? hub.warnInk : st.grade === "bad" ? hub.badInk : st.tint
-        font.pixelSize: 15; font.weight: Font.DemiBold
+        font.pixelSize: 17; font.weight: Font.DemiBold
         font.family: st.reveal ? "Consolas" : hub.face
         Behavior on color { enabled: hub.motion; ColorAnimation { duration: 300 } }
     }

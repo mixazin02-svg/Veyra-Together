@@ -16,29 +16,29 @@ Grid {
         { t: hub.tr("120 к/с"), n: "1080p · 40", h: 1080, r: 40, f: 120 }
     ]
     width: parent ? parent.width : 0
-    columns: width >= 400 ? 5 : width >= 290 ? 3 : 2
-    spacing: 8
+    columns: width >= 620 ? 5 : width >= 300 ? 3 : 2
+    spacing: 10
     Repeater {
         model: ps.list
         AbstractButton {
             id: one
             readonly property bool on: hub.ownHeight === modelData.h && hub.ownRate === modelData.r && hub.ownFps === (modelData.f || 60) && hub.ownAuto
-            width: (ps.width - (ps.columns - 1) * ps.spacing) / ps.columns; height: 62
+            width: (ps.width - (ps.columns - 1) * ps.spacing) / ps.columns; height: 78
             hoverEnabled: true
             Accessible.name: modelData.t + " " + modelData.n
             onClicked: { ps.chosen(); hub.ownHeight = modelData.h; hub.ownRate = modelData.r; hub.ownFps = modelData.f || 60; hub.ownAuto = true; hub.ownSet() }
             background: Rectangle {
-                radius: 16
-                color: one.on || one.hovered ? hub.lift : hub.raised
-                border.width: one.on || one.visualFocus ? 2 : 0
-                border.color: one.visualFocus ? hub.mintInk : hub.ink
+                radius: 28
+                color: one.on ? hub.ink : one.hovered ? hub.lift : hub.raised
+                border.width: one.visualFocus ? 2 : 0
+                border.color: hub.mintInk
                 Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } }
             }
             contentItem: Item {
                 Column {
                     anchors.centerIn: parent; spacing: 3
-                    LabelText { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, one.width - 6); text: modelData.t; font.weight: Font.DemiBold; font.pixelSize: one.width < 92 ? 12 : 13; color: hub.ink }
-                    LabelText { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, one.width - 8); text: modelData.n; font.pixelSize: 11; color: hub.dim }
+                    LabelText { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, one.width - 6); text: modelData.t; font.weight: Font.DemiBold; font.pixelSize: 16; color: one.on ? hub.bg : hub.ink }
+                    LabelText { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, one.width - 8); text: modelData.n; font.pixelSize: 13; color: one.on ? hub.bg : hub.dim; opacity: one.on ? 0.7 : 1 }
                 }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }

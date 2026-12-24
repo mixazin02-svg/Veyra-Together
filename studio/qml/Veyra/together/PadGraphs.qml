@@ -18,7 +18,7 @@ Column {
     property int tick: 0
     readonly property color c1: hub.light ? "#257de0" : "#338ced"
     readonly property color c2: hub.light ? "#f47230" : "#e76624"
-    spacing: 12
+    spacing: 18
     onPadChanged: {
         if (!pad) return
         const a = pad.ax || [0, 0, 0, 0]
@@ -39,9 +39,9 @@ Column {
         const v = range[j].filter(x => x !== undefined)
         return { n: v.length, avg: v.length ? v.reduce((p, q) => p + q, 0) / v.length : 0 }
     }
-    LabelText { text: hub.tr("Оси за 4 секунды"); font.pixelSize: 14; font.weight: Font.DemiBold }
+    LabelText { text: hub.tr("Оси за 4 секунды"); font.pixelSize: 20; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.4 }
     Flow {
-        width: parent.width; spacing: 12
+        width: parent.width; spacing: 20
         Repeater {
             model: [
                 { t: "Левый стик", i: 0, j: 1, n: ["X", "Y"], lo: -1 },
@@ -50,13 +50,13 @@ Column {
             ]
             Column {
                 id: chartCol
-                width: Math.max(220, (pg.width - 24) / 3)
-                spacing: 4
-                LabelText { text: hub.tr(modelData.t); color: hub.dim; font.pixelSize: 12 }
+                width: Math.max(220, Math.floor((pg.width - 40) / 3))
+                spacing: 8
+                LabelText { text: hub.tr(modelData.t); color: hub.sub; font.pixelSize: 15 }
                 Canvas {
                     id: chart
                     objectName: "axisChart" + index
-                    width: parent.width; height: 110
+                    width: parent.width; height: 130
                     readonly property int t: pg.tick
                     onTChanged: requestPaint()
                     onPaint: {
@@ -69,7 +69,7 @@ Column {
                         const hs = pg.hist
                         const cols = [pg.c1, pg.c2]
                         const keys = [modelData.i, modelData.j]
-                        c.lineWidth = 2; c.lineJoin = "round"
+                        c.lineWidth = 2.6; c.lineJoin = "round"
                         for (let s = 0; s < 2; s++) {
                             if (hs.length < 2) break
                             c.strokeStyle = cols[s]; c.beginPath()
@@ -81,7 +81,7 @@ Column {
                         }
                         // names at the line ends, in the text colour
                         if (hs.length > 1) {
-                            c.font = "11px sans-serif"; c.fillStyle = hub.sub; c.textBaseline = "middle"
+                            c.font = "13px sans-serif"; c.fillStyle = hub.sub; c.textBaseline = "middle"
                             const last = hs[hs.length - 1]
                             let a = y(last[keys[0]]), b = y(last[keys[1]])
                             if (Math.abs(a - b) < 12) { if (a <= b) b = a + 12; else a = b + 12 }
@@ -95,8 +95,8 @@ Column {
                         model: 2
                         Row {
                             spacing: 5
-                            Rectangle { width: 12; height: 3; radius: 1; color: index ? pg.c2 : pg.c1; anchors.verticalCenter: parent.verticalCenter }
-                            LabelText { text: chartCol.valueText(index, pg.tick); font.pixelSize: 11; color: hub.sub }
+                            Rectangle { width: 14; height: 5; radius: 2.5; color: index ? pg.c2 : pg.c1; anchors.verticalCenter: parent.verticalCenter }
+                            LabelText { text: chartCol.valueText(index, pg.tick); font.pixelSize: 14; color: hub.sub }
                         }
                     }
                 }
@@ -110,12 +110,12 @@ Column {
     }
     RowLayout {
         width: parent.width; spacing: 10
-        LabelText { text: hub.tr("Диапазон стиков"); font.pixelSize: 14; font.weight: Font.DemiBold }
+        LabelText { text: hub.tr("Диапазон стиков"); font.pixelSize: 20; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.4 }
         Item { Layout.fillWidth: true }
-        Btn { objectName: "rangeReset"; flat: true; implicitHeight: 32; text: hub.tr("Сбросить"); onClicked: { pg.range = [[], []]; pg.tick++ } }
+        Btn { objectName: "rangeReset"; flat: true; implicitHeight: 44; text: hub.tr("Сбросить"); onClicked: { pg.range = [[], []]; pg.tick++ } }
     }
     LabelText {
-        width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.dim
+        width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.sub; lineHeight: 1.15
         text: hub.tr("Медленно покрутите каждый стик по кругу до упора. Ровный круг — стик исправен; провалы — износ или грязь, тогда помогает внешняя мёртвая зона.")
     }
     Flow {
@@ -126,11 +126,11 @@ Column {
                 spacing: 14
                 Canvas {
                     objectName: "stickRange" + index
-                    width: 130; height: 130
+                    width: 160; height: 160
                     readonly property int t: pg.tick
                     onTChanged: requestPaint()
                     onPaint: {
-                        const c = getContext("2d"), r = 54, cx = 65, cy = 65
+                        const c = getContext("2d"), r = 68, cx = 80, cy = 80
                         c.reset()
                         c.strokeStyle = hub.line; c.lineWidth = 1
                         c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke()
@@ -152,8 +152,8 @@ Column {
                         const p = pg.pad
                         if (p && p.ax) {
                             const x = p.ax[index * 2], y = p.ax[index * 2 + 1]
-                            c.fillStyle = hub.ink; c.strokeStyle = hub.light ? "#ffffff" : "#181b1f"; c.lineWidth = 2
-                            c.beginPath(); c.arc(cx + x * r, cy + y * r, 5, 0, Math.PI * 2); c.fill(); c.stroke()
+                            c.fillStyle = hub.ink; c.strokeStyle = hub.light ? "#ffffff" : "#15141d"; c.lineWidth = 2
+                            c.beginPath(); c.arc(cx + x * r, cy + y * r, 7, 0, Math.PI * 2); c.fill(); c.stroke()
                         }
                     }
                 }
@@ -161,12 +161,12 @@ Column {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
                     readonly property var info: { pg.tick; return pg.reach(index) }
-                    LabelText { text: index ? hub.tr("Правый стик") : hub.tr("Левый стик"); font.weight: Font.DemiBold }
-                    LabelText { font.pixelSize: 12; color: hub.sub; text: hub.tr("Пройдено секторов: ") + parent.info.n + " / 32" }
-                    LabelText { font.pixelSize: 12; color: hub.sub; text: hub.tr("Средний охват: ") + (parent.info.n ? Math.round(parent.info.avg * 100) + " %" : "—") }
+                    LabelText { text: index ? hub.tr("Правый стик") : hub.tr("Левый стик"); font.pixelSize: 17; font.weight: Font.DemiBold }
+                    LabelText { font.pixelSize: 14; color: hub.sub; text: hub.tr("Пройдено секторов: ") + parent.info.n + " / 32" }
+                    LabelText { font.pixelSize: 14; color: hub.sub; text: hub.tr("Средний охват: ") + (parent.info.n ? Math.round(parent.info.avg * 100) + " %" : "—") }
                     LabelText {
                         visible: parent.info.n >= 28
-                        font.pixelSize: 12; color: parent.info.avg >= 0.95 ? hub.mintInk : (hub.light ? "#9a5b00" : "#f3ca93")
+                        font.pixelSize: 14; color: parent.info.avg >= 0.95 ? hub.mintInk : hub.warnInk
                         text: parent.info.avg >= 0.95 ? hub.tr("Круг ровный") : hub.tr("Стик не доходит до края: увеличьте внешнюю мёртвую зону")
                     }
                 }

@@ -4,7 +4,7 @@ import QtQuick.Controls.Basic
 Column {
     id: box
     objectName: "padTuning"
-    spacing: 10
+    spacing: 16
     property var pad: hub.localPad
     readonly property var cfg: pad && pad.tuning ? pad.tuning : null
     readonly property var indices: [0,1,2,3,4,5,8,9,10,11,12,13,14,15]
@@ -34,23 +34,23 @@ Column {
     }
     function opts(values) { return values.map(n => ({v:n,t:n+"%"})) }
     LabelText {
-        width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 16; font.weight: Font.DemiBold
+        width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 20; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.4
         text: box.txt("Профиль геймпада","Controller profile") + "   ·   " + (box.pad && box.pad.battery >= 0 ? box.pad.battery + "%" : box.pad && box.pad.power === 2 ? "USB" : box.txt("Заряд неизвестен","Battery unknown")) + (box.cfg && !box.cfg.vibration ? box.txt("   ·   Вибрация выключена","   ·   Rumble off") : hub.gs.rumbleState > 0 ? box.txt("   ·   Вибрация принята","   ·   Rumble accepted") : hub.gs.rumbleState < 0 ? box.txt("   ·   Сбой вибрации","   ·   Rumble failed") : "")
     }
-    LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.dim; text: box.txt("Выше показаны исходные нажатия. Мёртвые зоны и раскладка применяются при передаче другу.","The tester shows raw input. Dead zones and mapping apply to outgoing input.") }
+    LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.sub; lineHeight: 1.15; text: box.txt("Выше показаны исходные нажатия. Мёртвые зоны и раскладка применяются при передаче другу.","The tester shows raw input. Dead zones and mapping apply to outgoing input.") }
     Flow {
         width: parent.width; spacing: 12
         Btn { text: measure.running ? box.txt("Отпустите стики…","Release sticks…") : box.txt("Замер дрейфа · 2 с","Drift test · 2 s"); enabled: !measure.running; onClicked: { box.drift=0; measure.count=0; measure.start() } }
-        LabelText { visible: box.drift >= 0; y: 10; font.pixelSize: 14; text: box.txt("Максимум  ","Peak  ") + box.drift + "%" }
+        LabelText { visible: box.drift >= 0; y: 13; font.pixelSize: 16; text: box.txt("Максимум  ","Peak  ") + box.drift + "%" }
     }
     Choice { label: box.txt("Стики","Sticks"); current: box.cfg ? box.cfg.stick : 10; options: box.opts([0,5,10,15,20,25,30]); onPicked: v => box.save("stick",v) }
     Choice { label: box.txt("Курки","Triggers"); current: box.cfg ? box.cfg.trigger : 0; options: box.opts([0,5,10,15,20,25,30]); onPicked: v => box.save("trigger",v) }
     Choice { label: box.txt("Вибрация","Rumble"); current: box.cfg ? box.cfg.vibration : 100; options: box.opts([0,25,50,75,100]); onPicked: v => box.save("vibration",v) }
     Flow {
-        width: parent.width; spacing: 9
-        ComboBox { id: physical; width: 115; model: box.indices.map(n => box.names[n]); Accessible.name: box.txt("Кнопка","Button") }
-        LabelText { text:" → Xbox "; topPadding: 6 }
-        ComboBox { id: target; width: 115; model: box.indices.map(n => box.xbox[n]); Accessible.name: box.txt("Назначение","Target") }
+        width: parent.width; spacing: 10
+        DropList { id: physical; model: box.indices.map(n => box.names[n]); Accessible.name: box.txt("Кнопка","Button") }
+        LabelText { text:" → Xbox "; topPadding: 13 }
+        DropList { id: target; model: box.indices.map(n => box.xbox[n]); Accessible.name: box.txt("Назначение","Target") }
         Btn {
             text: box.txt("Поменять местами","Swap assignments")
             onClicked: {
@@ -63,5 +63,5 @@ Column {
         }
         Btn { flat: true; text: box.txt("Сбросить профиль","Reset profile"); onClicked: box.save("",null) }
     }
-    LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: hub.mintInk; text: (box.cfg ? box.indices.filter(n => box.cfg.map[n] !== n).map(n => box.names[n] + " → " + box.xbox[box.cfg.map[n]]).join("   ·   ") : "") + "   " + box.note }
+    LabelText { visible: text.trim() !== ""; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.mintInk; text: (box.cfg ? box.indices.filter(n => box.cfg.map[n] !== n).map(n => box.names[n] + " → " + box.xbox[box.cfg.map[n]]).join("   ·   ") : "") + "   " + box.note }
 }

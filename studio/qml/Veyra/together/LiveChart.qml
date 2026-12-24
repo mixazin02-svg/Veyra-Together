@@ -19,10 +19,10 @@ Card {
     readonly property var points: hub.hist[shown] || []
     readonly property color tone: one.g === "bad" ? hub.badInk : one.g === "warn" ? hub.warnInk : hub.mintInk
     Layout.fillWidth: true
-    Layout.preferredHeight: tabs.height + 150
+    Layout.preferredHeight: tabs.height + 210
     GridLayout {
         id: tabs
-        x: 12; y: 12; width: parent.width - 24
+        x: 14; y: 14; width: parent.width - 28
         columns: lc.width < 620 ? 2 : 4
         columnSpacing: 4; rowSpacing: 4
         Repeater {
@@ -33,17 +33,17 @@ Card {
                 readonly property bool on: m.k === lc.shown
                 readonly property bool known: typeof m.v === "number" && isFinite(m.v)
                 objectName: "live-" + m.k
-                Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 74
+                Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 84
                 hoverEnabled: true
                 Accessible.name: m.t + " " + lc.said(m) + " " + m.u
                 onClicked: lc.shown = m.k
-                background: Rectangle { radius: 16; color: tab.on ? hub.raised : tab.hovered ? Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0.5) : "transparent"; border.width: tab.visualFocus ? 2 : 0; border.color: hub.mintInk; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
+                background: Rectangle { radius: 22; color: tab.on ? hub.raised : tab.hovered ? Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0.5) : "transparent"; border.width: tab.visualFocus ? 2 : 0; border.color: hub.mintInk; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
                 contentItem: Item {
-                    LabelText { x: 14; y: 11; width: parent.width - 22; text: tab.m.t; font.pixelSize: 12; color: hub.dim }
+                    LabelText { x: 20; y: 13; width: parent.width - 28; text: tab.m.t; font.pixelSize: 14; color: hub.sub }
                     Row {
-                        x: 14; y: 29; spacing: 5
-                        RollText { id: big; size: 26; text: lc.said(tab.m); color: tab.m.g === "bad" ? hub.badInk : tab.m.g === "warn" ? hub.warnInk : hub.ink }
-                        LabelText { visible: tab.known; anchors.bottom: big.bottom; anchors.bottomMargin: 5; text: tab.m.u; color: hub.dim; font.pixelSize: 13 }
+                        x: 20; y: 33; spacing: 7
+                        RollText { id: big; size: 31; text: lc.said(tab.m); color: tab.m.g === "bad" ? hub.badInk : tab.m.g === "warn" ? hub.warnInk : hub.ink }
+                        LabelText { visible: tab.known; anchors.bottom: big.bottom; anchors.bottomMargin: 6; text: tab.m.u; color: hub.dim; font.pixelSize: 14 }
                     }
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -52,7 +52,7 @@ Card {
     }
     Item {
         id: field
-        anchors { left: parent.left; right: parent.right; top: tabs.bottom; bottom: parent.bottom; leftMargin: 22; rightMargin: 22; topMargin: 16; bottomMargin: 18 }
+        anchors { left: parent.left; right: parent.right; top: tabs.bottom; bottom: parent.bottom; leftMargin: 28; rightMargin: 28; topMargin: 20; bottomMargin: 26 }
         readonly property int n: lc.points.length
         // the second under the pointer, or -1
         readonly property int at: { if (!point.hovered || n < 2) return -1; const i = Math.round(n - 1 - (width - point.point.position.x) / step); return i < 0 || i >= n ? -1 : i }
@@ -89,23 +89,23 @@ Card {
                 g.fillStyle = a; g.fill()
                 // a wide faint stroke under the line makes it glow
                 g.lineCap = "round"; g.lineJoin = "round"
-                way(); g.lineWidth = 7; g.strokeStyle = Qt.rgba(c.r, c.g, c.b, 0.16); g.stroke()
-                way(); g.lineWidth = 2.2; g.strokeStyle = c; g.stroke()
+                way(); g.lineWidth = 10; g.strokeStyle = Qt.rgba(c.r, c.g, c.b, 0.16); g.stroke()
+                way(); g.lineWidth = 3.2; g.strokeStyle = c; g.stroke()
             }
         }
         Rectangle {
             readonly property int i: field.at >= 0 ? field.at : field.n - 1
             visible: field.n > 1
-            width: 11; height: 11; radius: 5.5; color: lc.tone; border.width: 2.5; border.color: hub.paper
-            x: (visible ? field.px(i) : 0) - 5.5; y: (visible ? field.py(lc.points[i]) : 0) - 5.5
+            width: 15; height: 15; radius: 7.5; color: lc.tone; border.width: 3; border.color: hub.bg
+            x: (visible ? field.px(i) : 0) - 7.5; y: (visible ? field.py(lc.points[i]) : 0) - 7.5
         }
         Rectangle { visible: field.at >= 0; width: 1; height: parent.height; color: hub.dim; opacity: 0.5; x: field.at >= 0 ? field.px(field.at) : 0; z: -1 }
         Rectangle {
             visible: field.at >= 0
-            width: tip.implicitWidth + 22; height: 28; radius: 14; color: hub.ink; y: -8
+            width: tip.implicitWidth + 22; height: 34; radius: 17; color: hub.ink; y: -10
             x: field.at >= 0 ? Math.max(0, Math.min(field.width - width, field.px(field.at) - width / 2)) : 0
-            LabelText { id: tip; anchors.centerIn: parent; color: hub.bg; font.pixelSize: 12; font.weight: Font.DemiBold; text: field.at < 0 ? "" : lc.points[field.at].toFixed(lc.one.d) + " " + lc.one.u + (field.at === field.n - 1 ? "" : " · " + (field.n - 1 - field.at) + hub.tr(" с назад")) }
+            LabelText { id: tip; anchors.centerIn: parent; color: hub.bg; font.pixelSize: 14; font.weight: Font.DemiBold; text: field.at < 0 ? "" : lc.points[field.at].toFixed(lc.one.d) + " " + lc.one.u + (field.at === field.n - 1 ? "" : " · " + (field.n - 1 - field.at) + hub.tr(" с назад")) }
         }
-        LabelText { visible: field.n < 2; anchors.centerIn: parent; text: hub.tr("Собираю последнюю минуту…"); color: hub.dim; font.pixelSize: 13 }
+        LabelText { visible: field.n < 2; anchors.centerIn: parent; text: hub.tr("Собираю последнюю минуту…"); color: hub.dim; font.pixelSize: 15 }
     }
 }

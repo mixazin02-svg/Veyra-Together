@@ -9,8 +9,8 @@ AbstractButton {
     property string tip
     property bool on: false
     property bool solid: false // stands on a surface of its own
-    property color tint: ib.on ? hub.bg : ib.hovered ? hub.ink : hub.sub
-    implicitWidth: 38; implicitHeight: 38
+    property color tint: ib.on ? hub.bg : ib.hovered || ib.solid ? hub.ink : hub.sub
+    implicitWidth: 40; implicitHeight: 40
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
     Accessible.name: ib.tip
@@ -20,14 +20,14 @@ AbstractButton {
     background: Rectangle {
         radius: height / 2
         opacity: ib.enabled ? 1 : 0.5
-        color: ib.on ? hub.ink : ib.hovered ? (ib.solid ? hub.lift : hub.raised) : ib.solid ? (hub.light ? "#ffffff" : hub.raised) : Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0)
+        color: ib.on ? hub.ink : ib.hovered ? (ib.solid ? hub.lift : hub.raised) : ib.solid ? hub.raised : Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0)
         border.color: ib.visualFocus ? hub.mintInk : "transparent"
         border.width: ib.visualFocus ? 2 : 0
         Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } }
     }
     contentItem: Item {
         opacity: ib.enabled ? 1 : 0.5
-        NavIcon { anchors.centerIn: parent; width: 18; height: 18; name: ib.glyph; color: ib.tint }
+        NavIcon { anchors.centerIn: parent; width: ib.width * 0.47; height: width; name: ib.glyph; color: ib.tint }
     }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 }

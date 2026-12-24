@@ -7,6 +7,7 @@ import QtQuick.Window
 import ".."
 Column {
     id: pc
+    property bool large: false // the page of the gamepad: big words in the middle
     property bool chips: true // offer the choice of the drawing
     property bool remote: false // the owner: what reached this PC from the friend
     readonly property var entry: remote ? (hub.padRemote.ageMs >= 0 ? hub.padRemote : null) : hub.localPad
@@ -37,13 +38,14 @@ Column {
         }
         warn = w
     }
-    spacing: 10
+    spacing: large ? 18 : 12
     Row {
-        spacing: 8
-        Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: pc.entry && pc.fresh ? hub.mint : hub.hair }
+        spacing: 10; x: pc.large ? (pc.width - width) / 2 : 0
+        Rectangle { visible: !pc.large; width: 10; height: 10; radius: 5; anchors.verticalCenter: parent.verticalCenter; color: pc.entry && pc.fresh ? hub.mint : hub.hair }
         LabelText {
-            font.pixelSize: 14; font.weight: Font.DemiBold
-            color: pc.entry && pc.fresh ? hub.mintInk : hub.dim
+            width: Math.min(implicitWidth, pc.width - 20)
+            font.pixelSize: pc.large ? (pc.width < 560 ? 20 : 28) : 15; font.weight: Font.DemiBold; font.family: pc.large ? hub.display : hub.face; font.letterSpacing: pc.large ? -0.8 : 0
+            color: pc.large && !pc.pressed ? hub.ink : pc.entry && pc.fresh ? hub.mintInk : hub.dim
             text: pc.remote
                 ? (hub.padRemote.ageMs < 0 ? hub.tr("От друга ещё не приходил ввод")
                    : !pc.fresh ? hub.tr("Ввод от друга не приходит ") + Math.round(hub.padRemote.ageMs / 1000) + hub.tr(" с")
@@ -71,7 +73,7 @@ Column {
         PadView {
             id: padPic
             objectName: pc.remote ? "padRemote" : "padLocal"
-            width: Math.min(parent.width, 560)
+            width: Math.min(parent.width, pc.large ? Math.max(400, Math.min(700, (hub.height - 370) * art.w / art.h)) : 560)
             anchors.horizontalCenter: parent.horizontalCenter
             model: pc.model
             st: pc.entry
@@ -79,7 +81,7 @@ Column {
         }
     }
     LabelText {
-        width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.sub
+        width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; font.pixelSize: 14; color: hub.sub
         text: {
             if (!pc.entry) return ""
             const n = hub.padNames(pc.model), on = []
@@ -91,35 +93,35 @@ Column {
                 + "   ·   " + n[6] + " " + Math.round(pc.entry.lt * 100) + "%  " + n[7] + " " + Math.round(pc.entry.rt * 100) + "%"
         }
     }
-    LabelText { visible: pc.warn !== ""; width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; font.pixelSize: 12; color: hub.warnInk; text: pc.warn }
+    LabelText { visible: pc.warn !== ""; width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.warnInk; text: pc.warn }
     // which gamepad to draw: found by itself, or chosen
     Fold {
         visible: pc.chips
         width: parent.width; title: hub.tr("Рисунок геймпада")
         note: (hub.padModel === "auto" ? hub.tr("Авто") + " · " : "") + hub.padArt[pc.model].name
         Flow {
-            width: parent.width; spacing: 8
+            width: parent.width; spacing: 10
             Repeater {
                 model: ["auto", "series", "one", "x360", "ps5", "ps4", "ps3", "switch"]
                 AbstractButton {
                     id: chip
                     readonly property var art: modelData === "auto" ? null : hub.padArt[modelData]
                     readonly property bool on: hub.padModel === modelData
-                    implicitWidth: chipRow.implicitWidth + 26; implicitHeight: 38
+                    implicitWidth: chipRow.implicitWidth + 36; implicitHeight: 48
                     hoverEnabled: true
                     ToolTip.visible: hovered && !!art; ToolTip.text: art ? art.name : ""
                     Accessible.name: art ? art.name : hub.tr("Авто")
                     onClicked: hub.padModel = modelData
                     background: Rectangle {
-                        radius: 12; color: chip.on ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.28 : 0.13) : chip.hovered ? hub.lift : hub.raised
-                        border.color: chip.on || chip.visualFocus ? hub.mintInk : hub.hair; border.width: chip.on || chip.visualFocus ? 1.5 : 1
+                        radius: 24; color: chip.on ? hub.ink : chip.hovered ? hub.lift : hub.raised
+                        border.color: hub.mintInk; border.width: chip.visualFocus ? 3 : 0
                     }
                     contentItem: Item {
                         Row {
                             id: chipRow
                             anchors.centerIn: parent; spacing: 7
-                            TintImage { visible: !!chip.art; anchors.verticalCenter: parent.verticalCenter; height: 20; width: chip.art ? chip.art.iconRatio * 20 : 0; source: chip.art ? Qt.resolvedUrl("../pads/" + (modelData === "ps3" ? "ps4" : modelData) + "/icon.png") : ""; tint: chip.on ? hub.mintInk : hub.sub }
-                            LabelText { anchors.verticalCenter: parent.verticalCenter; text: ({ auto: hub.tr("Авто"), series: "Series", one: "One", x360: "360", ps5: "PS5", ps4: "PS4", ps3: "PS3", "switch": "Switch" })[modelData]; font.pixelSize: 13; font.weight: chip.on ? Font.DemiBold : Font.Medium; color: chip.on ? hub.mintInk : hub.sub }
+                            TintImage { visible: !!chip.art; anchors.verticalCenter: parent.verticalCenter; height: 24; width: chip.art ? chip.art.iconRatio * 24 : 0; source: chip.art ? Qt.resolvedUrl("../pads/" + (modelData === "ps3" ? "ps4" : modelData) + "/icon.png") : ""; tint: chip.on ? hub.bg : hub.sub }
+                            LabelText { anchors.verticalCenter: parent.verticalCenter; text: ({ auto: hub.tr("Авто"), series: "Series", one: "One", x360: "360", ps5: "PS5", ps4: "PS4", ps3: "PS3", "switch": "Switch" })[modelData]; font.pixelSize: 15; font.weight: chip.on ? Font.DemiBold : Font.Medium; color: chip.on ? hub.bg : hub.ink }
                         }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }

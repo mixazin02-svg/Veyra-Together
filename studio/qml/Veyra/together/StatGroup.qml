@@ -7,19 +7,19 @@ Column {
     property string glyph
     default property alias content: g.data
     width: parent ? parent.width : 0
-    spacing: 11
+    spacing: 12
     Row {
         spacing: 8
-        NavIcon { width: 15; height: 15; name: glyph; color: hub.dim; anchors.verticalCenter: parent.verticalCenter }
-        LabelText { text: title; font.pixelSize: 13; font.weight: Font.DemiBold; color: hub.sub }
+        NavIcon { width: 18; height: 18; name: glyph; color: hub.dim; anchors.verticalCenter: parent.verticalCenter }
+        LabelText { text: title; font.pixelSize: 16; font.weight: Font.DemiBold }
     }
     Rectangle {
-        width: parent.width; height: g.implicitHeight + 30; radius: 16; color: hub.well
+        width: parent.width; height: g.implicitHeight + 44; radius: 24; color: hub.light ? hub.raised : hub.well
         // equal columns, so the numbers of all groups stand under each other
         Flow {
-            id: g; x: 18; y: 15; width: parent.width - 36; spacing: 15
-            readonly property int n: Math.max(2, Math.floor((width + 15) / 170))
-            readonly property real cell: (width - (n - 1) * 15) / n - 0.01
+            id: g; x: 24; y: 22; width: parent.width - 48; spacing: 20
+            readonly property int n: Math.max(2, Math.floor((width + 20) / 180))
+            readonly property real cell: (width - (n - 1) * 20) / n - 0.01
             onCellChanged: fit()
             onChildrenChanged: fit()
             Component.onCompleted: fit()

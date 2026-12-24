@@ -50,7 +50,7 @@ Rectangle {
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "14.2.0 α"
+    readonly property string versionText: "15.0.0 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
@@ -121,7 +121,8 @@ Rectangle {
         if (st.route === "tailscale") return "Tailscale"
         return st.route === "lan" ? tr("Локальная сеть") : "P2P"
     }
-    readonly property int sideW: watching ? 0 : 92
+    // 15.0: the menu is a dock at the bottom; the pages scroll behind it
+    readonly property int dockH: watching ? 0 : 104
     // 10.0: the native guest (no WebView2) when VeyraLink offers it
     property bool guesting: false
     // 10.2: the native owner (owner.go), stage 2 without WebView2
@@ -298,8 +299,8 @@ Rectangle {
     Rectangle {
         visible: pendingNotice.running && !hub.sessionUp && hub.section !== "friends"
         z: 15; width: Math.min(hub.width - 30, 365); height: 66; radius: 18
-        anchors { right: parent.right; bottom: parent.bottom; margins: 15 }
-        color: hub.paper
+        anchors { right: parent.right; top: parent.top; margins: 18 }
+        color: hub.sheet
         Btn { anchors.centerIn: parent; live: true; text: hub.en ? "New invitation · Open friends" : "Новое приглашение · К друзьям"; onClicked: { pendingNotice.stop(); hub.go("friends") } }
     }
     onFrChanged: {
@@ -330,6 +331,7 @@ Rectangle {
         try { src = veyra.running ? 2 : veyra.hasSource ? 1 : 0 } catch (e) {}
         chkCall({ op: "check-start", role: role, route: role === "owner" ? ownRoute : guestRoute, source: src, gpu: gpuPlayback })
     }
+    property bool checkAsked: false // 15.0: the start page shows the check once it was asked for (CheckPill.qml)
     Timer { interval: 250; repeat: true; running: hub.visible && hub.chk.running; onTriggered: hub.chkCall({ op: "check-state" }) }
     // 13.4: «Отчёт о проблеме» (report.go)
     property var rep: ({ busy: false, file: "", error: "" })
@@ -482,71 +484,88 @@ Rectangle {
     readonly property color accent: vyView && /^#[0-9a-f]{6}$/i.test(vyView.accent || "") ? vyView.accent : "#9af4c0"
     // the text on the accent
     readonly property color onAccent: 0.3 * accent.r + 0.59 * accent.g + 0.11 * accent.b > 0.5 ? "#07130d" : "#ffffff"
-    readonly property color violet: "#a99cff"
-    readonly property color violetInk: light ? "#5b4bd6" : "#b9aeff"
-    readonly property color warnInk: light ? "#935f00" : "#f2bd63"
-    readonly property color badInk: light ? "#c0392b" : "#ff9489"
-    readonly property color bg: light ? "#f1f3f5" : "#0b0c0f"
-    readonly property color ink: light ? "#14171b" : "#f4f5f7"
-    readonly property color dim: light ? "#646b76" : "#8d939d"
-    readonly property color sub: light ? "#3f4650" : "#c5c9d0"
-    readonly property color line: light ? "#e0e4e9" : "#2a2e35"
+    readonly property color violet: "#8f7bff"
+    readonly property color violetInk: light ? "#5b4bd6" : "#c0b6ff"
+    readonly property color warnInk: light ? "#935f00" : "#ffc861"
+    readonly property color badInk: light ? "#c5303c" : "#ff8f8a"
+    readonly property color bg: light ? "#f5f4f9" : "#09090d"
+    readonly property color ink: light ? "#12111a" : "#ffffff"
+    readonly property color sub: light ? "#3c3a49" : "#d9d8e2"
+    readonly property color dim: light ? "#67647a" : "#a3a1b1"
+    readonly property color line: light ? "#1f12111a" : "#26ffffff"
     readonly property color mint: accent
-    // surfaces from the lowest: a well, a card, what is raised on it, what lifts under the pointer
-    readonly property color well: light ? "#ebeef1" : "#0d0f12"
-    readonly property color paper: light ? "#ffffff" : "#15171c"
-    readonly property color raised: light ? "#eff1f4" : "#21252b"
-    readonly property color lift: light ? "#e3e7ec" : "#2c3138"
-    readonly property color hair: light ? "#e6e9ed" : "#23272d"
-    // Windows 11 has the variable Segoe; Windows 10 the plain one
-    readonly property var fonts: Qt.fontFamilies()
-    readonly property string face: fonts.indexOf("Segoe UI Variable Text") >= 0 ? "Segoe UI Variable Text" : "Segoe UI"
-    readonly property string display: fonts.indexOf("Segoe UI Variable Display") >= 0 ? "Segoe UI Variable Display" : "Segoe UI"
+    // 15.0: surfaces are glass: the light of the window (Aura.qml) shows through.
+    // "sheet" is the one that hides what is under it: the dock, a menu.
+    readonly property color well: light ? "#0f12111a" : "#52000000"
+    readonly property color paper: light ? "#d9ffffff" : "#14ffffff"
+    readonly property color raised: light ? "#1212111a" : "#1cffffff"
+    readonly property color lift: light ? "#2012111a" : "#30ffffff"
+    readonly property color hair: light ? "#1612111a" : "#17ffffff"
+    readonly property color sheet: light ? "#ffffff" : "#1f1d29"
+    // 15.0: two fonts of our own (fonts/, OFL), the same on every PC: Onest for
+    // the text, Unbounded for names, titles and numbers. Segoe until they load.
+    FontLoader { id: onest; source: "fonts/Onest-Regular.ttf" }
+    FontLoader { source: "fonts/Onest-Medium.ttf" }
+    FontLoader { source: "fonts/Onest-SemiBold.ttf" }
+    FontLoader { source: "fonts/Onest-Bold.ttf" }
+    FontLoader { id: unbounded; source: "fonts/Unbounded-SemiBold.ttf" }
+    readonly property string face: onest.status === FontLoader.Ready ? "Onest" : "Segoe UI"
+    readonly property string display: unbounded.status === FontLoader.Ready ? unbounded.name : "Segoe UI"
+    // a face (Avatar.qml): a colour and a shape from the name
+    readonly property var kins: [["#ffb08a", "#f2583c"], ["#ffd970", "#f39a1f"], ["#d9f27a", "#7cc22b"], ["#8df2b8", "#1fb878"], ["#84efe6", "#14a6b2"], ["#96d6ff", "#2f86ee"], ["#b2bbff", "#5e60ee"], ["#d6b3ff", "#9152ee"], ["#ffb0e0", "#e64aa2"], ["#ffa9b4", "#e43d60"]]
+    readonly property var shapes: [[0, 0], [6, 0.075], [8, 0.06], [4, 0.10], [0, 0.01], [3, 0.075], [12, 0.035], [5, 0.085]] // waves on the edge, how deep; the fifth is a soft square
+    function kinOf(name) {
+        if (!name) return { a: "#c3bbff", b: violet, lobes: 0, wave: 0, turn: 0 }
+        let h = 7
+        for (let i = 0; i < name.length; i++) h = (h * 33 + name.charCodeAt(i)) % 1000003
+        const c = kins[h % kins.length], f = shapes[Math.floor(h / 10) % shapes.length]
+        return { a: Qt.color(c[0]), b: Qt.color(c[1]), lobes: f[0], wave: f[1], turn: -Math.PI / 2 }
+    }
+    // the light of the window: the friend you look at or play with; amber and red say that something is wrong
+    property bool visiting: false // the last time you were at that friend's console
+    property string lookingAt: "" // the friend in the middle of the start page (FriendStage.qml)
+    readonly property bool wrong: sessionUp && !!(owning ? ow.error : gs.error)
+    readonly property color aura: sessionUp ? (wrong ? "#d8323c" : trouble ? "#e08a12" : partner ? kinOf(partner).b : liveNow ? accent : violet)
+        : section === "home" || section === "play" ? kinOf(section === "home" ? lookingAt : "").b
+        : section === "friends" ? kinOf(fr.me || "").b : menuAt === "pad" ? "#2f86ee" : "#5e60ee"
+    readonly property real auraPower: (section === "home" || section === "play") ? (sessionUp && !liveNow ? 0.8 : 1) : menuAt === "settings" ? 0.4 : 0.62
     // accent as text: darker on the light theme to stay readable
     readonly property color mintInk: light ? Qt.hsla(Math.max(0, accent.hslHue), 0.72, accent.hslHue > 0.5 && accent.hslHue < 0.95 ? 0.42 : 0.27, 1) : accent
     function tone(c) { return light ? Qt.darker(c, 1.9) : c }
-    readonly property bool slim: width - sideW < 820
-    readonly property bool narrow: width - sideW < 600
-    Sidebar {
-        id: side
-        visible: hub.sideW > 0
-        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
-        width: hub.sideW
-    }
+    readonly property bool slim: width < 860
+    readonly property bool narrow: width < 640
+    Aura { anchors.fill: parent; tone: hub.aura; power: hub.auraPower }
     Flickable {
         id: scroll
         anchors.fill: parent
-        anchors.leftMargin: hub.sideW
-        anchors.topMargin: 30
         contentWidth: width
-        contentHeight: Math.max(height, body.implicitHeight + 50)
+        contentHeight: Math.max(height, body.y + body.implicitHeight + hub.dockH + 12)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
+        TopLine { id: topLine; width: parent.width }
         ColumnLayout {
             id: body
             transform: Translate { id: bodyShift }
             ParallelAnimation {
                 id: pageIn
-                NumberAnimation { target: body; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
-                NumberAnimation { target: bodyShift; property: "y"; from: 14; to: 0; duration: 300; easing.type: Easing.OutCubic }
+                NumberAnimation { target: body; property: "opacity"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
+                NumberAnimation { target: bodyShift; property: "y"; from: 18; to: 0; duration: 340; easing.type: Easing.OutCubic }
             }
+            readonly property bool scene: hub.section === "home" && grid.known || hub.section === "play" && hub.sessionUp
             // settings are read line by line: a narrower column
-            width: Math.min(scroll.width - (hub.slim ? 36 : 72), hub.menuAt === "settings" || hub.menuAt === "pad" ? 880 : 1080)
+            width: Math.min(scroll.width - (hub.slim ? 36 : 80), scene ? 1240 : hub.menuAt === "settings" || hub.menuAt === "pad" ? 820 : 1040)
             x: Math.round((scroll.width - width) / 2)
-            y: 8
-            spacing: 16
-            RowLayout {
-                visible: !(hub.section === "play" && hub.sessionUp)
-                Layout.fillWidth: true
-                Layout.bottomMargin: 4
-                Layout.preferredHeight: 44
-                spacing: 12
-                IconBtn { objectName: "backRoles"; visible: hub.section === "play" && (hub.guesting || hub.owning); glyph: "left"; solid: true; tip: hub.tr("Назад"); onClicked: { hub.leaveRole(); hub.go("home") } }
-                LabelText { objectName: "sectionTitle"; Layout.fillWidth: true; text: hub.sectionTitle(); font.pixelSize: 30; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.8 }
-                InboxState { visible: hub.nativeGuest && hub.frLoaded && (hub.section === "home" || hub.section === "friends") }
+            y: topLine.height + (scene ? 0 : hub.slim ? 6 : 18)
+            spacing: 18
+            LabelText {
+                objectName: "sectionTitle"
+                visible: !body.scene
+                Layout.fillWidth: true; Layout.bottomMargin: 6
+                wrapMode: Text.Wrap; maximumLineCount: 2
+                text: hub.sectionTitle(); font.pixelSize: hub.narrow ? 28 : 40; font.family: hub.display; font.weight: Font.DemiBold; font.letterSpacing: -1.2; lineHeight: 1.05
             }
-            SubTabs { visible: pages.length > 0; pages: hub.subPages; Layout.fillWidth: true; Layout.bottomMargin: 6 }
+            SubTabs { visible: pages.length > 0; pages: hub.subPages; Layout.fillWidth: true; Layout.bottomMargin: 8 }
             // 11.3: a friend calls, or asks to be added by code
             CallBanner { Layout.fillWidth: true }
             UpdateBar { }
@@ -559,24 +578,36 @@ Rectangle {
                 Layout.fillWidth: true; Layout.preferredHeight: visible ? implicitHeight : 0
                 kind: "bad"; title: hub.trGo(st.error || "")
             }
-            Hero { id: hero; visible: hub.section === "play" && hub.sessionUp }
+            Hero { id: hero; visible: hub.section === "play" && hub.sessionUp; tall: scroll.height - topLine.height - hub.dockH - 6 }
             LiveChart { objectName: "liveTiles"; visible: hub.section === "play" && hub.liveNow }
-            // 14.0: the start: the friend in the middle, the two doors for a new
-            // one and the check beside them
+            // 15.0: the start is one scene: the friend in the middle; the other
+            // ways in stand quietly under them, or large while there are no friends
             GridLayout {
+                id: grid
                 objectName: "chooseGrid"
-                // the stage takes the height the window has
-                readonly property real tall: Math.max(478, Math.min(600, scroll.height - 150))
                 readonly property bool known: hub.nativeGuest && (hub.fr.list || []).some(f => !f.blocked)
+                readonly property bool calm: known && hub.section === "home"
                 visible: hub.section === "home" || (hub.section === "play" && !hub.guesting && !hub.owning)
                 Layout.fillWidth: true
-                columns: body.width < 760 ? 1 : 2
+                columns: calm ? 1 : body.width < 760 ? 1 : 2
                 columnSpacing: 16; rowSpacing: 16
-                FriendStage { objectName: "friendStage"; visible: parent.known; Layout.fillHeight: parent.columns > 1; Layout.rowSpan: parent.columns > 1 && parent.known ? 3 : 1; Layout.preferredHeight: parent.columns > 1 ? parent.tall : 478 }
-                RoleTile { objectName: "chooseHost"; host: true; slim: parent.known; Layout.fillHeight: parent.known && parent.columns > 1; text: hub.tr("Позвать по коду"); hint: hub.tr("Консоль у вас: друг увидит игру и сможет взять геймпад."); enabled: hub.nativeGuest; onClicked: hub.startOwner() }
-                RoleTile { objectName: "chooseGuest"; host: false; slim: parent.known; Layout.fillHeight: parent.known && parent.columns > 1; text: hub.tr("У меня есть код"); hint: hub.tr("Консоль у друга: играйте на ней со своего ПК."); enabled: hub.nativeGuest; onClicked: hub.startGuest() }
-                CheckCard { brief: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; Layout.fillHeight: parent.known && parent.columns > 1 }
+                FriendStage { id: friendStage; objectName: "friendStage"; visible: parent.calm; tall: scroll.height - topLine.height - hub.dockH - 76 - (hub.summary || hub.up.latest ? 90 : 0) }
+                Flow {
+                    id: ways
+                    visible: parent.calm
+                    Layout.alignment: Qt.AlignHCenter
+                    readonly property real natural: { let n = -8; for (let i = 0; i < children.length; i++) if (children[i].visible) n += children[i].width + 8; return n }
+                    Layout.preferredWidth: Math.min(body.width, Math.ceil(natural) + 1)
+                    spacing: 8
+                    Btn { objectName: visible ? "chooseHost" : ""; glyph: "cast"; text: hub.tr("Позвать по коду"); onClicked: hub.startOwner() }
+                    Btn { objectName: visible ? "chooseGuest" : ""; glyph: "keys"; text: hub.tr("У меня есть код"); onClicked: hub.startGuest() }
+                    Btn { objectName: "stageAdd"; glyph: "plus"; text: hub.tr("Добавить друга"); onClicked: hub.go("friends") }
+                    CheckPill { }
+                }
+                RoleTile { objectName: visible ? "chooseHost" : ""; visible: !parent.calm; host: true; text: hub.tr("Позвать по коду"); hint: hub.tr("Консоль у вас: друг увидит игру и сможет взять геймпад."); enabled: hub.nativeGuest; onClicked: hub.startOwner() }
+                RoleTile { objectName: visible ? "chooseGuest" : ""; visible: !parent.calm; host: false; text: hub.tr("У меня есть код"); hint: hub.tr("Консоль у друга: играйте на ней со своего ПК."); enabled: hub.nativeGuest; onClicked: hub.startGuest() }
                 AddFriend { visible: hub.nativeGuest && !parent.known; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop }
+                CheckCard { brief: true; Layout.columnSpan: parent.known ? parent.columns : 1; visible: !parent.calm || hub.chk.running || hub.checkAsked; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; Layout.maximumWidth: parent.calm ? 620 : 10000 }
             }
             FriendsPage { visible: hub.nativeGuest && hub.section === "friends"; Layout.fillWidth: true }
             GuestPanel { visible: hub.section === "play" && hub.guesting; Layout.fillWidth: true }
@@ -590,5 +621,6 @@ Rectangle {
             UpdatesPage { visible: hub.section === "updates"; Layout.fillWidth: true }
         }
     }
+    MenuDock { id: side; visible: hub.dockH > 0; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } }
     Stage { id: stage }
 }
