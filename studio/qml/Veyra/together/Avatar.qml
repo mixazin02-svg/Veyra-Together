@@ -69,37 +69,10 @@ Item {
             g.fillStyle = d; g.fillRect(0, 0, s, s); g.restore()
         }
     }
-    // the eyes: two bars; closed they lie down
-    Item {
-        id: eyes
-        property real lid: 1 // 1 open, 0 shut
-        readonly property real open: av.asleep || av.quiet ? 0 : lid
-        readonly property real ew: av.size * (0.10 + 0.055 * (1 - open))
-        readonly property real eh: av.size * (0.035 + 0.175 * open)
+    Eyes {
+        size: av.size; shut: av.asleep || av.quiet; happy: av.happy; still: av.still
         x: av.size * (0.5 + 0.075 * av.look); y: av.size * (av.asleep ? 0.5 : 0.455)
         Behavior on x { enabled: hub.motion; NumberAnimation { duration: 420; easing.type: Easing.OutBack } }
-        Repeater {
-            model: 2
-            Rectangle { width: eyes.ew; height: eyes.eh; radius: Math.min(width, height) / 2; color: "#15131f"; x: (index ? 1 : -1) * av.size * 0.13 - width / 2; y: -height / 2 }
-        }
-        SequentialAnimation {
-            id: blink
-            NumberAnimation { target: eyes; property: "lid"; to: 0; duration: 70 }
-            NumberAnimation { target: eyes; property: "lid"; to: 1; duration: 130; easing.type: Easing.OutQuad }
-        }
-        Timer { interval: 2600 + Math.random() * 4200; repeat: true; running: av.visible && av.size >= 44 && !av.asleep && !av.still && hub.ambient; onTriggered: { interval = 2600 + Math.random() * 4200; blink.restart() } }
-    }
-    Canvas {
-        id: mouth
-        visible: av.happy && !av.asleep && !av.quiet && av.size >= 44
-        width: av.size * 0.26; height: av.size * 0.16
-        x: eyes.x - width / 2; y: av.size * 0.6
-        onWidthChanged: requestPaint()
-        onPaint: {
-            const g = getContext("2d"); g.reset()
-            g.beginPath(); g.moveTo(width * 0.08, height * 0.12); g.bezierCurveTo(width * 0.18, height * 1.12, width * 0.82, height * 1.12, width * 0.92, height * 0.12)
-            g.closePath(); g.fillStyle = "#15131f"; g.fill()
-        }
     }
     Rectangle {
         visible: av.dot.a > 0

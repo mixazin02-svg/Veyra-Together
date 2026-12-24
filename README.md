@@ -1,4 +1,4 @@
-# Veyra Together · 15.0.0 Alpha
+# Veyra Together · 15.0.1 Alpha
 
 ![Главный экран](studio/home.png)
 

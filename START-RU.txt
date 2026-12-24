@@ -1,4 +1,4 @@
-Veyra Together 15.0.0 Alpha · Windows x64 · Veyra 2.2.6 NVIDIA
+Veyra Together 15.0.1 Alpha · Windows x64 · Veyra 2.2.6 NVIDIA
 
 Одна Veyra и одна консоль на двоих: владелец показывает игру, друг смотрит её
 на своём ПК и играет своим геймпадом. Программа у обоих одна и та же.
