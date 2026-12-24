@@ -1,8 +1,8 @@
 #include <winver.h>
 1 ICON "together.ico"
 1 VERSIONINFO
-FILEVERSION 14,2,0,1
-PRODUCTVERSION 14,2,0,1
+FILEVERSION 15,0,0,1
+PRODUCTVERSION 15,0,0,1
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -14,8 +14,8 @@ BEGIN
       VALUE "ProductName", "Veyra Together"
       VALUE "InternalName", "VTBell"
       VALUE "OriginalFilename", "VTBell.exe"
-      VALUE "FileVersion", "14.2.0"
-      VALUE "ProductVersion", "14.2.0"
+      VALUE "FileVersion", "15.0.0"
+      VALUE "ProductVersion", "15.0.0"
       VALUE "LegalCopyright", "GPL-3.0-only"
     END
   END

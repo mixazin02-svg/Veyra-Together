@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const togetherVersion = "14.2.0-alpha.1"
+const togetherVersion = "15.0.0-alpha.1"
 
 const releasesAPI = "https://api.github.com/repos/mixazin02-svg/Veyra-Together/releases?per_page=8"
 const releasesPage = "https://github.com/mixazin02-svg/Veyra-Together/releases"
