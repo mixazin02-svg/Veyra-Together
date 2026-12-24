@@ -93,7 +93,7 @@ probe=b'''
             root.studioAction.trigger()
             // 15.0: the fonts come with the package: what Windows really draws with
             for (const f of [[shell.face, Font.Normal], [shell.face, Font.DemiBold], [shell.face, Font.Bold], [shell.display, Font.DemiBold]]) {
-                const t = Qt.createQmlObject("import QtQuick; Text { text: 'Жё' }", shell)
+                const t = Qt.createQmlObject("import QtQuick; Text { text: 'Ag' }", shell)
                 t.font.family = f[0]
                 t.font.weight = f[1]
                 console.warn("Together probe font " + f[0] + " " + f[1] + ": " + t.fontInfo.family + ", " + t.fontInfo.styleName + ", " + t.fontInfo.weight)
