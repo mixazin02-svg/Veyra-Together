@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 14.2: the menu over the game for the gamepad (padmenu.go decides everything,
-// this only draws it): plates one under another, the chosen one is white, the
-// others glass; the game behind takes the friend's colour. The mouse works too.
+// this only draws it): lines one under another, the chosen one is light; on
+// top the wire to the friend. The mouse works too.
 import QtQuick
 import QtQuick.Window
 import ".."
@@ -61,7 +61,7 @@ Window {
         return ""
     }
     readonly property var glyphs: ({ ask: "pad", volume: "sound", quality: "sliders", hud: "diag", end: "x" })
-    Rectangle { anchors.fill: parent; color: "#d908080d"; opacity: menu.show; Aura { anchors.fill: parent; dark: true; tone: menu.show > 0 ? hub.aura : "transparent"; power: 0.8 } MouseArea { anchors.fill: parent; onClicked: if (menu.up) menu.read({ op: "menu-toggle" }) } }
+    Rectangle { anchors.fill: parent; color: "#ee111016"; opacity: menu.show; MouseArea { anchors.fill: parent; onClicked: if (menu.up) menu.read({ op: "menu-toggle" }) } }
     Column {
         id: col
         anchors.centerIn: parent
@@ -70,8 +70,19 @@ Window {
         spacing: 10
         Column {
             visible: menu.height >= 690
-            width: parent.width; bottomPadding: 14; spacing: 8
-            Avatar { anchors.horizontalCenter: parent.horizontalCenter; size: 104; name: hub.partner; unknown: !hub.partner; happy: true }
+            width: parent.width; bottomPadding: 14; spacing: 10
+            Item {
+                width: parent.width; height: 92
+                // the wire to the friend, from the edge of the screen
+                Cable {
+                    readonly property real off: (menu.width - col.width) / 2
+                    x: -off; y: -40; width: menu.width / 2; height: 190; visible: menu.show > 0
+                    thick: 20; edge: "#08070b"; pin: "#d9d6cd"; shaded: false; a: hub.wireA; b: hub.wireB; kind: hub.kinOf(hub.partner).kind
+                    way: [-40, 120, 0.4 * width, 180, 0.55 * width, 86, width - 38, 86]
+                    out: hub.wrong ? 1 : 0; flow: hub.armedNow ? 2 : -1
+                }
+                Socket { anchors.horizontalCenter: parent.horizontalCenter; size: 92; name: hub.partner; unknown: !hub.partner; edge: "#f6f3ea"; back: "#111016" }
+            }
             Text { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, parent.width); elide: Text.ElideRight; text: hub.partner || hub.tr("Друг"); font.family: hub.display; font.pixelSize: 30; font.weight: Font.DemiBold; font.letterSpacing: -0.9; color: "#ffffff" }
         }
         Repeater {
@@ -87,8 +98,8 @@ Window {
                 width: col.width; height: 74
                 Rectangle {
                     id: plate
-                    anchors.fill: parent; radius: 37
-                    color: row.on ? "#ffffff" : "#24ffffff"
+                    anchors.fill: parent; radius: 24
+                    color: row.on ? "#f6f3ea" : "#1c1b23"; border.width: 2.5; border.color: row.on ? "#f6f3ea" : "#55f6f3ea"
                     scale: row.on ? 1.04 : 1
                     Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
                     Behavior on color { enabled: hub.motion; ColorAnimation { duration: 110 } }
@@ -96,7 +107,7 @@ Window {
                     Item {
                         visible: row.end && row.on && menu.m.hold > 0
                         width: parent.width * menu.m.hold; height: parent.height; clip: true
-                        Rectangle { width: plate.width; height: plate.height; radius: 37; color: "#ff8f8a" }
+                        Rectangle { width: plate.width; height: plate.height; radius: 24; color: "#ff8f8a" }
                     }
                     readonly property color ink: row.on ? "#12111a" : row.end ? "#ffa19c" : "#ffffff"
                     readonly property color quiet: row.on ? "#5b586b" : "#c9c7d6"

@@ -13,7 +13,7 @@ ColumnLayout {
     spacing: 10
     readonly property var calls: hub.fr.calls || []
     readonly property var requests: hub.fr.requests || []
-    // 14.0: on the start page the friend who calls stands in the middle already
+    // 14.0: on the start page the wire already goes to the friend who calls
     readonly property bool staged: hub.section === "home" && calls.length < 2
     visible: hub.nativeGuest && !hub.sessionUp && (!staged && calls.length > 0 || requests.length > 0)
     Repeater {
@@ -22,10 +22,9 @@ ColumnLayout {
             id: bar
             objectName: "callBar"
             Layout.fillWidth: true
-            Layout.preferredHeight: 112
-            radius: 42
+            Layout.preferredHeight: 108
             visible: !cb.staged
-            wash: hub.mint; washed: hub.light ? 0.4 : 0.24
+            wash: hub.mint; washed: hub.light ? 0.5 : 0.24
             readonly property bool host: modelData.kind === "host"
             opacity: 0
             transform: Translate { id: drop; y: -10 }
@@ -40,7 +39,7 @@ ColumnLayout {
             }
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 24; spacing: 22
-                Avatar { size: 72; name: modelData.name || "?"; ring: true; happy: true; look: 0.8 }
+                Socket { size: 72; name: modelData.name || "?"; ring: true }
                 Column {
                     Layout.fillWidth: true
                     spacing: 2
@@ -70,11 +69,10 @@ ColumnLayout {
             objectName: "requestBar"
             Layout.fillWidth: true
             Layout.preferredHeight: 92
-            radius: 42
-            wash: hub.violet; washed: hub.light ? 0.24 : 0.3
+            wash: hub.violet; washed: hub.light ? 0.14 : 0.26
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 20; spacing: 18
-                Avatar { size: 56; name: modelData.name || "?"; look: 0.8 }
+                Socket { size: 56; name: modelData.name || "?" }
                 LabelText {
                     Layout.fillWidth: true; elide: Text.ElideRight; font.weight: Font.DemiBold; font.pixelSize: 17; wrapMode: Text.Wrap; maximumLineCount: 2
                     text: "«" + modelData.name + "» " + hub.tr("хочет добавить вас в друзья")

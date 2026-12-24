@@ -10,7 +10,7 @@ import ".."
 GridLayout {
     id: op
     columns: hub.slim ? 1 : 2
-    columnSpacing: 18; rowSpacing: 18
+    columnSpacing: 44; rowSpacing: 18
     readonly property bool running: ["starting", "live", "resuming"].indexOf(hub.ow.phase) >= 0
     ColumnLayout {
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop

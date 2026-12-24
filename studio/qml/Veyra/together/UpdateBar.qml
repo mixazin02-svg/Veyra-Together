@@ -11,8 +11,7 @@ Card {
     visible: hub.section === "home" && !hub.guestLive && (phase === "ready" || hub.upBusy || !!hub.up.latest)
     Layout.fillWidth: true
     Layout.preferredHeight: 82
-    radius: 41
-    wash: hub.violet; washed: hub.light ? 0.16 : 0.3
+    wash: hub.violet; washed: hub.light ? 0.13 : 0.26
     RowLayout {
         anchors.fill: parent; anchors.leftMargin: 28; anchors.rightMargin: 15; spacing: 18
         Item {
@@ -66,16 +65,16 @@ Card {
             }
             Rectangle {
                 visible: updateBar.phase === "downloading"
-                width: parent.width; height: 6; radius: 3; color: hub.raised
+                width: parent.width; height: 12; radius: 6; color: hub.paper; border.width: 2; border.color: hub.edge
                 Rectangle {
                     id: fill
-                    height: 6; radius: 3; color: hub.ink; clip: true
-                    width: hub.up.state.total ? parent.width * hub.up.state.got / hub.up.state.total : 0
+                    height: 12; radius: 6; color: hub.kinOf("").b; border.width: 2; border.color: hub.edge; clip: true
+                    width: hub.up.state.total ? Math.max(12, parent.width * hub.up.state.got / hub.up.state.total) : 0
                     Behavior on width { enabled: hub.motion; NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
                     // 11.2: a glint runs along the filled part
                     Rectangle {
                         id: glint
-                        width: 46; height: 6; x: -width
+                        width: 46; height: 8; y: 2; x: -width
                         gradient: Gradient {
                             orientation: Gradient.Horizontal
                             GradientStop { position: 0; color: "#00ffffff" }

@@ -16,8 +16,9 @@ Rectangle {
     width: parent ? parent.width : 0
     height: visible ? body.implicitHeight + 36 : 0
     implicitHeight: body.implicitHeight + 36
-    radius: 26
-    color: Qt.rgba(tone.r, tone.g, tone.b, hub.light ? 0.14 : 0.19)
+    radius: 22
+    color: Qt.tint(hub.bg, Qt.rgba(tone.r, tone.g, tone.b, hub.light ? 0.12 : 0.14))
+    border.width: 2.5; border.color: tone
     NavIcon { x: 20; y: 18; width: 22; height: 22; name: nt.kind === "good" ? "check" : nt.kind === "info" ? "info" : "warn"; color: nt.tone }
     Column {
         id: body

@@ -16,7 +16,6 @@ Item {
             visible: !tl.inside
             width: 30; height: 30; anchors.verticalCenter: parent.verticalCenter
             readonly property color c: hub.ink
-            readonly property color d: hub.kinOf(hub.lookingAt).b
             onCChanged: requestPaint()
             onPaint: {
                 const g = getContext("2d")
@@ -50,7 +49,7 @@ Item {
                 LabelText { id: name; anchors.right: parent.right; width: Math.min(implicitWidth, 200); text: hub.fr.me || hub.tr("Вы"); font.pixelSize: 14; font.weight: Font.DemiBold }
                 InboxState { id: box; anchors.right: parent.right; visible: hub.frLoaded }
             }
-            Avatar { id: face; anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter } size: 38; name: hub.fr.me || "V"; asleep: hub.frLoaded && !hub.fr.online }
+            Socket { id: face; anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter } size: 40; name: hub.fr.me || "V"; asleep: hub.frLoaded && !hub.fr.online }
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
     }

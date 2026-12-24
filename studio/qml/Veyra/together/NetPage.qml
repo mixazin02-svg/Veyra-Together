@@ -6,7 +6,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import ".."
 // 11.0: "Сеть": the route of the next session and TURN. 14.0: one line per way
-// with what it is for, instead of a paragraph about all four. 15.0: four tiles.
+// with what it is for, instead of a paragraph about all four. 16.0: the chosen line is ink.
 ColumnLayout {
     id: np
     spacing: 36
@@ -14,10 +14,9 @@ ColumnLayout {
     SetGroup {
         objectName: "netRoute"
         title: hub.tr("Как соединяться")
-        Grid {
+        Column {
             id: ways
-            width: parent.width; spacing: 12; columns: width > 560 ? 2 : 1
-            readonly property real cell: Math.floor((width - (columns - 1) * spacing) / columns)
+            width: parent.width; spacing: 4
             Repeater {
                 model: [
                     { v: "auto", i: "net", t: hub.tr("Интернет"), n: hub.tr("Напрямую между ПК. Подходит почти всегда; Tailscale выбирается сам, если он включён у обоих.") },
@@ -30,23 +29,23 @@ ColumnLayout {
                     readonly property bool on: np.route === modelData.v
                     readonly property color said: on ? hub.bg : hub.ink
                     objectName: "route-" + modelData.v
-                    width: ways.cell; height: ways.columns > 1 ? 178 : words.implicitHeight + 44
+                    width: ways.width; height: words.implicitHeight + 32
                     hoverEnabled: true
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData.t
                     Accessible.checked: on
                     onClicked: { hub.ownRoute = modelData.v; hub.guestRoute = modelData.v }
-                    background: Rectangle { radius: 26; color: way.on ? hub.ink : way.hovered ? hub.lift : hub.raised; border.width: way.visualFocus ? 3 : 0; border.color: hub.mintInk; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
+                    background: Rectangle { x: -18; width: way.width + 36; radius: 22; color: way.on ? hub.ink : way.hovered ? hub.raised : "transparent"; border.width: way.visualFocus ? 3 : 0; border.color: hub.mintInk; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
                     contentItem: Item {
-                        NavIcon { visible: ways.columns > 1; x: 22; y: 22; width: 30; height: 30; name: modelData.i; color: way.said }
-                        NavIcon { visible: way.on; anchors { right: parent.right; top: parent.top; margins: 22 } width: 24; height: 24; name: "check"; color: way.said }
+                        NavIcon { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 28; height: 28; name: modelData.i; color: way.said }
                         Column {
                             id: words
-                            x: 22; width: parent.width - 44; spacing: 5
-                            y: ways.columns > 1 ? parent.height - height - 20 : 22
-                            LabelText { width: parent.width - (ways.columns > 1 ? 0 : 34); text: modelData.t; font.pixelSize: 18; font.weight: Font.DemiBold; color: way.said }
-                            LabelText { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 4; text: modelData.n; color: way.said; opacity: 0.72; font.pixelSize: 14; lineHeight: 1.12 }
+                            x: 50; width: parent.width - 50 - 66; spacing: 3; anchors.verticalCenter: parent.verticalCenter
+                            LabelText { width: parent.width; text: modelData.t; font.pixelSize: 19; font.weight: Font.DemiBold; color: way.said }
+                            LabelText { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 4; text: modelData.n; color: way.said; opacity: 0.74; font.pixelSize: 15; lineHeight: 1.12 }
                         }
+                        // the socket the wire goes into
+                        Socket { anchors { right: parent.right; verticalCenter: parent.verticalCenter } size: 40; kind: 0; tone: hub.kinOf("").b; asleep: !way.on; edge: way.on ? hub.bg : hub.edge }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                 }

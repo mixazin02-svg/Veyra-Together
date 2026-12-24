@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// 14.2: "Дай поиграть" over the game (ask.go). A circle with the friend's
-// face comes in from the top edge and opens into a line: who asks, and the
+// 14.2: "Дай поиграть" over the game (ask.go). The friend's socket
+// comes in from the top edge and opens into a line: who asks, and the
 // two answers. The same line tells both sides when the gamepad changes hands.
 // A window of its own: the video of a guest is one, and the owner may be in
 // Veyra's own full screen, where the Together page is hidden.
@@ -93,11 +93,11 @@ Window {
         width: 80 + (toast.width - 80) * toast.open
         height: 80 + (toast.tall - 80) * toast.open
         radius: Math.min(height / 2, 40)
-        color: "#f70a0a0f"; border.width: toast.bad ? 2 : 0; border.color: "#ff8f8a"
+        color: "#f714131a"; border.width: 3; border.color: toast.bad ? "#ff8f8a" : "#f6f3ea"
         clip: true
-        Avatar {
+        Socket {
             id: face
-            x: 11; y: 11; size: 58; name: toast.who; unknown: !toast.who; happy: toast.asks || ["given", "mine"].indexOf(toast.mode) >= 0; look: toast.open > 0.5 ? 0.8 : 0
+            x: 13; y: 13; size: 54; name: toast.who; unknown: !toast.who; edge: "#f6f3ea"; back: "#14131a"
             ring: toast.asks || toast.mode === "wait"
         }
         Column {

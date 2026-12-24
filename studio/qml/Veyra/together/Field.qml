@@ -13,8 +13,8 @@ TextField {
     placeholderTextColor: hub.light ? "#8b889b" : "#8a8899"
     selectionColor: hub.accent; selectedTextColor: hub.onAccent
     background: Rectangle {
-        radius: height / 2; color: hub.light ? hub.raised : hub.well
-        border.width: f.activeFocus ? 2 : 0; border.color: hub.ink
+        radius: height / 2; color: hub.paper
+        border.width: f.activeFocus ? 3.5 : 2.5; border.color: hub.edge
     }
     leftPadding: 24; rightPadding: 24
 }

@@ -20,6 +20,6 @@ ScrollView {
         font.family: "Consolas"; font.pixelSize: 13; leftPadding: 20; rightPadding: 20; topPadding: 15
         color: hub.ink
         placeholderTextColor: hub.light ? "#8b889b" : "#8a8899"
-        background: Rectangle { radius: 22; color: hub.light ? hub.raised : hub.well; border.width: area.activeFocus ? 2 : 0; border.color: hub.ink }
+        background: Rectangle { radius: 22; color: hub.paper; border.width: area.activeFocus ? 3.5 : 2.5; border.color: hub.edge }
     }
 }

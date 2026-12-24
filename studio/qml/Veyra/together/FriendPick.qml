@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 13.4: a friend chosen by one press: call them, or join them (FriendsPage.qml
-// has the rest: favourites, blocking, deleting). 15.0: faces in a row.
+// has the rest: favourites, blocking, deleting). 15.0: in a row; 16.0: sockets.
 import QtQuick
 import QtQuick.Controls
 import ".."
@@ -26,13 +26,13 @@ Flow {
             Accessible.name: (fp.host ? hub.tr("Позвать") : hub.tr("Подключиться")) + " " + modelData.name
             onClicked: fp.host ? hub.friendShow(modelData.id) : hub.friendJoin(modelData.id)
             background: Rectangle {
-                radius: 30; color: one.waits ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.35 : 0.2) : one.hovered ? hub.raised : Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0)
+                radius: 22; color: one.waits ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.35 : 0.2) : one.hovered ? hub.raised : Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0)
                 border.width: one.visualFocus ? 2 : 0; border.color: hub.mintInk
                 Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } }
             }
             contentItem: Item {
-                Avatar {
-                    anchors.horizontalCenter: parent.horizontalCenter; y: 12; size: 76; name: modelData.name; ring: one.waits; happy: one.waits || one.hovered; dot: hub.friendDot(modelData)
+                Socket {
+                    anchors.horizontalCenter: parent.horizontalCenter; y: 14; size: 70; name: modelData.name; ring: one.waits; dot: hub.friendDot(modelData)
                     asleep: !one.hovered && !one.waits && !hub.friendHere(modelData)
                     scale: one.hovered && hub.motion ? 1.07 : 1
                     Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 260; easing.type: Easing.OutBack } }

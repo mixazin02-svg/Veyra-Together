@@ -17,9 +17,26 @@ Rectangle {
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; bottomMargin: bar.shown ? 76 : 8 }
         onWidthChanged: Qt.callLater(hub.sendView)
         onHeightChanged: Qt.callLater(hub.sendView)
+        // the picture is on its way: the wire from the edge feels for the friend's socket
+        Cable {
+            visible: stage.visible
+            y: wait.y - 40; width: parent.width / 2; height: 300 // not the whole screen: it is painted while the video starts
+            readonly property real m: 100
+            thick: 22; edge: "#050508"; pin: "#d9d6cd"; shaded: false; a: hub.wireA; b: hub.wireB; kind: hub.kinOf(hub.partner).kind
+            way: [-50, m + 120, width * 0.32, m + 160, width * 0.60, m, width - 52, m]
+            out: feel
+            property real feel: 1
+            SequentialAnimation on feel {
+                running: stage.visible && hub.motion && !hub.gs.frames; loops: Animation.Infinite
+                NumberAnimation { to: 0.3; duration: 420; easing.type: Easing.InOutQuad }
+                NumberAnimation { to: 1; duration: 520; easing.type: Easing.InOutQuad }
+                PauseAnimation { duration: 900 }
+            }
+        }
         Column {
+            id: wait
             anchors.centerIn: parent; spacing: 20
-            Avatar { anchors.horizontalCenter: parent.horizontalCenter; size: 120; name: hub.partner; unknown: !hub.partner; ring: stage.visible; look: 0 }
+            Socket { anchors.horizontalCenter: parent.horizontalCenter; size: 120; name: hub.partner; unknown: !hub.partner; ring: stage.visible; edge: "#f6f3ea"; back: "#050508" }
             Spinner { anchors.horizontalCenter: parent.horizontalCenter; on: stage.visible; size: 44; color: "#ffffff" }
             LabelText { anchors.horizontalCenter: parent.horizontalCenter; text: hub.tr("ждём кадры"); color: "#d9d8e2"; font.pixelSize: 18; font.weight: Font.Medium }
         }
@@ -37,7 +54,7 @@ Rectangle {
         height: shown ? 76 : 8
         Behavior on height { enabled: hub.motion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         clip: true
-        color: hub.light ? "#ffffff" : "#0d0c13"
+        color: hub.bg
         HoverHandler {
             id: barHover
             onHoveredChanged: if (hovered) { bar.peek = true; peekOff.stop() } else peekOff.restart()
@@ -58,13 +75,13 @@ Rectangle {
             // who holds the gamepad
             Rectangle {
                 implicitWidth: bar.tight && hub.gs.canAsk ? 48 : who.implicitWidth + 26; implicitHeight: 48; radius: 24
-                color: hub.gs.armed ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.4 : 0.2) : hub.raised
+                color: hub.gs.armed ? hub.mint : hub.paper; border.width: 2.5; border.color: hub.edge
                 Row {
                     id: who
                     x: 6; anchors.verticalCenter: parent.verticalCenter; spacing: 10
-                    // the face of the one who plays now
-                    Avatar { size: 36; name: hub.gs.armed ? hub.fr.me || "V" : hub.partner; unknown: !hub.gs.armed && !hub.partner; happy: true; anchors.verticalCenter: parent.verticalCenter }
-                    LabelText { visible: !bar.tight || !hub.gs.canAsk; anchors.verticalCenter: parent.verticalCenter; text: hub.gs.armed ? hub.tr("Вы управляете") : hub.tr("Играет владелец"); font.pixelSize: 15; font.weight: Font.DemiBold; color: hub.gs.armed ? hub.mintInk : hub.ink }
+                    // the one who plays now
+                    Socket { size: 36; name: hub.gs.armed ? hub.fr.me || "V" : hub.partner; unknown: !hub.gs.armed && !hub.partner; anchors.verticalCenter: parent.verticalCenter }
+                    LabelText { visible: !bar.tight || !hub.gs.canAsk; anchors.verticalCenter: parent.verticalCenter; text: hub.gs.armed ? hub.tr("Вы управляете") : hub.tr("Играет владелец"); font.pixelSize: 15; font.weight: Font.DemiBold; color: hub.gs.armed ? hub.onAccent : hub.ink }
                 }
             }
             // 14.2: "Дай поиграть" (ask.go)

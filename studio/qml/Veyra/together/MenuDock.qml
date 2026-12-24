@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 15.0: the menu: a dock at the bottom with four entries, the same on every
-// page. A running game sits beside them, one press away.
+// page. A running game sits beside them, one press away. 16.0: a power strip
+// of ink; the open entry is the key that is pressed.
 import QtQuick
 import QtQuick.Controls
 import ".."
@@ -9,6 +10,8 @@ Item {
     objectName: "togetherSide"
     height: hub.dockH
     readonly property bool wordy: hub.width >= 720
+    readonly property color strip: hub.light ? "#14131a" : "#24222c"
+    readonly property color key: "#f6f3ea"
     // the page leaves softly under the dock
     Rectangle {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 132
@@ -24,8 +27,7 @@ Item {
         Rectangle {
             id: plate
             width: list.width + 12; height: 60; radius: 30
-            color: hub.sheet
-            BorderImage { z: -1; visible: hub.light; opacity: 0.8; anchors.fill: parent; anchors.margins: -48; border { left: 48; top: 48; right: 48; bottom: 48 } source: "shadow.png" }
+            color: dock.strip; border.width: 2.5; border.color: hub.edge
             // 11.2: one highlight that travels to the chosen entry
             Rectangle {
                 id: pill
@@ -33,7 +35,7 @@ Item {
                 readonly property Item target: at >= 0 && navRep.count > at ? navRep.itemAt(at) : null
                 visible: !!target
                 x: target ? list.x + target.x : 0; y: 6; width: target ? target.width : 0; height: 48; radius: 24
-                color: hub.ink
+                color: dock.key
                 Behavior on x { enabled: hub.motion && pill.visible; NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 0.9 } }
                 Behavior on width { enabled: hub.motion && pill.visible; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
             }
@@ -56,13 +58,13 @@ Item {
                         Keys.onRightPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
                         Keys.onLeftPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
                         Keys.onReturnPressed: clicked()
-                        background: Rectangle { radius: 24; color: !item.current && item.hovered ? hub.raised : "transparent"; border.width: item.visualFocus ? 2 : 0; border.color: hub.mintInk }
+                        background: Rectangle { radius: 24; color: !item.current && item.hovered ? "#26f6f3ea" : "transparent"; border.width: item.visualFocus ? 2 : 0; border.color: hub.mintInk }
                         contentItem: Item {
                             NavIcon {
                                 id: face
                                 name: ({ home: "play" })[modelData.k] || modelData.k; width: 21; height: 21
                                 x: item.said ? 18 : (parent.width - width) / 2; anchors.verticalCenter: parent.verticalCenter
-                                color: item.current ? hub.bg : item.hovered ? hub.ink : hub.sub
+                                color: item.current ? "#14131a" : item.hovered ? "#ffffff" : "#d2cfc8"
                                 SequentialAnimation on scale {
                                     running: false; id: nudge
                                     NumberAnimation { to: 1.18; duration: 110; easing.type: Easing.OutQuad }
@@ -71,7 +73,7 @@ Item {
                             }
                             LabelText { id: word; visible: item.said; x: face.x + face.width + 9; anchors.verticalCenter: parent.verticalCenter; text: hub.tr(modelData.t); font.pixelSize: 15; font.weight: Font.DemiBold; color: face.color }
                             // a friend request or a new version
-                            Rectangle { visible: modelData.k !== "home" && hub.sectionMark(modelData.k); x: face.x + 14; y: face.y - 3; width: 10; height: 10; radius: 5; color: hub.mintInk; border.width: 2; border.color: item.current ? hub.ink : hub.sheet }
+                            Rectangle { visible: modelData.k !== "home" && hub.sectionMark(modelData.k); x: face.x + 14; y: face.y - 3; width: 10; height: 10; radius: 5; color: hub.kinOf("").b; border.width: 2; border.color: item.current ? dock.key : dock.strip }
                         }
                         onCurrentChanged: if (current && hub.motion) nudge.restart()
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -89,9 +91,9 @@ Item {
             Accessible.name: hub.tr("Вернуться к игре")
             ToolTip.visible: hovered; ToolTip.delay: 300; ToolTip.text: hub.tr("Вернуться к игре")
             onClicked: hub.go("play")
-            background: Rectangle { radius: 30; color: hub.sheet; border.width: 2; border.color: game.visualFocus ? hub.mintInk : hub.aura }
+            background: Rectangle { radius: 30; color: hub.sheet; border.width: game.visualFocus ? 4 : 3; border.color: hub.trouble || hub.wrong ? hub.wireB : hub.edge }
             contentItem: Item {
-                Avatar { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 40; name: hub.partner; unknown: !hub.partner; ring: !hub.liveNow }
+                Socket { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 40; back: hub.sheet; name: hub.partner; unknown: !hub.partner; ring: !hub.liveNow }
                 LabelText { id: time; x: 58; anchors.verticalCenter: parent.verticalCenter; text: hub.liveNow ? hub.liveTime : hub.tr("ждём"); font.pixelSize: 15; font.weight: Font.DemiBold }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }

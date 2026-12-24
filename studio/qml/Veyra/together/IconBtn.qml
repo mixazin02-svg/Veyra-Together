@@ -20,9 +20,9 @@ AbstractButton {
     background: Rectangle {
         radius: height / 2
         opacity: ib.enabled ? 1 : 0.5
-        color: ib.on ? hub.ink : ib.hovered ? (ib.solid ? hub.lift : hub.raised) : ib.solid ? hub.raised : Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0)
-        border.color: ib.visualFocus ? hub.mintInk : "transparent"
-        border.width: ib.visualFocus ? 2 : 0
+        color: ib.on ? hub.ink : ib.solid ? (ib.hovered ? Qt.tint(hub.paper, hub.raised) : hub.paper) : ib.hovered ? hub.raised : Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0)
+        border.color: ib.visualFocus ? hub.mintInk : hub.edge
+        border.width: ib.visualFocus ? 3 : ib.solid ? 2.5 : 0
         Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } }
     }
     contentItem: Item {

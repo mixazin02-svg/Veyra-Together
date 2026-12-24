@@ -1,22 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// 13.4: a sheet. 15.0: glass over the light of the window; the light theme has
-// a soft shadow (shadow.png).
+// 16.0: no more plates: a part of a page is ruled off by one thick line. Only
+// what calls for an answer (a wash of colour) has an outline around it.
 import QtQuick
 import ".."
 Rectangle {
     id: card
-    // the colour a card may carry: a friend who calls, a warning
     property color wash: "transparent"
     property real washed: 0
-    radius: 30
-    color: hub.paper
-    BorderImage {
-        z: -1
-        visible: hub.light && card.visible && card.color.a > 0.6
-        opacity: 0.35
-        anchors.fill: parent; anchors.margins: -48
-        border { left: 48; top: 48; right: 48; bottom: 48 }
-        source: "shadow.png"
-    }
-    Rectangle { visible: card.washed > 0; anchors.fill: parent; radius: card.radius; color: Qt.rgba(card.wash.r, card.wash.g, card.wash.b, card.washed) }
+    readonly property bool boxed: washed > 0
+    property bool ruled: !boxed
+    readonly property int inset: boxed ? 26 : 0 // from the sides to the words
+    radius: 26
+    color: boxed ? Qt.tint(hub.paper, Qt.rgba(wash.r, wash.g, wash.b, washed)) : "transparent"
+    border.width: boxed ? 3 : 0; border.color: hub.edge
+    Rectangle { visible: card.ruled; width: parent.width; height: 3; radius: 1.5; color: hub.edge }
 }

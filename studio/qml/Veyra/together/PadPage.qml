@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 11.0: "Проверка геймпада": every button, the sticks, the profile, the graphs.
-// 15.0: the drawing is large and has no card around it.
+// 15.0: the drawing is large and lies on the paper.
 import QtQuick
 import QtQuick.Layouts
 import ".."
@@ -9,7 +9,7 @@ ColumnLayout {
     readonly property var pads: hub.padLocal.pads || []
     SectionCard {
         objectName: "padCheckCard"
-        color: "transparent" // the gamepad stands in the light of the window
+        ruled: false
         PadCheck { id: look; width: parent.width; large: true }
         Timer { id: rumbleCheck; interval: 450; onTriggered: hub.guestCall({ op: "state" }) }
         Row {

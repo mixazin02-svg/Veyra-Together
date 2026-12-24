@@ -113,8 +113,8 @@ Column {
                     Accessible.name: art ? art.name : hub.tr("Авто")
                     onClicked: hub.padModel = modelData
                     background: Rectangle {
-                        radius: 24; color: chip.on ? hub.ink : chip.hovered ? hub.lift : hub.raised
-                        border.color: hub.mintInk; border.width: chip.visualFocus ? 3 : 0
+                        radius: 24; color: chip.on ? hub.ink : chip.hovered ? Qt.tint(hub.paper, hub.raised) : hub.paper
+                        border.color: chip.visualFocus ? hub.mintInk : hub.edge; border.width: chip.visualFocus ? 4 : 2.5
                     }
                     contentItem: Item {
                         Row {

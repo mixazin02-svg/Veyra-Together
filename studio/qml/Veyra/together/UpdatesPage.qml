@@ -14,11 +14,10 @@ ColumnLayout {
         readonly property string tag: (hub.up.state.tag || "").replace(/^v/, "")
         readonly property color toneInk: phase === "error" ? hub.badInk : next && phase !== "ready" || hub.upBusy ? hub.violetInk : hub.mintInk
         readonly property string next: (hub.up.latest || "").replace(/^v/, "")
-        Layout.fillWidth: true; Layout.preferredHeight: col.implicitHeight + 90
-        radius: 38
+        Layout.fillWidth: true; Layout.preferredHeight: col.implicitHeight + 70
         Column {
             id: col
-            anchors.centerIn: parent; width: parent.width - 48; spacing: 6
+            anchors.centerIn: parent; width: parent.width; spacing: 6
             Item {
                 anchors.horizontalCenter: parent.horizontalCenter; width: 132; height: 132
                 Canvas {
@@ -31,12 +30,18 @@ ColumnLayout {
                     onCChanged: requestPaint()
                     onPaint: {
                         const g = getContext("2d")
-                        g.reset(); g.lineWidth = 10; g.lineCap = "round"
-                        g.strokeStyle = Qt.rgba(c.r, c.g, c.b, 0.2); g.beginPath(); g.arc(66, 66, 60, 0, Math.PI * 2); g.stroke()
-                        if (p > 0 && !hub.upBusy || info.phase === "downloading") { g.strokeStyle = c; g.beginPath(); g.arc(66, 66, 60, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.01, p)); g.stroke() }
+                        g.reset(); g.lineCap = "round"
+                        // a ring of the wire: the filled part is what has come
+                        g.strokeStyle = hub.wireEdge; g.lineWidth = 21; g.beginPath(); g.arc(66, 66, 54, 0, Math.PI * 2); g.stroke()
+                        g.strokeStyle = hub.paper; g.lineWidth = 15; g.beginPath(); g.arc(66, 66, 54, 0, Math.PI * 2); g.stroke()
+                        if (p > 0 && !hub.upBusy || info.phase === "downloading") {
+                            const f = g.createLinearGradient(0, 0, 132, 132); f.addColorStop(0, c); f.addColorStop(1, info.phase === "error" ? c : hub.wireA)
+                            g.strokeStyle = f; g.beginPath(); g.arc(66, 66, 54, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.01, p)); g.stroke()
+                            g.strokeStyle = "rgba(255,255,255,0.5)"; g.lineWidth = 3; g.beginPath(); g.arc(65, 64, 57, Math.PI * 1.02, Math.PI * 1.45); g.stroke()
+                        }
                     }
                 }
-                NavIcon { visible: !hub.upBusy; anchors.centerIn: parent; width: 54; height: 54; name: info.phase === "error" ? "warn" : info.phase === "ready" || !info.next ? "check" : "updates"; color: info.toneInk }
+                NavIcon { visible: !hub.upBusy; anchors.centerIn: parent; width: 46; height: 46; name: info.phase === "error" ? "warn" : info.phase === "ready" || !info.next ? "check" : "updates"; color: info.toneInk }
                 Spinner { anchors.centerIn: parent; on: info.phase === "installing"; size: 54; color: info.toneInk }
                 RollText { visible: info.phase === "downloading"; anchors.centerIn: parent; size: 30; text: Math.floor(100 * dial.p) + "%" }
             }

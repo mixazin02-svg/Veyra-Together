@@ -24,16 +24,16 @@ TextField {
     cursorDelegate: Rectangle { width: 2; color: hub.ink; visible: ce.cursorVisible && !ce.tiles }
     Accessible.name: hub.tr("Код от друга")
     background: Item {
-        Rectangle { visible: !ce.tiles; anchors.fill: parent; radius: height / 2; color: hub.light ? hub.raised : hub.well; border.color: hub.ink; border.width: ce.activeFocus ? 2 : 0 }
+        Rectangle { visible: !ce.tiles; anchors.fill: parent; radius: height / 2; color: hub.paper; border.color: hub.edge; border.width: ce.activeFocus ? 3.5 : 2.5 }
         Repeater {
             model: ce.tiles ? 6 : 0
             Rectangle {
                 id: cap
                 readonly property bool full: index < ce.six.length
                 readonly property bool next: ce.activeFocus && index === Math.min(5, ce.six.length)
-                x: index * (ce.tile + ce.gap) + (index > 2 ? 10 : 0); width: ce.tile; height: ce.height; radius: ce.tile * 0.34
-                color: full ? hub.ink : hub.light ? hub.raised : hub.well
-                border.width: next && !full ? 2 : 0; border.color: hub.ink
+                x: index * (ce.tile + ce.gap) + (index > 2 ? 10 : 0); width: ce.tile; height: ce.height; radius: ce.tile * 0.24
+                color: full ? hub.ink : hub.paper
+                border.width: next && !full ? 4 : 2.5; border.color: hub.edge
                 Behavior on color { enabled: hub.motion; ColorAnimation { duration: 120 } }
                 LabelText { anchors.centerIn: parent; text: ce.six.charAt(index); font.family: hub.display; font.weight: Font.DemiBold; font.pixelSize: ce.tile * 0.5; color: hub.bg }
                 Rectangle { visible: !cap.full; anchors.centerIn: parent; width: cap.next ? 3 : 14; height: cap.next ? ce.tile * 0.42 : 4; radius: 2; color: cap.next ? hub.ink : hub.dim; opacity: cap.next ? 1 : 0.5 }

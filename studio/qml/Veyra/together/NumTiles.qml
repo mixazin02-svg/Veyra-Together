@@ -15,7 +15,7 @@ Row {
             width: nt.tile + (index === Math.floor(nt.code.length / 2) - 1 ? nt.tile * 0.24 : 0); height: nt.tile * 1.28
             Rectangle {
                 id: box
-                width: nt.tile; height: parent.height; radius: nt.tile * 0.34
+                width: nt.tile; height: parent.height; radius: nt.tile * 0.24
                 color: hub.ink
                 LabelText { anchors.centerIn: parent; text: nt.code.charAt(index); font.pixelSize: nt.tile * 0.6; font.weight: Font.DemiBold; font.family: hub.display; color: hub.bg }
                 transform: Translate { id: up }

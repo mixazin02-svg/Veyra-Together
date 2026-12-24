@@ -25,8 +25,8 @@ Column {
             Rectangle {
                 id: tag
                 width: 46; height: 46; radius: 23
-                color: modelData.ok ? Qt.rgba(hub.mint.r, hub.mint.g, hub.mint.b, hub.light ? 0.4 : 0.2) : Qt.rgba(hub.warnInk.r, hub.warnInk.g, hub.warnInk.b, 0.2)
-                NavIcon { anchors.centerIn: parent; width: 22; height: 22; name: modelData.i; color: modelData.ok ? hub.mintInk : hub.warnInk }
+                color: modelData.ok ? hub.mint : hub.bg; border.width: 2.5; border.color: modelData.ok ? hub.edge : hub.warnInk
+                NavIcon { anchors.centerIn: parent; width: 22; height: 22; name: modelData.i; color: modelData.ok ? hub.onAccent : hub.warnInk }
             }
             Column {
                 id: words
@@ -39,7 +39,7 @@ Column {
     }
     // how loud the game is now
     Rectangle {
-        width: parent.width; height: 8; radius: 4; color: hub.raised; visible: !!check.o.audio
-        Rectangle { width: parent.width * Math.min(100, check.o.level || 0) / 100; height: 8; radius: 4; color: hub.mint; Behavior on width { enabled: hub.motion; NumberAnimation { duration: 260 } } }
+        width: parent.width; height: 12; radius: 6; color: hub.paper; border.width: 2; border.color: hub.edge; visible: !!check.o.audio
+        Rectangle { width: Math.max(12, parent.width * Math.min(100, check.o.level || 0) / 100); height: 12; radius: 6; color: hub.mint; border.width: 2; border.color: hub.edge; Behavior on width { enabled: hub.motion; NumberAnimation { duration: 260 } } }
     }
 }

@@ -28,11 +28,11 @@ Card {
         else hub.go(where)
     }
     Layout.fillWidth: true
-    Layout.preferredHeight: col.implicitHeight + 56
-    implicitHeight: col.implicitHeight + 56
+    Layout.preferredHeight: col.implicitHeight + 40
+    implicitHeight: col.implicitHeight + 40
     Column {
         id: col
-        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 28 }
+        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 24 }
         spacing: 18
         RowLayout {
             width: parent.width; spacing: 14
@@ -59,9 +59,10 @@ Card {
                 onCChanged: requestPaint()
                 onPaint: {
                     const g = getContext("2d")
-                    g.reset(); g.lineWidth = 6; g.lineCap = "round"
-                    g.strokeStyle = Qt.rgba(c.r, c.g, c.b, 0.2); g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.stroke()
-                    if (p > 0) { g.strokeStyle = c; g.beginPath(); g.arc(32, 32, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p); g.stroke() }
+                    g.reset(); g.lineCap = "round"
+                    g.strokeStyle = hub.edge; g.lineWidth = 12; g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2); g.stroke()
+                    g.strokeStyle = hub.paper; g.lineWidth = 7; g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2); g.stroke()
+                    if (p > 0) { g.strokeStyle = c; g.beginPath(); g.arc(32, 32, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p); g.stroke() }
                 }
                 NavIcon { anchors.centerIn: parent; visible: cc.done; width: 28; height: 28; name: cc.bad ? "x" : cc.warn ? "warn" : "check"; color: dial.c }
             }

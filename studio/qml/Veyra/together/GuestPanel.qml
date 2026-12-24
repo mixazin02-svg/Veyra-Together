@@ -7,7 +7,7 @@ import ".."
 GridLayout {
     id: gp
     columns: hub.slim ? 1 : 2
-    columnSpacing: 18; rowSpacing: 18
+    columnSpacing: 44; rowSpacing: 18
     readonly property var pad: hub.guestPad
     ColumnLayout {
         // while the line is being made there is nothing to choose here

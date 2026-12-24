@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 14.0: the last minute of the game. The four numbers are the switch of the
 // graph under them; pointing at the graph tells the value of that second.
+// 16.0: the graph is the same wire, seen over a minute.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -17,12 +18,12 @@ Card {
     function said(m) { return typeof m.v === "number" && isFinite(m.v) ? m.v.toFixed(m.d) : "—" }
     readonly property var one: all.find(m => m.k === shown)
     readonly property var points: hub.hist[shown] || []
-    readonly property color tone: one.g === "bad" ? hub.badInk : one.g === "warn" ? hub.warnInk : hub.mintInk
+    readonly property color tone: one.g === "bad" ? hub.badInk : one.g === "warn" ? "#ffb21a" : hub.wireB
     Layout.fillWidth: true
     Layout.preferredHeight: tabs.height + 210
     GridLayout {
         id: tabs
-        x: 14; y: 14; width: parent.width - 28
+        x: 0; y: 16; width: parent.width
         columns: lc.width < 620 ? 2 : 4
         columnSpacing: 4; rowSpacing: 4
         Repeater {
@@ -37,7 +38,7 @@ Card {
                 hoverEnabled: true
                 Accessible.name: m.t + " " + lc.said(m) + " " + m.u
                 onClicked: lc.shown = m.k
-                background: Rectangle { radius: 22; color: tab.on ? hub.raised : tab.hovered ? Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0.5) : "transparent"; border.width: tab.visualFocus ? 2 : 0; border.color: hub.mintInk; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
+                background: Rectangle { radius: 20; color: tab.on ? hub.paper : tab.hovered ? hub.raised : "transparent"; border.width: tab.on ? 2.5 : tab.visualFocus ? 2 : 0; border.color: tab.visualFocus ? hub.mintInk : hub.edge; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
                 contentItem: Item {
                     LabelText { x: 20; y: 13; width: parent.width - 28; text: tab.m.t; font.pixelSize: 14; color: hub.sub }
                     Row {
@@ -52,7 +53,7 @@ Card {
     }
     Item {
         id: field
-        anchors { left: parent.left; right: parent.right; top: tabs.bottom; bottom: parent.bottom; leftMargin: 28; rightMargin: 28; topMargin: 20; bottomMargin: 26 }
+        anchors { left: parent.left; right: parent.right; top: tabs.bottom; bottom: parent.bottom; leftMargin: 8; rightMargin: 14; topMargin: 20; bottomMargin: 26 }
         readonly property int n: lc.points.length
         // the second under the pointer, or -1
         readonly property int at: { if (!point.hovered || n < 2) return -1; const i = Math.round(n - 1 - (width - point.point.position.x) / step); return i < 0 || i >= n ? -1 : i }
@@ -65,7 +66,7 @@ Card {
             return [lo, hi]
         }
         function px(i) { return width - (n - 1 - i) * step }
-        function py(v) { return height - 4 - (v - span[0]) / (span[1] - span[0]) * (height - 12) }
+        function py(v) { return height - 10 - (v - span[0]) / (span[1] - span[0]) * (height - 22) }
         HoverHandler { id: point }
         Canvas {
             id: line
@@ -83,21 +84,17 @@ Card {
                 for (const k of [0.5, height / 2, height - 0.5]) { g.beginPath(); g.moveTo(0, k); g.lineTo(width, k); g.stroke() }
                 if (n < 2 || width < 20) return
                 const way = () => { g.beginPath(); g.moveTo(f.px(0), f.py(p[0])); for (let i = 1; i < n; i++) { const m = (f.px(i - 1) + f.px(i)) / 2; g.bezierCurveTo(m, f.py(p[i - 1]), m, f.py(p[i]), f.px(i), f.py(p[i])) } }
-                way(); g.lineTo(f.px(n - 1), height); g.lineTo(f.px(0), height); g.closePath()
-                const a = g.createLinearGradient(0, 0, 0, height)
-                a.addColorStop(0, Qt.rgba(c.r, c.g, c.b, 0.22)); a.addColorStop(1, Qt.rgba(c.r, c.g, c.b, 0))
-                g.fillStyle = a; g.fill()
-                // a wide faint stroke under the line makes it glow
                 g.lineCap = "round"; g.lineJoin = "round"
-                way(); g.lineWidth = 10; g.strokeStyle = Qt.rgba(c.r, c.g, c.b, 0.16); g.stroke()
-                way(); g.lineWidth = 3.2; g.strokeStyle = c; g.stroke()
+                way(); g.lineWidth = 13; g.strokeStyle = hub.wireEdge; g.stroke()
+                way(); g.lineWidth = 8; g.strokeStyle = c; g.stroke()
+                g.save(); g.translate(0, -1.6); way(); g.lineWidth = 1.6; g.strokeStyle = "rgba(255,255,255,0.5)"; g.stroke(); g.restore()
             }
         }
         Rectangle {
             readonly property int i: field.at >= 0 ? field.at : field.n - 1
             visible: field.n > 1
-            width: 15; height: 15; radius: 7.5; color: lc.tone; border.width: 3; border.color: hub.bg
-            x: (visible ? field.px(i) : 0) - 7.5; y: (visible ? field.py(lc.points[i]) : 0) - 7.5
+            width: 20; height: 20; radius: 10; color: hub.paper; border.width: 3; border.color: hub.edge
+            x: (visible ? field.px(i) : 0) - 10; y: (visible ? field.py(lc.points[i]) : 0) - 10
         }
         Rectangle { visible: field.at >= 0; width: 1; height: parent.height; color: hub.dim; opacity: 0.5; x: field.at >= 0 ? field.px(field.at) : 0; z: -1 }
         Rectangle {

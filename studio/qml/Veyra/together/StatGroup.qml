@@ -14,10 +14,11 @@ Column {
         LabelText { text: title; font.pixelSize: 16; font.weight: Font.DemiBold }
     }
     Rectangle {
-        width: parent.width; height: g.implicitHeight + 44; radius: 24; color: hub.light ? hub.raised : hub.well
+        width: parent.width; height: g.implicitHeight + 32; color: "transparent"
+        Rectangle { width: parent.width; height: 1.5; color: hub.hair }
         // equal columns, so the numbers of all groups stand under each other
         Flow {
-            id: g; x: 24; y: 22; width: parent.width - 48; spacing: 20
+            id: g; y: 18; width: parent.width; spacing: 20
             readonly property int n: Math.max(2, Math.floor((width + 20) / 180))
             readonly property real cell: (width - (n - 1) * 20) / n - 0.01
             onCellChanged: fit()

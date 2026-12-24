@@ -36,16 +36,18 @@ Item {
         y: ch.stacked ? name.height + 12 : 0
         width: Math.min(ch.natural, ch.width); height: 46
         radius: 23
-        color: hub.light ? hub.raised : hub.well
+        color: hub.paper
+        border.width: 2.5; border.color: hub.edge
         // 11.2: the chosen option's background slides to the new choice
         Rectangle {
             id: pill
             readonly property int at: ch.options.findIndex(o => o.v === ch.current)
             readonly property Item target: at >= 0 && rep.count > at ? rep.itemAt(at) : null
             visible: !!target
-            x: target ? target.x + 3 : 0; y: 3; width: target ? target.width : 0
-            height: 40; radius: 20
-            color: hub.light ? "#ffffff" : "#38ffffff"
+            readonly property real from: !target || at === 0 ? 0 : target.x + 1
+            x: from; y: 0; width: !target ? 0 : (at === rep.count - 1 ? box.width : target.x + target.width + 5) - from
+            height: 46; radius: 23
+            color: hub.ink
             Behavior on x { enabled: hub.motion && pill.visible; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
             Behavior on width { enabled: hub.motion && pill.visible; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         }
@@ -73,7 +75,7 @@ Item {
                             id: optText
                             anchors.centerIn: parent; width: Math.min(implicitWidth, opt.width - 8)
                             text: opt.text; font.pixelSize: 14; font.weight: opt.on ? Font.DemiBold : Font.Medium
-                            color: opt.on ? hub.ink : opt.hovered ? hub.ink : hub.sub
+                            color: opt.on ? hub.bg : opt.hovered ? hub.ink : hub.sub
                         }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }

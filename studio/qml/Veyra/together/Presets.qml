@@ -28,10 +28,10 @@ Grid {
             Accessible.name: modelData.t + " " + modelData.n
             onClicked: { ps.chosen(); hub.ownHeight = modelData.h; hub.ownRate = modelData.r; hub.ownFps = modelData.f || 60; hub.ownAuto = true; hub.ownSet() }
             background: Rectangle {
-                radius: 28
-                color: one.on ? hub.ink : one.hovered ? hub.lift : hub.raised
-                border.width: one.visualFocus ? 2 : 0
-                border.color: hub.mintInk
+                radius: 20
+                color: one.on ? hub.ink : one.hovered ? Qt.tint(hub.paper, hub.raised) : hub.paper
+                border.width: one.visualFocus ? 4 : 2.5
+                border.color: one.visualFocus ? hub.mintInk : hub.edge
                 Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } }
             }
             contentItem: Item {

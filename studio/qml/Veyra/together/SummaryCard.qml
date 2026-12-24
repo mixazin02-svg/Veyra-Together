@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 13.4: how the game went (summary.go), until it is closed or the next one
 // starts. 14.0: the time you played is the main thing, the numbers follow.
-// 15.0: larger; both of you are glad.
+// 16.0: the wire between you rests, the plug is out.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -15,20 +15,26 @@ Card {
     readonly property int minutes: Math.max(1, Math.round(s.seconds / 60))
     readonly property string friendId: { for (const f of (hub.fr.list || [])) if (s.friend && f.name === s.friend && !f.blocked) return f.id; return "" }
     Layout.fillWidth: true
-    Layout.preferredHeight: col.implicitHeight + 72
-    radius: 38
+    Layout.preferredHeight: col.implicitHeight + 64
     wash: hub.warnInk; washed: sum.fine ? 0 : 0.1
-    IconBtn { anchors { right: parent.right; top: parent.top; margins: 20 } glyph: "x"; solid: true; tip: hub.tr("Закрыть"); onClicked: hub.summarySeen = sum.s.id }
+    IconBtn { anchors { right: parent.right; top: parent.top; topMargin: 20; rightMargin: sum.boxed ? 20 : 0 } glyph: "x"; solid: true; tip: hub.tr("Закрыть"); onClicked: hub.summarySeen = sum.s.id }
     Column {
         id: col
-        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 36; leftMargin: 28; rightMargin: 28 }
+        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 30; leftMargin: sum.inset; rightMargin: sum.inset }
         spacing: 0
-        Row {
-            anchors.horizontalCenter: parent.horizontalCenter; spacing: -10
-            Avatar { size: 96; name: hub.fr.me || "V"; happy: true; look: sum.s.friend ? 0.8 : 0 }
-            Avatar { visible: !!sum.s.friend; size: 96; name: sum.s.friend || ""; happy: true; look: -0.8 }
+        Item {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(parent.width, 420); height: 96
+            Cable {
+                anchors.fill: parent; anchors.margins: -10
+                thick: 15; a: hub.wireA; b: hub.kinOf(sum.s.friend).b; kind: hub.kinOf(sum.s.friend).kind; out: 1
+                twin: true
+                way: { const w = width - 20, m = 46; return [10 + 70, m, 10 + 0.24 * w, m, 10 + 0.36 * w, m + 44, 10 + 0.46 * w, m + 44, 10 + 0.60 * w, m + 44, 10 + 0.68 * w, m, 10 + w - 72, m] }
+            }
+            Socket { size: 76; name: hub.fr.me || "V" }
+            Socket { anchors.right: parent.right; size: 76; name: sum.s.friend || ""; unknown: !sum.s.friend; asleep: true }
         }
-        Item { width: 1; height: 20 }
+        Item { width: 1; height: 16 }
         LabelText { width: parent.width; horizontalAlignment: Text.AlignHCenter; color: hub.sub; font.pixelSize: 16; text: (sum.s.friend ? hub.tr("Игра окончена") + " · " + sum.s.friend : hub.tr("Игра окончена")) + " · " + (sum.s.role === "owner" ? hub.tr("вы показывали") : hub.tr("вы были в гостях")) }
         LabelText {
             width: parent.width; horizontalAlignment: Text.AlignHCenter; font.pixelSize: hub.narrow ? 48 : 72; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -2.4
@@ -52,7 +58,7 @@ Card {
                 ]
                 Item {
                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 80
-                    Rectangle { visible: index % parent.parent.columns > 0; width: 1; height: 52; y: 14; color: hub.ink; opacity: 0.1 }
+                    Rectangle { visible: index % parent.parent.columns > 0; width: 2; height: 52; y: 14; color: hub.hair }
                     Column {
                         width: parent.width - 12; x: 6; spacing: 2
                         LabelText { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: modelData.t; color: hub.sub; font.pixelSize: 14 }

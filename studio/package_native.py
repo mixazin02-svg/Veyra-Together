@@ -35,7 +35,7 @@ assert 'app/qml/Veyra/pads/series/base.png' in updates
 for path in sorted(Path('studio/qml/Veyra/together').rglob('*')):
     if path.is_file() and path.suffix in ('.qml','.js','.png','.ttf','.txt'):
         updates['app/qml/Veyra/'+path.relative_to('studio/qml/Veyra').as_posix()]=path.read_bytes()
-for name in ['Shell.qml','PadCheck.qml','shadow.png','fonts/Onest-Regular.ttf','fonts/Onest-SemiBold.ttf','fonts/Unbounded-SemiBold.ttf','fonts/OFL-Onest.txt','fonts/OFL-Unbounded.txt']:
+for name in ['Shell.qml','PadCheck.qml','Cable.qml','Socket.qml','fonts/Onest-Regular.ttf','fonts/Onest-SemiBold.ttf','fonts/Unbounded-SemiBold.ttf','fonts/OFL-Onest.txt','fonts/OFL-Unbounded.txt']:
     assert 'app/qml/Veyra/together/'+name in updates, name
 assert not any('/together/pad3d/' in k or k.endswith('/Pad3D.qml') for k in updates)
 if Path('out/TogetherPlugin.dll').is_file():

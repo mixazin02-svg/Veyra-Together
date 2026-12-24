@@ -18,7 +18,7 @@ Window {
     readonly property var g: hub.gs
     function tone(k) { return k === "bad" ? "#ff9489" : k === "warn" ? "#f2bd63" : "#a6f6cf" }
     Rectangle {
-        anchors.fill: parent; radius: 28; color: "#e60a0a0f"
+        anchors.fill: parent; radius: 20; color: "#eb14131a"; border.width: 2.5; border.color: "#f6f3ea"
         Column {
             id: col; anchors.centerIn: parent; spacing: 10
             Row {

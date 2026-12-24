@@ -50,7 +50,7 @@ Rectangle {
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "15.0.1 α"
+    readonly property string versionText: "16.0.0 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
@@ -381,7 +381,7 @@ Rectangle {
     // 14.1: who has Together open now (pairs.go): "here", "play" or nothing;
     // 14.2: "bell": Veyra is closed there, but a call is heard
     function friendHere(f) { return f && !f.blocked && fr.here ? fr.here[f.id] || "" : "" }
-    function friendDot(f) { const h = friendHere(f); return !h ? "transparent" : h === "play" ? warnInk : h === "bell" ? dim : mintInk }
+    function friendDot(f) { const h = friendHere(f); return !h ? "transparent" : h === "play" ? "#ffb21a" : h === "bell" ? "#c9c5d2" : "#2fd57e" }
     // 11.0: "играли вчера · сеансов: 5" under a friend's name
     function friendSeen(f) {
         const h = friendHere(f)
@@ -484,24 +484,26 @@ Rectangle {
     readonly property color accent: vyView && /^#[0-9a-f]{6}$/i.test(vyView.accent || "") ? vyView.accent : "#9af4c0"
     // the text on the accent
     readonly property color onAccent: 0.3 * accent.r + 0.59 * accent.g + 0.11 * accent.b > 0.5 ? "#07130d" : "#ffffff"
-    readonly property color violet: "#8f7bff"
-    readonly property color violetInk: light ? "#5b4bd6" : "#c0b6ff"
-    readonly property color warnInk: light ? "#935f00" : "#ffc861"
-    readonly property color badInk: light ? "#c5303c" : "#ff8f8a"
-    readonly property color bg: light ? "#f5f4f9" : "#09090d"
-    readonly property color ink: light ? "#12111a" : "#ffffff"
-    readonly property color sub: light ? "#3c3a49" : "#d9d8e2"
-    readonly property color dim: light ? "#67647a" : "#a3a1b1"
-    readonly property color line: light ? "#1f12111a" : "#26ffffff"
+    readonly property color violet: "#7a4bff"
+    readonly property color violetInk: light ? "#5a33e0" : "#bda9ff"
+    readonly property color warnInk: light ? "#985800" : "#ffc24d"
+    readonly property color badInk: light ? "#c8261f" : "#ff8a7a"
+    // 16.0: a sheet of paper and one ink; the colour belongs to the wire
+    readonly property color bg: light ? "#f1efe8" : "#15141a"
+    readonly property color ink: light ? "#14131a" : "#f6f3ea"
+    readonly property color sub: light ? "#45424e" : "#d2cfc8"
+    readonly property color dim: light ? "#6a6673" : "#a09da6"
+    readonly property color line: light ? "#3314131a" : "#40f6f3ea"
     readonly property color mint: accent
-    // 15.0: surfaces are glass: the light of the window (Aura.qml) shows through.
-    // "sheet" is the one that hides what is under it: the dock, a menu.
-    readonly property color well: light ? "#0f12111a" : "#52000000"
-    readonly property color paper: light ? "#d9ffffff" : "#14ffffff"
-    readonly property color raised: light ? "#1212111a" : "#1cffffff"
-    readonly property color lift: light ? "#2012111a" : "#30ffffff"
-    readonly property color hair: light ? "#1612111a" : "#17ffffff"
-    readonly property color sheet: light ? "#ffffff" : "#1f1d29"
+    // the outline of what can be pressed or plugged, the outline of the wire
+    readonly property color edge: ink
+    readonly property color wireEdge: light ? "#14131a" : "#08070b"
+    readonly property color well: light ? "#0f14131a" : "#3d000000"
+    readonly property color paper: light ? "#fbfaf6" : "#1d1c24"
+    readonly property color raised: light ? "#1214131a" : "#1af6f3ea"
+    readonly property color lift: light ? "#2214131a" : "#2ef6f3ea"
+    readonly property color hair: light ? "#2414131a" : "#29f6f3ea"
+    readonly property color sheet: light ? "#fbfaf6" : "#24222c"
     // 15.0: two fonts of our own (fonts/, OFL), the same on every PC: Onest for
     // the text, Unbounded for names, titles and numbers. Segoe until they load.
     FontLoader { id: onest; source: "fonts/Onest-Regular.ttf" }
@@ -511,30 +513,27 @@ Rectangle {
     FontLoader { id: unbounded; source: "fonts/Unbounded-SemiBold.ttf" }
     readonly property string face: onest.status === FontLoader.Ready ? "Onest" : "Segoe UI"
     readonly property string display: unbounded.status === FontLoader.Ready ? unbounded.name : "Segoe UI"
-    // a face (Avatar.qml): a colour and a shape from the name
-    readonly property var kins: [["#ffb08a", "#f2583c"], ["#ffd970", "#f39a1f"], ["#d9f27a", "#7cc22b"], ["#8df2b8", "#1fb878"], ["#84efe6", "#14a6b2"], ["#96d6ff", "#2f86ee"], ["#b2bbff", "#5e60ee"], ["#d6b3ff", "#9152ee"], ["#ffb0e0", "#e64aa2"], ["#ffa9b4", "#e43d60"]]
-    readonly property var shapes: [[0, 0], [6, 0.075], [8, 0.06], [4, 0.10], [0, 0.01], [3, 0.075], [12, 0.035], [5, 0.085]] // waves on the edge, how deep; the fifth is a soft square
+    // a person (Socket.qml): a colour and a kind of connector from the name
+    readonly property var kins: [["#ffd9cc", "#ff5a36"], ["#fff0bf", "#ffb21a"], ["#efffc4", "#8fcf1f"], ["#d2ffe3", "#1fc07a"], ["#d0fff9", "#12b5bd"], ["#d8efff", "#2f8cff"], ["#dfe3ff", "#5a5cff"], ["#ecdcff", "#9a4dff"], ["#ffdcf1", "#f23fa5"], ["#ffdce0", "#f0385c"]]
     function kinOf(name) {
-        if (!name) return { a: "#c3bbff", b: violet, lobes: 0, wave: 0, turn: 0 }
+        if (!name) return { a: Qt.color("#e6deff"), b: violet, kind: 0 }
         let h = 7
         for (let i = 0; i < name.length; i++) h = (h * 33 + name.charCodeAt(i)) % 1000003
-        const c = kins[h % kins.length], f = shapes[Math.floor(h / 10) % shapes.length]
-        return { a: Qt.color(c[0]), b: Qt.color(c[1]), lobes: f[0], wave: f[1], turn: -Math.PI / 2 }
+        const c = kins[h % kins.length]
+        return { a: Qt.color(c[0]), b: Qt.color(c[1]), kind: Math.floor(h / 10) % 7 }
     }
-    // the light of the window: the friend you look at or play with; amber and red say that something is wrong
+    // the wire from you to the friend you look at or play with; amber and red say that something is wrong
     property bool visiting: false // the last time you were at that friend's console
-    property string lookingAt: "" // the friend in the middle of the start page (FriendStage.qml)
+    property string lookingAt: "" // the chosen friend of the start page (FriendStage.qml)
     readonly property bool wrong: sessionUp && !!(owning ? ow.error : gs.error)
-    readonly property color aura: sessionUp ? (wrong ? "#d8323c" : trouble ? "#e08a12" : partner ? kinOf(partner).b : liveNow ? accent : violet)
-        : section === "home" || section === "play" ? kinOf(section === "home" ? lookingAt : "").b
-        : section === "friends" ? kinOf(fr.me || "").b : menuAt === "pad" ? "#2f86ee" : "#5e60ee"
-    readonly property real auraPower: (section === "home" || section === "play") ? (sessionUp && !liveNow ? 0.8 : 1) : menuAt === "settings" ? 0.4 : 0.62
+    readonly property color wireA: wrong ? "#d8323c" : trouble ? "#ffd24a" : kinOf(fr.me || "").b
+    readonly property color wireB: wrong ? "#ff5a4a" : trouble ? "#f08a12" : kinOf(sessionUp ? partner : lookingAt).b
     // accent as text: darker on the light theme to stay readable
     readonly property color mintInk: light ? Qt.hsla(Math.max(0, accent.hslHue), 0.72, accent.hslHue > 0.5 && accent.hslHue < 0.95 ? 0.42 : 0.27, 1) : accent
     function tone(c) { return light ? Qt.darker(c, 1.9) : c }
     readonly property bool slim: width < 860
     readonly property bool narrow: width < 640
-    Aura { anchors.fill: parent; tone: hub.aura; power: hub.auraPower }
+    Paper { anchors.fill: parent }
     Flickable {
         id: scroll
         anchors.fill: parent
@@ -554,7 +553,7 @@ Rectangle {
             }
             readonly property bool scene: hub.section === "home" && grid.known || hub.section === "play" && hub.sessionUp
             // settings are read line by line: a narrower column
-            width: Math.min(scroll.width - (hub.slim ? 36 : 80), scene ? 1240 : hub.menuAt === "settings" || hub.menuAt === "pad" ? 820 : 1040)
+            width: Math.min(scroll.width - (hub.slim ? 36 : 80), scene ? (hub.sessionUp ? 1240 : 1480) : hub.menuAt === "settings" || hub.menuAt === "pad" ? 820 : 1040)
             x: Math.round((scroll.width - width) / 2)
             y: topLine.height + (scene ? 0 : hub.slim ? 6 : 18)
             spacing: 18
@@ -580,8 +579,8 @@ Rectangle {
             }
             Hero { id: hero; visible: hub.section === "play" && hub.sessionUp; tall: scroll.height - topLine.height - hub.dockH - 6 }
             LiveChart { objectName: "liveTiles"; visible: hub.section === "play" && hub.liveNow }
-            // 15.0: the start is one scene: the friend in the middle; the other
-            // ways in stand quietly under them, or large while there are no friends
+            // 15.0: the start is one scene: the friend and the wire to them; the
+            // other ways in stand quietly under it, or large while there are no friends
             GridLayout {
                 id: grid
                 objectName: "chooseGrid"
@@ -590,7 +589,7 @@ Rectangle {
                 visible: hub.section === "home" || (hub.section === "play" && !hub.guesting && !hub.owning)
                 Layout.fillWidth: true
                 columns: calm ? 1 : body.width < 760 ? 1 : 2
-                columnSpacing: 16; rowSpacing: 16
+                columnSpacing: 36; rowSpacing: calm ? 16 : 14
                 FriendStage { id: friendStage; objectName: "friendStage"; visible: parent.calm; tall: scroll.height - topLine.height - hub.dockH - 76 - (hub.summary || hub.up.latest ? 90 : 0) }
                 Flow {
                     id: ways
@@ -601,11 +600,11 @@ Rectangle {
                     spacing: 8
                     Btn { objectName: visible ? "chooseHost" : ""; glyph: "cast"; text: hub.tr("Позвать по коду"); onClicked: hub.startOwner() }
                     Btn { objectName: visible ? "chooseGuest" : ""; glyph: "keys"; text: hub.tr("У меня есть код"); onClicked: hub.startGuest() }
-                    Btn { objectName: "stageAdd"; glyph: "plus"; text: hub.tr("Добавить друга"); onClicked: hub.go("friends") }
                     CheckPill { }
                 }
-                RoleTile { objectName: visible ? "chooseHost" : ""; visible: !parent.calm; host: true; text: hub.tr("Позвать по коду"); hint: hub.tr("Консоль у вас: друг увидит игру и сможет взять геймпад."); enabled: hub.nativeGuest; onClicked: hub.startOwner() }
-                RoleTile { objectName: visible ? "chooseGuest" : ""; visible: !parent.calm; host: false; text: hub.tr("У меня есть код"); hint: hub.tr("Консоль у друга: играйте на ней со своего ПК."); enabled: hub.nativeGuest; onClicked: hub.startGuest() }
+                LooseWire { visible: !parent.calm; Layout.columnSpan: parent.columns; Layout.fillWidth: true; Layout.preferredHeight: hub.narrow ? 110 : 150; Layout.topMargin: hub.narrow ? 0 : -6; lively: hostWay.hovered || guestWay.hovered; z: -1 }
+                RoleTile { id: hostWay; Layout.columnSpan: parent.columns; objectName: visible ? "chooseHost" : ""; visible: !parent.calm; host: true; text: hub.tr("Позвать по коду"); hint: hub.tr("Консоль у вас: друг увидит игру и сможет взять геймпад."); enabled: hub.nativeGuest; onClicked: hub.startOwner() }
+                RoleTile { id: guestWay; Layout.columnSpan: parent.columns; objectName: visible ? "chooseGuest" : ""; visible: !parent.calm; host: false; text: hub.tr("У меня есть код"); hint: hub.tr("Консоль у друга: играйте на ней со своего ПК."); enabled: hub.nativeGuest; onClicked: hub.startGuest() }
                 AddFriend { visible: hub.nativeGuest && !parent.known; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop }
                 CheckCard { brief: true; Layout.columnSpan: parent.known ? parent.columns : 1; visible: !parent.calm || hub.chk.running || hub.checkAsked; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; Layout.maximumWidth: parent.calm ? 620 : 10000 }
             }

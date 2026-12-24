@@ -18,7 +18,7 @@ SectionCard {
         Accessible.name: hub.tr("Скопировать ваш код друга")
         onClicked: { hub.copyText(hub.fr.code); copied = true; copiedTimer.restart() }
         Timer { id: copiedTimer; interval: 1800; onTriggered: mine.copied = false }
-        background: Rectangle { radius: 32; color: mine.hovered ? hub.lift : hub.raised; border.width: mine.visualFocus ? 2 : 0; border.color: hub.mintInk; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
+        background: Rectangle { radius: 24; color: mine.hovered ? Qt.tint(hub.paper, hub.raised) : hub.paper; border.width: mine.visualFocus ? 4 : 3; border.color: mine.visualFocus ? hub.mintInk : hub.edge; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
         contentItem: Item {
             Column {
                 anchors { left: parent.left; leftMargin: 28; right: act.left; rightMargin: 12; verticalCenter: parent.verticalCenter } spacing: 3

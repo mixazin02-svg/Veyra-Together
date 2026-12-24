@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 14.0: a running game looks like a call: you and the friend, the line between
 // you, one sentence about how it goes and the buttons that matter. 15.0: it is
-// the whole window, not a card: the light behind it (Shell.qml aura) is the
-// friend's colour, amber when something is in the way.
+// the whole window, not a card. 16.0: the line is the wire (LinkView.qml),
+// amber when something is in the way, red and unplugged when it broke.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -37,7 +37,7 @@ Item {
     }
     Rectangle {
         x: (parent.width - width) / 2; y: 0
-        width: head.width + 34; height: 38; radius: 19; color: hub.raised
+        width: head.width + 34; height: 38; radius: 19; color: hub.paper; border.width: 2; border.color: hub.edge
         Row {
             id: head
             anchors.centerIn: parent; spacing: 9
@@ -60,13 +60,34 @@ Item {
                 id: call
                 visible: !tiles.visible
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.min(parent.width - (hero.wide ? 40 : 0), 840); face: hero.wide ? Math.max(130, Math.min(200, hero.tall * 0.31)) : Math.min(120, parent.width * 0.28)
+                width: Math.min(parent.width - (hero.wide ? 40 : 0), 1000); face: hero.wide ? Math.max(104, Math.min(190, hero.tall * 0.29)) : Math.min(100, parent.width * 0.24)
                 near: hub.fr.me || hub.tr("Вы"); far: hub.partner; unknown: !hub.partner
-                up: hero.live; back: hub.armedNow; mine: hero.own ? !hub.armedNow : hub.armedNow; glad: !hub.trouble
+                up: hero.live; back: hub.armedNow; mine: hero.own ? !hub.armedNow : hub.armedNow; shows: hero.own; broken: hub.wrong
                 ping: hub.nowPing; ink: hero.toneInk
                 note: hub.routeName === "—" ? "" : hub.routeName
             }
-            // the number to compare, or the code of the room
+            // the number to compare, or the code of the room: threaded on the
+            // wire, whose plug waits for the friend until they are here
+            Cable {
+                visible: tiles.visible
+                readonly property real off: (hub.width - hero.width) / 2
+                readonly property real m: 60 + tiles.height / 2
+                x: -off; y: -60; width: hub.width; height: tiles.height + 130
+                thick: hero.wide ? 24 : 15; a: hub.wireA; b: hub.kinOf(hub.partner).b; kind: hub.kinOf(hub.partner).kind
+                readonly property bool room: width - t1 > 190 // for a plug beside the tiles
+                plug: !hero.checking && room; flow: hero.checking ? 2 : 0; pace: 260
+                readonly property real t0: tiles.x + off - 10
+                readonly property real t1: tiles.x + tiles.width + off + 10
+                way: plug ? [-50, m + 62, t0 * 0.45, m + 70, t0 * 0.6, m, t0, m, t0 + 200, m, t1 - 200, m, t1, m, t1 + (width - t1) * 0.36, m, t1 + (width - t1) * 0.30, m + 56, t1 + Math.min(210, (width - t1) * 0.78), m + 26 - 40 * bob]
+                    : [-50, m + 62, t0 * 0.45, m + 70, t0 * 0.6, m, t0, m, t0 + 200, m, t1 - 200, m, t1, m, t1 + (width - t1) * 0.4, m, t1 + (width - t1) * 0.55, m - 66, width + 50, m - 52]
+                property real bob: 0
+                SequentialAnimation on bob {
+                    running: tiles.visible && hero.inviting && hub.ambient && hero.visible; loops: Animation.Infinite
+                    NumberAnimation { to: 1; duration: 520; easing.type: Easing.OutQuad }
+                    NumberAnimation { to: 0; duration: 620; easing.type: Easing.InOutQuad }
+                    PauseAnimation { duration: 1900 }
+                }
+            }
             NumTiles {
                 id: tiles
                 objectName: hero.checking ? "checkTiles" : "ownCode"
@@ -76,7 +97,7 @@ Item {
                 tile: hero.wide ? 92 : Math.min(60, (hero.width - 20) / 7)
             }
         }
-        Item { width: 1; height: 30 }
+        Item { width: 1; height: tiles.visible ? 30 : 14 }
         HeroTitle {
             width: parent.width; horizontalAlignment: Text.AlignHCenter
             font.pixelSize: hero.wide ? 44 : 28; font.family: hub.display
