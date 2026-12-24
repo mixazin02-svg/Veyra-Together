@@ -37,6 +37,8 @@ ColumnLayout {
             Stat { label: hub.tr("Вернулось повтором, в с"); value: hub.num(g.net ? g.net.resent : undefined) }
             Stat { label: hub.tr("Восстановлено FEC, в с"); value: hub.num(g.net ? g.net.rebuilt : undefined) }
             Stat { label: hub.tr("Кадров потеряно за 5 с"); value: hub.num(g.net ? g.net.broken : undefined); grade: g.net ? hub.grade(g.net.broken, 0, 2) : "" }
+            Stat { label: hub.tr("От вас до роутера"); value: hub.homeText(g.home); grade: hub.homeGrade(g.home) }
+            Stat { label: hub.tr("У друга до роутера"); value: hub.homeText(g.ownerHome); grade: hub.homeGrade(g.ownerHome) }
         }
         StatGroup {
             title: hub.tr("Картинка"); glyph: "video"
@@ -110,6 +112,8 @@ ColumnLayout {
             Stat { label: hub.tr("Потеряно пакетов"); value: o.phase === "live" ? (o.guestNet ? o.guestNet.loss : o.loss || 0).toFixed(1) + " %" : "—"; grade: o.phase === "live" ? hub.grade(o.guestNet ? o.guestNet.loss : o.loss, 1, 5) : "" }
             Stat { label: hub.tr("Повтором / FEC, в с"); value: o.guestNet ? Math.round(o.guestNet.resent) + " / " + Math.round(o.guestNet.rebuilt) : "—" }
             Stat { label: hub.tr("Кадров потеряно за 5 с"); value: hub.num(o.guestNet ? o.guestNet.broken : undefined); grade: o.guestNet ? hub.grade(o.guestNet.broken, 0, 2) : "" }
+            Stat { label: hub.tr("От вас до роутера"); value: hub.homeText(o.home); grade: hub.homeGrade(o.home) }
+            Stat { label: hub.tr("У друга до роутера"); value: hub.homeText(o.guestHome); grade: hub.homeGrade(o.guestHome) }
             Stat { label: hub.tr("Оценка канала, Мбит/с"); value: o.bwe ? "~" + o.bwe : hub.tr("нет данных"); grade: o.bwe && o.target ? hub.grade(o.target / o.bwe, 0.9, 1.1) : "" }
             Stat { label: hub.tr("Цель, Мбит/с"); value: hub.num(o.target || undefined) }
             Stat { label: hub.tr("Мбит/с"); value: hub.num(o.phase === "live" ? o.rate : undefined, "", 1) }

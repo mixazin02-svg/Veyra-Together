@@ -101,6 +101,8 @@ type ownerState struct {
 	VCodec      string       `json:"vcodec"`  // 11.9: what the encoder sends now
 	Limit       int          `json:"limit"`   // 13.3: the most the target may reach now
 	GuestNet    *netReport   `json:"guestNet,omitempty"`
+	Home        *homeReport  `json:"home,omitempty"` // 16.2 (homelink.go): this PC and its router
+	GuestHome   *homeReport  `json:"guestHome,omitempty"`
 	Loss        float64      `json:"loss"`              // 13.3: % lost on the way to the friend
 	SentFPS     float64      `json:"sentFps"`           // frames a second that left
 	Verdict     string       `json:"verdict"`           // 13.3: what holds the picture back (nethealth.go)
@@ -542,6 +544,8 @@ type ownerSession struct {
 	fastIn       chan fastRequest
 	vt6          string      // invited, connecting, waiting, playing
 	verdict      verdictHold // 13.3
+	homeOn       bool        // 16.2 (homelink.go)
+	peerHome     bool        // and the friend's Together understands it
 	fec, fec2    bool        // the friend takes parity (fec.go), and the 13.3 one (fecrs.go)
 	fec3         bool        // 13.4: over whole frames (fecwide.go)
 	av1          bool
@@ -1184,6 +1188,7 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 				x.GuestSilent = msg.Audio && !msg.Muted && msg.Played != nil && !*msg.Played
 				x.GuestView = msg.View
 				x.GuestNet = msg.Net
+				x.GuestHome = msg.Home
 				x.GuestRumble = msg.Rumble
 			})
 			if msg.Net != nil {
@@ -1243,6 +1248,7 @@ func (s *ownerSession) receive(m map[string]json.RawMessage) {
 		version, age := peerVersion(c.Version) // 13.3
 		logEvent("owner: friend's version %q %s", version, age)
 		s.peerMeets = meetsAnywhere(version)
+		s.peerHome = knowsHome(version)
 		s.o.updateRun(s.run, func(x *ownerState) { x.Peer, x.PeerAge = version, age })
 		noteFriendVersion(s.cfg.Secret, version)
 		return
@@ -1526,7 +1532,7 @@ func (s *ownerSession) startVideo() {
 				if v, ok := m["loss"].(float64); ok { // 13.3: once a second
 					x.Loss = v
 					x.SentFPS, _ = m["sentFps"].(float64)
-					x.Verdict = s.verdict.note("owner", ownerVerdict(x.GuestNet, x.GuestView, x, x.Loss, x.SentFPS), x.GuestNet, x.RTT, x.Rate, x.SentFPS, time.Now())
+					x.Verdict = s.verdict.note("owner", s.o.game.placed(ownerVerdict(x.GuestNet, x.GuestView, x, x.Loss, x.SentFPS), x.Home, x.GuestHome), x.GuestNet, x.RTT, x.Rate, x.SentFPS, time.Now())
 					s.o.game.second(x.Verdict, x.GuestNet, x.RTT, x.Loss, x.Rate, x.SentFPS, time.Now())
 				}
 				if v, ok := m["auto"].(bool); ok {
@@ -1766,7 +1772,20 @@ func (s *ownerSession) second() {
 		b.Unlock()
 	}
 	s.askTick(time.Now())
+	if !s.homeOn {
+		s.homeOn = true
+		s.cleanup = append(s.cleanup, home.hold())
+	}
+	mine := home.link.report(time.Now())
+	if s.peerHome {
+		if mine != nil {
+			s.send(map[string]any{"home": mine})
+		} else {
+			s.send(map[string]any{"home": homeReport{}}) // not known (any more)
+		}
+	}
 	s.o.updateRun(s.run, func(x *ownerState) {
+		x.Home = mine
 		if x.Audio {
 			x.AudioState, x.Level = s.meter.read(time.Now())
 			x.Recoveries = s.meter.attempts.Load()
@@ -1775,7 +1794,7 @@ func (s *ownerSession) second() {
 			x.GuestPad = ""
 			x.GuestFocus = false
 			x.GuestAudio, x.GuestMuted, x.GuestSilent, x.GuestView = false, false, false, nil
-			x.GuestNet = nil
+			x.GuestNet, x.GuestHome = nil, nil
 			x.GuestRumble = 0
 		}
 		x.MediaRetries = s.mediaRetries

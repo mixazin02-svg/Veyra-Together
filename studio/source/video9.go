@@ -173,6 +173,8 @@ type netSample struct {
 	got         int  // 13.2: received lately, Mbit/s by TWCC
 	dropping    bool // 13.2: packets are being lost right now
 	broken      bool // 13.2: the friend lost a frame since the last report (PLI)
+	heal        int  // 16.2: the rate to come back to after a stall, Mbit/s; 0 = none
+	healed      bool // and the stall is over
 }
 
 // calm is the loss that does not hold the rate back: 13.2: below 2% with TWCC,
@@ -416,6 +418,22 @@ func (n *netControl) fast(s netSample, now time.Time) bool {
 	return n.cut(to, s.got, now)
 }
 
+// comeBack (16.2): a stall of the network is over (bwe.go, watchStall), and the
+// rate returns to what the path carried before it as fast as the estimate shows
+// it does, a few steps in a few seconds. The limit seen during the stall was
+// the stall's, not the path's.
+func (n *netControl) comeBack(s netSample, now time.Time) bool {
+	if s.heal <= n.rate || !s.healed || n.queued > 0 || now.Sub(n.cutAt) < time.Second || now.Sub(n.raisedAt) < 600*time.Millisecond {
+		return false
+	}
+	to := min(s.heal, s.bwe*9/10)
+	if to < s.heal && to*4 < n.rate*5 {
+		return false // the estimate goes first
+	}
+	n.ceil, n.tries = 0, 0
+	return n.raise(to, now)
+}
+
 // near (13.2): the next step comes close to or passes what the path carried.
 func (n *netControl) near() bool {
 	return n.ceil > 0 && (n.rate+(n.rate+3)/4)*10 > n.ceil*9
@@ -499,6 +517,7 @@ func millis(d time.Duration) string {
 // while: 1080p60 → 720p60 → 720p30. The encoder restarts with the new size;
 // VTPlay follows a new SPS without a new session.
 type tierControl struct {
+	boost   float64 // 16.2: bits a frame against the chosen frame rate (frameBudget); 0 = 1
 	tiers   []videoTier
 	at      int
 	changed time.Time
@@ -547,9 +566,12 @@ func newTierControl(height, fps int, codec string, now time.Time) *tierControl {
 
 func (t *tierControl) current() videoTier { return t.tiers[t.at] }
 
-// step returns true when the tier changed for the given target bitrate.
+// step returns true when the tier changed for the given target bitrate. 16.2:
+// what a size needs is bits a frame: 6 Mbit/s for 30 frames are as good as 12
+// for 60.
 func (t *tierControl) step(rate int, now time.Time) bool {
 	cur := t.tiers[t.at]
+	rate = t.worth(rate)
 	if t.at+1 < len(t.tiers) && rate < cur.floor && now.Sub(t.changed) >= 4*time.Second {
 		t.at++
 		t.changed = now
@@ -562,6 +584,8 @@ func (t *tierControl) step(rate int, now time.Time) bool {
 	}
 	return false
 }
+
+func (t *tierControl) worth(rate int) int { return int(float64(rate)*max(t.boost, 1) + 0.5) }
 
 // note is the line for the owner's video details.
 func (t *tierControl) note() string {
@@ -726,7 +750,12 @@ func (t *tierControl) adapt(n *netControl, sample netSample, now time.Time) (boo
 	if n.feeling {
 		return changed, false // 13.3: a few seconds; a smaller picture would last half a minute
 	}
-	if n.rate >= t.current().floor && (!changed && n.good < n.climbAfter(sample) || sample.loss > sample.calm() || sample.jitter >= jitterQuiet || sample.rtt > n.base+max(queueMargin, n.base/2)) {
+	if sample.heal > 0 && t.worth(n.rate) < t.current().floor {
+		// 16.2: a stall that has just begun or passed. A smaller picture
+		// starts the encoder again, twice about a second without a frame.
+		return changed, false
+	}
+	if t.worth(n.rate) >= t.current().floor && (!changed && n.good < n.climbAfter(sample) || sample.loss > sample.calm() || sample.jitter >= jitterQuiet || sample.rtt > n.base+max(queueMargin, n.base/2)) {
 		return changed, false
 	}
 	return changed, t.step(n.rate, now)

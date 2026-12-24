@@ -46,6 +46,14 @@ Card {
             color: sum.fine ? hub.sub : hub.warnInk
             text: hub.trGo(sum.s.verdict) + (sum.s.share && !sum.fine ? " " + hub.tr("Так было ") + sum.s.share + hub.tr(" % времени") + "." : "")
         }
+        // 16.2: where most of the stalls broke, and that they came once a minute
+        Repeater {
+            model: [sum.s.place || "", sum.s.beat || ""].filter(t => t)
+            LabelText {
+                anchors.horizontalCenter: parent.horizontalCenter; topPadding: 8; width: Math.min(parent.width, 600)
+                horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; font.pixelSize: 15; lineHeight: 1.2; color: hub.sub; text: hub.trGo(modelData)
+            }
+        }
         Item { width: 1; height: 30 }
         GridLayout {
             width: parent.width; columns: width < 560 ? 2 : 4; columnSpacing: 0; rowSpacing: 18

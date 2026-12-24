@@ -26,6 +26,8 @@ type gameSummary struct {
 	Verdict string  `json:"verdict"` // nethealth.go
 	Share   int     `json:"share"`   // % of the time the verdict held
 	Side    string  `json:"side"`    // whose: "fine", "net", "here", "there"
+	Place   string  `json:"place"`   // 16.2: where most of the stalls broke, "" unknown (homelink.go)
+	Beat    string  `json:"beat"`    // 16.2: they came once a minute
 }
 
 const (
@@ -48,6 +50,9 @@ type gameLog struct {
 	own      bool // 14.1: the owner's log: its reports also pause while an encoder starts
 	broke    bool // 14.1: the session is being restored
 	verdicts map[string]int
+
+	stalls       stallLog // 16.2 (homelink.go)
+	mine, theirs *homeReport
 }
 
 func (g *gameLog) reset() {
@@ -56,6 +61,17 @@ func (g *gameLog) reset() {
 	g.seconds, g.last, g.ping, g.pings = 0, time.Time{}, 0, [summaryPings]int{}
 	g.loss, g.fps, g.rate, g.hurt, g.drops, g.verdicts = 0, 0, 0, 0, 0, nil
 	g.broke = false
+	g.stalls, g.mine, g.theirs = stallLog{}, nil, nil
+}
+
+// placed (16.2) puts the place into a verdict, and keeps both PCs' links to
+// their routers for the second that follows.
+func (g *gameLog) placed(v string, mine, theirs *homeReport) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.mine, g.theirs = mine, theirs
+	mine, theirs = g.stalls.trust(mine, theirs)
+	return placed(v, mine, theirs)
 }
 
 // again (14.1) says that the connection broke and is being restored.
@@ -92,9 +108,23 @@ func (g *gameLog) second(verdict string, r *netReport, rttMs int, loss, rate, fp
 			g.hurt++
 		}
 	}
+	who := "guest"
+	if g.own {
+		who = "owner"
+	}
+	mine, theirs := g.stalls.trust(g.mine, g.theirs)
+	g.stalls.second(who, r, mine, theirs, now)
+	g.stalls.lately(g.mine, g.theirs)
 	g.loss, g.rate, g.fps = g.loss+loss, g.rate+rate, g.fps+fps
 	if g.verdicts == nil {
 		g.verdicts = map[string]int{}
+	}
+	if netHurts(verdict) {
+		// 16.2: one trouble, whatever place it was given each time; the
+		// summary asks the stalls where most of them broke
+		if verdict = netLossHurts; r != nil && r.Broken == 0 && r.Jitter > 25 {
+			verdict = netJitter
+		}
 	}
 	g.verdicts[verdict]++
 }
@@ -104,9 +134,9 @@ func verdictSide(v string) string {
 	switch v {
 	case netFine, netLossHeals, "":
 		return "fine"
-	case pcDecoder, pcOwnFew:
+	case pcDecoder, pcOwnFew, netHereWifi, netHereCable:
 		return "here"
-	case pcFriend, pcOwnerFew:
+	case pcFriend, pcOwnerFew, netThereWifi, netThereCable:
 		return "there"
 	}
 	return "net"
@@ -139,12 +169,28 @@ func (g *gameLog) summary(role, friend string, now time.Time) *gameSummary {
 		}
 	}
 	switch {
-	case most > 0 && (most*20 >= g.seconds || s.Verdict == netLossHurts && most*50 >= g.seconds):
+	case most > 0 && (most*20 >= g.seconds || netHurts(s.Verdict) && most*50 >= g.seconds):
 		s.Side, s.Share = verdictSide(s.Verdict), max(1, most*100/g.seconds)
 	case g.verdicts[netLossHeals]*10 >= g.seconds:
 		s.Verdict, s.Share = netLossHeals, g.verdicts[netLossHeals]*100/g.seconds
 	default:
 		s.Verdict, s.Share = netFine, 0
+	}
+	if g.stalls.on {
+		g.stalls.end(role)
+	}
+	if s.Place = g.stalls.place(); s.Place != "" && (netHurts(s.Verdict) || s.Verdict == netJitter) {
+		s.Verdict, s.Place = s.Place, "" // the same, and it says where
+		s.Side = verdictSide(s.Verdict)
+	}
+	if g.stalls.beat() {
+		s.Beat = netBeat
+	}
+	if g.stalls.n > 0 {
+		logEvent("%s: %d stalls, by place %v, seconds of the minute %v", role, g.stalls.n, g.stalls.places, g.stalls.seconds[max(0, len(g.stalls.seconds)-60):])
+	}
+	if g.stalls.lazy != [2]int{} {
+		logEvent("%s: late routers without a stall: %v of %d s", role, g.stalls.lazy, g.stalls.still)
 	}
 	logEvent("%s: game over: %d s, ping %d/%d ms, lost %.1f%%, %.0f fps, %.1f Mbit/s, %d s with lost frames, %d reconnects: %s (%d%%)",
 		role, s.Seconds, s.Ping, s.Ping95, s.Loss, s.FPS, s.Rate, s.Hurt, s.Drops, s.Verdict, s.Share)

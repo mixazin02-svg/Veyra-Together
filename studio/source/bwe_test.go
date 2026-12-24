@@ -490,6 +490,8 @@ type netOpts struct {
 	legacy    bool                                                   // an owner before 13.1: no TWCC, no estimator
 	friend133 bool                                                   // 13.4: a 13.3 friend: parity of groups, not of whole frames
 	oldFriend bool                                                   // a 13.1 friend: SRTP window of 64, the owner's RTCP unread
+	fps       int                                                    // 16.2: frames the game gives, for an encoder set to 60; 0 = 60
+	limit     int                                                    // 16.2: the chosen bitrate, Mbit/s; 0 = 20
 	fec       bool                                                   // 13.2: parity (fec.go), as with a real friend
 	onTrack   func(tr *rtc.TrackRemote, pli func(), fec *fecDecoder) // 13.2: instead of onPacket
 	onPacket  func(p *rtp.Packet, at time.Time)
@@ -841,5 +843,94 @@ func TestBWECountsOnce(t *testing.T) {
 	}
 	if g := w.arriving(); g < 9 || g > 11 {
 		t.Fatal("arriving", g)
+	}
+}
+
+// 16.2: a second's stall must not be taken for a narrow path. steps is the
+// link over time; the estimate has to be back at want within a few seconds.
+func TestBWEStall(t *testing.T) {
+	now := time.Now()
+	stall := func(at time.Duration) float64 {
+		if at > 8*time.Second && at < 9*time.Second {
+			return 2
+		}
+		return 40
+	}
+	w := newBWE(20)
+	end := bweRunLink(w, now, 8900*time.Millisecond, 16, stall, 0)
+	low := w.sample(end)
+	if low.bwe > 8 || low.heal < 13 || low.healed {
+		t.Fatalf("in the stall: %+v", low)
+	}
+	// What the owner sends then follows the estimate; here it stays low, and
+	// the estimate may still grow past it only as far as arrivals show.
+	c := newBWE(20)
+	bweRunLink(c, now, 7*time.Second, 16, func(time.Duration) float64 { return 40 }, 0)
+	c.mu.Lock()
+	c.est, c.lastDrop = 3e6, now.Add(7*time.Second)
+	c.stalled(16e6, now.Add(7*time.Second))
+	c.calmAt = now.Add(7 * time.Second)
+	c.mu.Unlock()
+	if s := c.sample(now.Add(7 * time.Second)); s.heal < 13 {
+		t.Fatalf("no goal after a stall: %+v", s)
+	}
+	at := now.Add(7 * time.Second)
+	est := 3.0
+	for i := 0; i < 40 && est < 13; i++ { // 100 ms each, sending what the estimate allows
+		at = at.Add(100 * time.Millisecond)
+		c.mu.Lock()
+		c.recv = append(c.recv[:0], bweRecv{at: 0, sent: 0, size: uint32(est * 1e6 / 8 / 5)}, bweRecv{at: 200_000, sent: 200e6})
+		c.control(at)
+		est = c.est / 1e6
+		c.mu.Unlock()
+	}
+	if est < 13 {
+		t.Fatal("four seconds after the stall the estimate is still", est)
+	}
+	// Two tries that fail: the path is narrow now, and no more tries.
+	n := newBWE(20)
+	n.steady, n.proof, n.est = 16e6, healProof, 3e6
+	n.stalled(16e6, now)
+	for i := range 2 {
+		n.est = 3e6
+		n.stalled(5e6, now.Add(time.Duration(i+1)*2*time.Second))
+	}
+	if n.goal != 0 || !n.blockedTo.After(now.Add(time.Minute)) {
+		t.Fatal("still trying", n.goal, n.setbacks)
+	}
+	n.proof = healProof
+	if n.stalled(16e6, now.Add(30*time.Second)); n.goal != 0 {
+		t.Fatal("a try while blocked")
+	}
+	if n.stalled(16e6, now.Add(3*time.Minute)); n.goal == 0 {
+		t.Fatal("blocked for good")
+	}
+}
+
+// 16.2: the rate comes back in a few steps, led by the estimate.
+func TestNetControlComeBack(t *testing.T) {
+	now := time.Now()
+	n := &netControl{rate: 4, limit: 32, ceil: 5, tries: 3, cutAt: now}
+	at := func(ms int) time.Time { return now.Add(time.Duration(ms) * time.Millisecond) }
+	if n.comeBack(netSample{bwe: 20, heal: 14, healed: true}, at(500)) {
+		t.Fatal("too soon after the cut")
+	}
+	if n.comeBack(netSample{bwe: 20, heal: 14}, at(1500)) {
+		t.Fatal("the stall is not over")
+	}
+	if n.comeBack(netSample{bwe: 5, heal: 14, healed: true}, at(1500)) {
+		t.Fatal("the estimate allows nothing yet")
+	}
+	if !n.comeBack(netSample{bwe: 8, heal: 14, healed: true}, at(2000)) || n.rate != 7 || n.ceil != 0 || n.tries != 0 {
+		t.Fatal("first step", n.rate, n.ceil)
+	}
+	if n.comeBack(netSample{bwe: 30, heal: 14, healed: true}, at(2300)) {
+		t.Fatal("steps too close")
+	}
+	if !n.comeBack(netSample{bwe: 30, heal: 14, healed: true}, at(2700)) || n.rate != 14 {
+		t.Fatal("the goal", n.rate)
+	}
+	if n.comeBack(netSample{bwe: 30, heal: 14, healed: true}, at(4000)) {
+		t.Fatal("past the goal")
 	}
 }

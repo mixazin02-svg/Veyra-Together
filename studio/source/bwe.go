@@ -115,6 +115,16 @@ type bweWatch struct {
 	lastDrop   time.Time
 	fellAt     time.Time
 	light      bool // 14.1: the last fall came while little was being sent
+
+	// 16.2: a stall that passes (watchStall)
+	steady    float64   // bit/s the path carried lately without a queue
+	proof     float64   // seconds of calm behind that number, up to healProof
+	calmAt    time.Time // no queue and no loss since then
+	goal      float64   // bit/s to come back to after a stall; 0 = none
+	goalAt    time.Time // when that stall began
+	low       float64   // the estimate at its lowest since
+	setbacks  int       // tries to come back that failed
+	blockedTo time.Time // the path did get narrower: no tries before this
 }
 
 func newBWE(mbps int) *bweWatch {
@@ -423,6 +433,7 @@ func (w *bweWatch) control(now time.Time) {
 		dt = min(1, now.Sub(w.lastUpdate).Seconds())
 	}
 	w.lastUpdate = now
+	w.watchStall(rate, dt, now)
 	before := w.est
 	// 13.2: what the path carries for the picture: resends take part of what
 	// arrives while packets are being lost. Cut to the full rate, the resends
@@ -448,7 +459,11 @@ func (w *bweWatch) control(now time.Time) {
 		w.est = max(w.est*(1-0.5*w.lossEMA), min(w.est, carried))
 		w.lastDrop = now
 	case w.usage == 0 && w.lossEMA < 0.02:
-		next := w.est * math.Pow(1.08, dt)
+		grow := 1.08
+		if w.goal > w.est && w.healed(now) {
+			grow = healGrow // 16.2: the path carried this a moment ago
+		}
+		next := w.est * math.Pow(grow, dt)
 		if rate > 0 {
 			next = min(next, max(w.est, 1.5*rate+1e6))
 		}
@@ -457,6 +472,67 @@ func (w *bweWatch) control(now time.Time) {
 	w.est = min(bweMaxBits, max(bweMinBits, w.est))
 	if w.est < before {
 		w.fellAt = now
+		w.stalled(before, now)
+	}
+}
+
+// 16.2: a stall is not a narrow path. Once a minute, for a second, the
+// network between two real PCs stood still. The estimate took what trickled
+// through for all the path had, 32 Mbit/s became 3 to 9, and climbing back at
+// 8% a second under a wrong ceiling took until the next stall. So the rate the
+// path carried just before is kept, and once the queue and the loss are gone
+// the estimate returns to nine tenths of it within seconds. A path that really
+// got narrower shows it at once: the try fails, and after two of them the old
+// slow climb is all there is for a while.
+const (
+	healCalm    = 700 * time.Millisecond
+	healGrow    = 4.0              // times a second; what arrives caps it (1.5 times)
+	healProof   = 5.0              // seconds of calm before what the path carried counts
+	healGiveUp  = 8 * time.Second  // a stall longer than this is a new path
+	healTimeout = 25 * time.Second // the way back takes a few seconds, not this
+	healBlock   = 90 * time.Second
+)
+
+// healed: the queue and the loss are gone for long enough to try, longer after
+// a try that failed.
+func (w *bweWatch) healed(now time.Time) bool {
+	return now.Sub(w.calmAt) >= healCalm*time.Duration(1+2*w.setbacks)
+}
+
+// watchStall keeps the rate the path carries while nothing is wrong.
+func (w *bweWatch) watchStall(rate, dt float64, now time.Time) {
+	if w.calmAt.IsZero() || w.usage == 1 || w.lossEMA >= 0.02 || w.queueMs >= bweQueueMs {
+		w.calmAt = now
+	}
+	calm := now.Sub(w.calmAt)
+	if w.goal > 0 && (w.est >= w.goal && calm >= 2*time.Second || calm < healCalm && now.Sub(w.goalAt) > healGiveUp || now.Sub(w.goalAt) > healTimeout) {
+		w.goal, w.setbacks = 0, 0
+	}
+	if calm > 0 && rate > 0 && w.goal == 0 {
+		// Down slowly: a menu sends little for a minute and proves nothing.
+		span := 2.0
+		if rate < w.steady {
+			span = 30
+		}
+		w.steady += (rate - w.steady) * min(1, dt/span)
+		w.proof = min(healProof, w.proof+dt)
+	}
+}
+
+// stalled notes a fall of the estimate: the first of a stall sets the goal, one
+// on the way back is a try that failed.
+func (w *bweWatch) stalled(before float64, now time.Time) {
+	if w.goal > 0 {
+		if before > w.low*1.3 {
+			if w.setbacks++; w.setbacks >= 2 {
+				w.goal, w.setbacks, w.blockedTo = 0, 0, now.Add(healBlock)
+			}
+		}
+		w.low = w.est
+		return
+	}
+	if goal := 0.9 * w.steady; w.proof >= healProof && goal > w.est && !now.Before(w.blockedTo) {
+		w.goal, w.goalAt, w.low, w.proof, w.setbacks = goal, now, w.est, 0, 0
 	}
 }
 
@@ -507,6 +583,7 @@ func (w *bweWatch) sample(now time.Time) netSample {
 		w.mu.Lock()
 		s.dropping = w.lossEMA > 0.03
 		s.light = w.light
+		s.heal, s.healed = int(w.goal/1e6+0.5), w.goal > 0 && w.healed(now)
 		w.mu.Unlock()
 	}
 	return s

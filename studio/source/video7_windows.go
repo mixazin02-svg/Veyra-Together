@@ -291,8 +291,23 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	ls := &liveState{height: r.Height, fps: r.FPS, render: r.Render, auto: r.Adaptive, cap: r.Rate, rate: &rate, tier: newTierControl(r.Height, r.FPS, r.Codec, time.Now()), codec: r.Codec}
 	// 11.1: the pace follows the target bitrate, the path and the network
 	// state; checked four times a second.
+	budget := &frameBudget{} // 16.2: the whole bitrate at 30 frames too
+	budget.start(r.FPS)
+	faster := make(chan struct{}, 1)
+	left := func(now time.Time) { // a frame left the encoder
+		if budget.seen(now) {
+			select {
+			case faster <- struct{}{}:
+			default:
+			}
+		}
+	}
 	repace := func(congested bool) {
-		pace.setTarget(rate.rate, icePath(pc), congested || rate.queued > 0 || rate.bad > 0)
+		if congested = congested || rate.queued > 0 || rate.bad > 0; congested {
+			pace.setTarget(rate.rate, icePath(pc), true)
+			return
+		}
+		pace.setTarget(paceRate(rate.rate, budget.boost(), rate.limit), icePath(pc), false)
 	}
 	repace(false)
 	var stop context.CancelFunc
@@ -306,7 +321,10 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	}
 	defer halt()
 	var hold framePause // 14.1: Veyra gives no frames for a while (pause.go)
+	told := 0           // 16.2: the rate the running encoder was last told, Mbit/s
 	launch := func() error {
+		budget.start(r.FPS)
+		told = rate.limit // every live encoder starts at the limit
 		if !r.Render && !ownedWindow(r.HWND) {
 			return errors.New("Окно закрыто")
 		}
@@ -328,6 +346,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 					last := time.Now()
 					err := es.streamFrames(&encodeTime, func(data []byte) error {
 						now := time.Now()
+						left(now)
 						d := now.Sub(last)
 						last = now
 						if d < time.Millisecond || d > 100*time.Millisecond {
@@ -418,6 +437,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			last := time.Now()
 			write := func(data []byte) error {
 				now := time.Now()
+				left(now)
 				d := now.Sub(last)
 				last = now
 				if d < time.Millisecond || d > 100*time.Millisecond {
@@ -448,6 +468,22 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 	last := time.Now()
 	changed := last
 	// 10.5: what the owner's screen shows next to its quality controls.
+	// tell gives the running encoder its rate (16.2: for the frames that really
+	// come), and only when it changed: NVENC answers every change with a keyframe.
+	tell := func() error {
+		if !live || controls == nil || stop == nil {
+			return nil
+		}
+		v := encoderRate(rate.rate, budget.boost(), min(rate.limit, ls.encLimit))
+		if v == told {
+			return nil
+		}
+		if _, e := controls.Write([]byte{byte(v)}); e != nil {
+			return e
+		}
+		told = v
+		return nil
+	}
 	status := func(m map[string]any) map[string]any {
 		m["height"], m["fps"], m["target"], m["limit"], m["auto"], m["encoder"], m["source"] = ls.height, ls.fps, rate.rate, rate.limit, r.Adaptive, encoderLabel(r.Encoder), map[bool]string{true: "frame", false: "window"}[r.Render]
 		m["bwe"] = rate.bwe // 13.1: the path's estimate, 0 without TWCC
@@ -462,9 +498,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 		if e := launch(); e != nil {
 			return e
 		}
-		if live && controls != nil {
-			controls.Write([]byte{byte(rate.rate)}) // VTEncode starts at the limit
-		}
+		tell() // VTEncode starts at the limit
 		return nil
 	}
 	var sent, num uint64
@@ -506,7 +540,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 					return
 				}
 			case liveRate:
-				if _, err := controls.Write([]byte{byte(rate.rate)}); err != nil {
+				if tell() != nil {
 					fail("Ошибка настройки NVENC")
 					return
 				}
@@ -559,6 +593,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 			if !r.Adaptive || stop == nil || time.Since(changed) <= 5*time.Second || !rate.ready(sample, time.Now()) {
 				rate.note(sample, time.Now())
 			} else {
+				ls.tier.boost = budget.boost()
 				rateChanged, tierChanged := ls.tier.adapt(&rate, sample, time.Now())
 				if !rateChanged && !tierChanged {
 					continue
@@ -573,7 +608,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 					}
 					changed = time.Now()
 				} else if live {
-					if _, err := controls.Write([]byte{byte(rate.rate)}); err != nil {
+					if tell() != nil {
 						fail("Ошибка настройки NVENC")
 						return
 					}
@@ -586,12 +621,26 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 					changed = time.Now()
 				}
 			}
+		case <-faster: // 16.2: more frames than a moment ago: fewer bits for each, at once
+			if tell() != nil {
+				fail("Ошибка настройки NVENC")
+				return
+			}
 		case now := <-tick.C:
+			ls.tier.boost = budget.boost()
+			if r.Adaptive && stop != nil && live && now.Sub(changed) > 2*time.Second && rate.comeBack(bwe.sample(now), now) {
+				logEvent("rtp: the stall is over, rate now %d", rate.rate)
+			}
+			if tell() != nil {
+				fail("Ошибка настройки NVENC")
+				return
+			}
 			// 13.1: a sharp fall of the path estimate acts before the next
 			// receiver report (netControl.fast).
 			if est := bwe.sample(now); r.Adaptive && stop != nil && now.Sub(changed) > 2*time.Second && rate.fast(est, now) {
 				logEvent("rtp: path estimate %d Mbit/s, rate now %d", est.bwe, rate.rate)
-				tierChanged := ls.tier.step(rate.rate, now)
+				// 16.2: a stall may pass in a second; a new picture size costs one
+				tierChanged := est.heal == 0 && ls.tier.step(rate.rate, now)
 				if tierChanged {
 					cur := ls.tier.current()
 					ls.height, ls.fps = cur.height, cur.fps
@@ -603,7 +652,7 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 					}
 					changed = time.Now()
 				} else if live {
-					if _, err := controls.Write([]byte{byte(rate.rate)}); err != nil {
+					if tell() != nil {
 						fail("Ошибка настройки NVENC")
 						return
 					}
@@ -673,8 +722,8 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 					fail(e.Error())
 					return
 				}
-				if (probedNow || hold.on()) && live && controls != nil && rate.rate < rate.limit {
-					controls.Write([]byte{byte(rate.rate)}) // VTEncode starts at the limit
+				if probedNow || hold.on() {
+					tell() // VTEncode starts at the limit
 				}
 				changed = time.Now()
 			}

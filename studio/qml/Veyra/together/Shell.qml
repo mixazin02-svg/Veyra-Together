@@ -50,7 +50,7 @@ Rectangle {
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "16.1.0 α"
+    readonly property string versionText: "16.2.0 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
@@ -100,10 +100,17 @@ Rectangle {
     // 13.4: whose trouble a verdict names, seen from this PC (summary.go verdictSide)
     function verdictSide(v) {
         if (!v || v === "Сеть и оба ПК справляются." || v === "Сеть теряет пакеты, но кадры восстанавливаются.") return "fine"
-        if (/^Мешает ПК друга|от владельца приходит мало кадров/.test(v)) return "there"
-        if (/^Мешает этот ПК|^Veyra на этом ПК/.test(v)) return "here"
+        if (/^Мешает ПК друга|^Рвётся у друга|от владельца приходит мало кадров/.test(v)) return "there"
+        if (/^Мешает этот ПК|^Рвётся у вас|^Veyra на этом ПК/.test(v)) return "here"
         return "net"
     }
+    // 16.2: a PC and its router (homelink.go): the usual answer, the slowest of
+    // the last five seconds, and by what
+    function homeText(h) {
+        if (!h) return "—"
+        return (h.via === "wifi" ? "Wi-Fi" : tr("кабель")) + " · " + (h.lost ? tr("потеряно ") + h.lost : Math.max(1, Math.round(h.ms)) + tr(" мс, до ") + Math.max(1, Math.round(h.peak)))
+    }
+    function homeGrade(h) { return !h ? "" : h.lost || h.peak >= Math.max(30, 4 * h.ms) ? "bad" : h.peak >= 15 ? "warn" : "good" }
     // a number for the screens: "—" when it is not known, never 0
     function num(x, unit, digits) {
         if (typeof x !== "number" || !isFinite(x)) return "—"

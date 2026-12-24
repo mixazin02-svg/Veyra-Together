@@ -240,7 +240,13 @@ func (h *verdictHold) take(v string) string {
 		h.next, h.n = v, 0
 	}
 	h.n++
-	if h.shown == "" || v == netLossHurts || v == pcPaused || v == pcOwnPaused || h.n >= verdictRepeats {
+	switch {
+	case v == netBeyond && h.n < verdictRepeats:
+		// 16.2: the other PC's word about its router is up to a second behind
+		if h.shown == "" || !netHurts(h.shown) {
+			h.shown = netLossHurts
+		}
+	case h.shown == "" || netHurts(v) || v == pcPaused || v == pcOwnPaused || h.n >= verdictRepeats:
 		h.shown = v
 	}
 	return h.shown

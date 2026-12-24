@@ -95,15 +95,18 @@ type guestState struct {
 	Sound *soundReport   `json:"sound,omitempty"` // 13.4 (soundbox.go)
 	// 13.3 (nethealth.go): the network of the last seconds, what holds the
 	// picture back, and the owner's version against this PC ("old", "new")
-	Net     *netReport   `json:"net,omitempty"`
-	Verdict string       `json:"verdict"`
-	Summary *gameSummary `json:"summary,omitempty"` // 13.4: after the game (summary.go)
-	Peer    string       `json:"peer"`
-	PeerAge string       `json:"peerAge"`
-	Paused  bool         `json:"paused"`         // 14.1: the owner's Veyra gives no frames now (pause.go)
-	Ask     string       `json:"ask"`            // 14.2 (ask.go): "", wait, no or late
-	CanAsk  bool         `json:"canAsk"`         // the owner's Together knows the question
-	Resp    *respState   `json:"resp,omitempty"` // 16.1 (response.go)
+	Net     *netReport `json:"net,omitempty"`
+	Verdict string     `json:"verdict"`
+	// 16.2 (homelink.go): each PC's own link to its router
+	Home      *homeReport  `json:"home,omitempty"`
+	OwnerHome *homeReport  `json:"ownerHome,omitempty"`
+	Summary   *gameSummary `json:"summary,omitempty"` // 13.4: after the game (summary.go)
+	Peer      string       `json:"peer"`
+	PeerAge   string       `json:"peerAge"`
+	Paused    bool         `json:"paused"`         // 14.1: the owner's Veyra gives no frames now (pause.go)
+	Ask       string       `json:"ask"`            // 14.2 (ask.go): "", wait, no or late
+	CanAsk    bool         `json:"canAsk"`         // the owner's Together knows the question
+	Resp      *respState   `json:"resp,omitempty"` // 16.1 (response.go)
 }
 
 type guestCommand struct {
@@ -322,7 +325,7 @@ func (g *nativeGuest) command(raw []byte) []byte {
 			"input": stats.snapshot(), "inputPath": st.Input, "audio": st.Audio,
 			// 11.0: profile, input rate, the selected ICE pair and the receiver's numbers
 			"profile": st.Profile, "inputRateHz": st.InRate, "path": st.Path, "rtp": st.Diag,
-			"net": st.Net, "verdict": st.Verdict, "ownerVersion": st.Peer,
+			"net": st.Net, "home": st.Home, "ownerHome": st.OwnerHome, "verdict": st.Verdict, "ownerVersion": st.Peer,
 			"response": readResponses(), // 16.1, the newest last
 		}, "", " ")
 		return out
@@ -1112,6 +1115,7 @@ func (g *nativeGuest) session(ctx context.Context, run uint64, cfg guestConfig) 
 // guestSession is the protocol state of one connection.
 type guestSession struct {
 	verdict        verdictHold // 13.3
+	homeOn         bool        // 16.2 (homelink.go)
 	lastAudioCount uint64
 	lastAudioRx    uint64
 	lastPlayer     *playerNums // 13.0: the VT9 sample the rates were taken from
@@ -1382,6 +1386,17 @@ func (s *guestSession) receive(m map[string]json.RawMessage) {
 		}
 		if json.Unmarshal(raw, &n) == nil && n.Offer != "" && s.fastIn == nil {
 			s.startFast(n.Offer)
+		}
+		return
+	}
+	if raw, ok := m["home"]; ok { // 16.2: once a second
+		var h homeReport
+		if json.Unmarshal(raw, &h) == nil {
+			s.g.updateRun(s.run, func(x *guestState) {
+				if x.OwnerHome = &h; h.Via == "" {
+					x.OwnerHome = nil
+				}
+			})
 		}
 		return
 	}
@@ -1746,7 +1761,7 @@ func (s *guestSession) startRTP(sdp string) {
 				x.SpreadMs, _ = m["spreadMs"].(float64)
 				if v, ok := m["net"].(*netReport); ok { // 13.3: once a second
 					x.Net = v
-					x.Verdict = s.verdict.note("guest", guestVerdict(v, x.View, x.RTT, x.FPS), v, x.RTT, x.Rate, x.FPS, time.Now())
+					x.Verdict = s.verdict.note("guest", s.g.game.placed(guestVerdict(v, x.View, x.RTT, x.FPS), x.Home, x.OwnerHome), v, x.RTT, x.Rate, x.FPS, time.Now())
 					s.g.game.second(x.Verdict, v, x.RTT, 0, x.Rate, x.FPS, time.Now())
 				}
 				if d, ok := m["diag"].(map[string]any); ok {
@@ -1779,6 +1794,7 @@ type deviceReport struct {
 	Played *bool       `json:",omitempty"`
 	View   *viewReport `json:",omitempty"` // 13.0
 	Net    *netReport  `json:",omitempty"` // 13.3
+	Home   *homeReport `json:",omitempty"` // 16.2
 }
 
 func (d deviceReport) label() string {
@@ -1802,9 +1818,14 @@ func (d deviceReport) label() string {
 func (s *guestSession) second() {
 	s.askTick(time.Now())
 	if s.open && s.dc != nil {
+		if !s.homeOn {
+			s.homeOn = true
+			s.cleanup = append(s.cleanup, home.hold())
+		}
 		slot := s.g.activeSlot()
-		d := deviceReport{Focus: padFocused()}
+		d := deviceReport{Focus: padFocused(), Home: home.link.report(time.Now())}
 		s.g.mu.Lock()
+		s.g.st.Home = d.Home
 		d.Audio = s.g.st.AudioFlow
 		d.Muted = s.g.st.Muted
 		played := s.g.st.AudioPlay

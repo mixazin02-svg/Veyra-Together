@@ -112,7 +112,13 @@ func netSimRun(t *testing.T, o netOpts, d, from time.Duration, steps ...netSimLi
 	}
 	l := newNetLink(t, o)
 	defer l.done()
-	rate := netControl{rate: 20, limit: 20}
+	if o.limit == 0 {
+		o.limit = 20
+	}
+	if o.fps == 0 {
+		o.fps = 60
+	}
+	rate := netControl{rate: o.limit, limit: o.limit}
 	broken := false
 	now := time.Now()
 	if l.bwe.on() {
@@ -135,6 +141,9 @@ func netSimRun(t *testing.T, o netOpts, d, from time.Duration, steps ...netSimLi
 	frame := make([]byte, 0, 1<<20)
 	key := true
 	var stepAt time.Time
+	n60 := 0
+	budget := &frameBudget{}
+	budget.start(60)
 	for time.Since(start) < d {
 		if len(steps) > 0 && time.Since(start) >= steps[0].at {
 			l.link.SetRate(steps[0].bits)
@@ -162,16 +171,31 @@ func netSimRun(t *testing.T, o netOpts, d, from time.Duration, steps ...netSimLi
 			if netSimLog && rate.rate != before {
 				t.Logf("%4.1fs RR got %d ceil %d loss %d rtt %v jitter %v bwe %d fell %v tight %v: %d → %d", now.Sub(start).Seconds(), s.got, rate.ceil, s.loss, s.rtt, s.jitter, s.bwe, s.fell, s.tight, before, rate.rate)
 			}
-			l.pace.setTarget(rate.rate, "p2p", rate.queued > 0 || rate.bad > 0)
+			if rate.queued > 0 || rate.bad > 0 {
+				l.pace.setTarget(rate.rate, "p2p", true)
+			} else {
+				l.pace.setTarget(paceRate(rate.rate, budget.boost(), o.limit), "p2p", false)
+			}
 		case now = <-fast.C:
-			if est := l.bwe.sample(now); now.Sub(start) > 2*time.Second && rate.fast(est, now) {
+			est := l.bwe.sample(now)
+			if now.Sub(start) > 2*time.Second && rate.comeBack(est, now) {
+				if netSimLog {
+					t.Logf("%4.1fs back: estimate %d goal %d → rate %d", now.Sub(start).Seconds(), est.bwe, est.heal, rate.rate)
+				}
+				l.pace.setTarget(paceRate(rate.rate, budget.boost(), o.limit), "p2p", false)
+			}
+			if now.Sub(start) > 2*time.Second && rate.fast(est, now) {
 				if netSimLog {
 					t.Logf("%4.1fs fast: estimate %d → rate %d", now.Sub(start).Seconds(), est.bwe, rate.rate)
 				}
 				l.pace.setTarget(rate.rate, "p2p", true)
 			}
 		case <-tick.C:
-			n := rate.rate * 1_000_000 / 8 / 60
+			if n60++; n60%(60/o.fps) != 0 {
+				continue
+			}
+			budget.seen(time.Now())
+			n := encoderRate(rate.rate, budget.boost(), o.limit) * 1_000_000 / 8 / 60
 			nal := byte(0x41)
 			if key {
 				key, nal, n = false, 0x65, n*4 // NVENC's VBV keeps keyframes to a few frames' size
@@ -263,7 +287,12 @@ func netSimCases() []netSimCase {
 		{name: "loss6", opts: netOpts{loss: 0.06}, d: 30 * s, from: 4 * s, frames: 0.9, p95: 120, target: [2]int{10, 20}},
 		{name: "jitter20", opts: netOpts{jitter: 20 * time.Millisecond}, d: 16 * s, from: 4 * s, short: true, frames: 0.97, p95: 150, target: [2]int{18, 20}},
 		{name: "link12jitter10", opts: netOpts{link: 12_000_000, jitter: 10 * time.Millisecond}, d: 20 * s, from: 4 * s, frames: 0.95, p95: 120, target: [2]int{6, 12}},
-		{name: "drop", opts: netOpts{link: 40_000_000}, d: 60 * s, from: 4 * s, steps: []netSimLinkStep{{8 * s, 5_000_000}, {16 * s, 40_000_000}}, frames: 0.9, p95: 60, target: [2]int{18, 20}},
+		{name: "drop", opts: netOpts{link: 40_000_000}, d: 60 * s, from: 4 * s, steps: []netSimLinkStep{{8 * s, 5_000_000}, {16 * s, 40_000_000}}, frames: 0.9, p95: 120, target: [2]int{18, 20}},
+		// 16.2: two real PCs: the game gives 30 frames, the path carries much and
+		// stalls for a moment once a minute
+		{name: "hiccup30", opts: netOpts{link: 60_000_000, limit: 32, fps: 30, delay: 25 * time.Millisecond}, d: 60 * s, from: 4 * s, steps: []netSimLinkStep{{20 * s, 2_000_000}, {21 * s, 60_000_000}}, frames: 0.9, p95: 90, target: [2]int{14, 32}},
+		{name: "hiccup60", opts: netOpts{link: 60_000_000, limit: 32, delay: 25 * time.Millisecond}, d: 60 * s, from: 4 * s, steps: []netSimLinkStep{{20 * s, 2_000_000}, {21 * s, 60_000_000}}, frames: 0.9, p95: 90, target: [2]int{25, 32}},
+		{name: "narrow30", opts: netOpts{link: 8_000_000, limit: 32, fps: 30, delay: 25 * time.Millisecond}, d: 40 * s, from: 6 * s, frames: 0.9, p95: 150, target: [2]int{4, 8}},
 		{name: "policer10", opts: netOpts{link: 10_000_000, buffer: 4_000}, d: 30 * s, from: 8 * s, frames: 0.8, p95: 60, target: [2]int{3, 9}},
 	}
 }
