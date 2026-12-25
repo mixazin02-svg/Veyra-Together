@@ -65,7 +65,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b) {
         // after some seconds the reason: the wait is not the program hanging
         const int past=int(GetTickCount64()-begun);
         const bool slow=past>6000;
-        say(look.russian?(slow?L"Windows читает файлы. Первый раз за день это дольше.":L"Открываю"):(slow?L"Windows is reading the files. The first time in a day takes longer.":L"Opening"),92,15,FW_NORMAL,dim);
+        say(look.russian?(slow?L"Первый запуск за день дольше обычного":L"Открываю"):(slow?L"The first start of the day takes longer":L"Opening"),92,15,FW_NORMAL,dim);
         // a light that runs along the line
         const int x0=px(32), y=px(146), len=r.right-2*x0, part=len/4, h=px(4);
         fill(x0,y,len,h,look.light?RGB(0xd9,0xdd,0xe8):RGB(0x26,0x2a,0x4a));
