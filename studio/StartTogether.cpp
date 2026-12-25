@@ -13,7 +13,7 @@ constexpr int W=420, H=196;
 constexpr UINT STEP=40;
 struct Look { bool light=false, russian=true; COLORREF accent=RGB(0xff,0x7a,0x4f); };
 Look look;
-int tick=0;
+ULONGLONG begun=0;
 double scale=1;
 HWND found=nullptr;
 
@@ -48,7 +48,7 @@ BOOL CALLBACK window(HWND w,LPARAM dir) {
 }
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b) {
     if(m==WM_ERASEBKGND) return 1;
-    if(m==WM_TIMER) { ++tick; InvalidateRect(w,nullptr,FALSE); return 0; }
+    if(m==WM_TIMER) { InvalidateRect(w,nullptr,FALSE); return 0; }
     if(m==WM_PAINT) {
         PAINTSTRUCT ps; HDC screen=BeginPaint(w,&ps);
         RECT r; GetClientRect(w,&r);
@@ -63,12 +63,13 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b) {
             RECT q{px(32),px(y),r.right-px(32),r.bottom}; DrawTextW(dc,t,-1,&q,DT_SINGLELINE|DT_NOPREFIX); SelectObject(dc,was); DeleteObject(f); };
         say(L"Veyra Together",44,30,FW_SEMIBOLD,ink);
         // after some seconds the reason: the wait is not the program hanging
-        const bool slow=tick*STEP>6000;
-        say(look.russian?(slow?L"Windows читает файлы. Первый раз за день это дольше.":L"Открываю"):(slow?L"Windows is reading the files. The first time in a day takes longer.":L"Opening"),88,15,FW_NORMAL,dim);
+        const int past=int(GetTickCount64()-begun);
+        const bool slow=past>6000;
+        say(look.russian?(slow?L"Windows читает файлы. Первый раз за день это дольше.":L"Открываю"):(slow?L"Windows is reading the files. The first time in a day takes longer.":L"Opening"),92,15,FW_NORMAL,dim);
         // a light that runs along the line
         const int x0=px(32), y=px(146), len=r.right-2*x0, part=len/4, h=px(4);
         fill(x0,y,len,h,look.light?RGB(0xd9,0xdd,0xe8):RGB(0x26,0x2a,0x4a));
-        const int at=(tick*STEP*len/1100)%(len+part)-part, from=at<0?0:at, to=at+part>len?len:at+part;
+        const int at=int(past*0.001*len/1.1)%(len+part)-part, from=at<0?0:at, to=at+part>len?len:at+part;
         if(to>from) fill(x0+from,y,to-from,h,look.accent);
         BitBlt(screen,0,0,r.right,r.bottom,dc,0,0,SRCCOPY);
         SelectObject(dc,old); DeleteObject(bmp); DeleteDC(dc);
@@ -94,9 +95,10 @@ void show(HANDLE launcher,const std::filesystem::path& root) {
     HWND w=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,wc.lpszClassName,L"Veyra Together",WS_POPUP,mi.rcWork.left+(mi.rcWork.right-mi.rcWork.left-cx)/2,mi.rcWork.top+(mi.rcWork.bottom-mi.rcWork.top-cy)/2,cx,cy,nullptr,nullptr,wc.hInstance,nullptr);
     if(!w) return;
     if(const auto dwm=reinterpret_cast<HRESULT(WINAPI*)(HWND,DWORD,const void*,DWORD)>(GetProcAddress(LoadLibraryW(L"dwmapi.dll"),"DwmSetWindowAttribute"))) { const int round=2; dwm(w,33,&round,sizeof round); }
+    begun=GetTickCount64();
     ShowWindow(w,SW_SHOWNOACTIVATE); UpdateWindow(w);
     SetTimer(w,1,STEP,nullptr);
-    const ULONGLONG begun=GetTickCount64(); ULONGLONG looked=0;
+    ULONGLONG looked=0;
     bool above=true; // over the folder it was started from; but not over what the person turns to next
     // it goes when Veyra is up, when the start has failed, and after a minute at the latest
     while(GetTickCount64()-begun<60000) {

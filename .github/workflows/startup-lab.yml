@@ -30,7 +30,7 @@ jobs:
           # a stand-in for the player: a window of a known size after seven seconds
           Set-Content two.cpp '#include <windows.h>
           int WINAPI WinMain(HINSTANCE i,HINSTANCE,LPSTR,int){ WNDCLASSA c{}; c.lpfnWndProc=DefWindowProcA; c.hInstance=i; c.lpszClassName="p"; c.hbrBackground=(HBRUSH)GetStockObject(BLACK_BRUSH); RegisterClassA(&c); CreateWindowA("p","player",WS_OVERLAPPEDWINDOW|WS_VISIBLE,100,100,700,450,0,0,i,0); for(int n=0;n<40;++n){ MSG m; while(PeekMessageA(&m,0,0,0,PM_REMOVE)) DispatchMessageA(&m); Sleep(50);} return 0; }'
-          cl.exe /nologo /std:c++20 /EHsc /O2 /MT /DUNICODE /D_UNICODE studio/StartTogether.cpp user32.lib gdi32.lib /Fe:t/Veyra.exe /link /SUBSYSTEM:WINDOWS
+          cl.exe /nologo /utf-8 /std:c++20 /EHsc /O2 /MT /DUNICODE /D_UNICODE studio/StartTogether.cpp user32.lib gdi32.lib /Fe:t/Veyra.exe /link /SUBSYSTEM:WINDOWS
           cl.exe /nologo /EHsc /MT one.cpp /Fe:t/VeyraPortable.exe
           cl.exe /nologo /EHsc /MT two.cpp user32.lib gdi32.lib /Fe:t/app/veyra_qml_ui.exe /link /SUBSYSTEM:WINDOWS
           if ($LASTEXITCODE) { throw 'compile' }
