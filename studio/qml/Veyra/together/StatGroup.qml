@@ -11,7 +11,7 @@ Column {
     Row {
         spacing: 8
         NavIcon { width: 18; height: 18; name: glyph; color: hub.dim; anchors.verticalCenter: parent.verticalCenter }
-        LabelText { text: title; font.pixelSize: 17; font.weight: Font.Bold }
+        LabelText { text: title; font.pixelSize: 16; font.weight: Font.DemiBold }
     }
     Rectangle {
         width: parent.width; height: g.implicitHeight + 32; color: "transparent"

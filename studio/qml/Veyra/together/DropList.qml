@@ -7,15 +7,15 @@ ComboBox {
     id: dl
     implicitWidth: 140; implicitHeight: 46
     hoverEnabled: true
-    background: Rectangle { radius: 12; color: dl.hovered || dl.popup.visible ? hub.lift : hub.raised; border.width: dl.visualFocus ? 3 : 0; border.color: hub.ink }
-    contentItem: Item { LabelText { x: 16; width: parent.width - 48; anchors.verticalCenter: parent.verticalCenter; text: dl.displayText; font.pixelSize: 16; font.weight: Font.Bold } }
+    background: Rectangle { radius: 14; color: dl.hovered || dl.popup.visible ? hub.lift : hub.raised; border.width: dl.visualFocus ? 3 : 0; border.color: hub.ink }
+    contentItem: Item { LabelText { x: 16; width: parent.width - 48; anchors.verticalCenter: parent.verticalCenter; text: dl.displayText; font.pixelSize: 15; font.weight: Font.DemiBold } }
     indicator: NavIcon { x: dl.width - width - 14; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; name: "down"; color: hub.sub }
     delegate: ItemDelegate {
         id: line
         width: dl.width - 12; height: 40
         highlighted: dl.highlightedIndex === index
         background: Rectangle { radius: 9; color: line.highlighted ? hub.solid : "transparent" }
-        contentItem: Item { LabelText { x: 4; width: parent.width - 8; anchors.verticalCenter: parent.verticalCenter; text: modelData; font.pixelSize: 15; font.weight: dl.currentIndex === index ? Font.Bold : Font.DemiBold; color: line.highlighted ? hub.solidInk : hub.ink } }
+        contentItem: Item { LabelText { x: 4; width: parent.width - 8; anchors.verticalCenter: parent.verticalCenter; text: modelData; font.pixelSize: 15; font.weight: dl.currentIndex === index ? Font.DemiBold : Font.DemiBold; color: line.highlighted ? hub.solidInk : hub.ink } }
     }
     popup: Popup {
         y: dl.height + 6; width: dl.width; padding: 6

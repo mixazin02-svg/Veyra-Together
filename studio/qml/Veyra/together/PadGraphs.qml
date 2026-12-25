@@ -4,10 +4,11 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
+import Together 1.0
 import ".."
 // 11.0: axis history and stick range check for the local gamepad. Each chart
 // holds two series (blue X / left, orange Y / right) so they stay apart for
-// colour-blind readers too; the names are drawn at the line ends.
+// colour-blind readers too. 18.0: of dots, two samples in a column.
 Column {
     id: pg
     objectName: "padGraphs"
@@ -44,7 +45,7 @@ Column {
         const v = range[j].filter(x => x !== undefined)
         return { n: v.length, avg: v.length ? v.reduce((p, q) => p + q, 0) / v.length : 0 }
     }
-    HeadText { text: hub.tr("Оси за 4 секунды"); size: 22 }
+    HeadText { text: hub.tr("Оси за 4 секунды"); size: 19 }
     Flow {
         width: parent.width; spacing: 20
         Repeater {
@@ -58,40 +59,21 @@ Column {
                 width: Math.max(220, Math.floor((pg.width - 40) / 3))
                 spacing: 8
                 LabelText { text: hub.tr(modelData.t); color: hub.sub; font.pixelSize: 15 }
-                Canvas {
+                DotGrid {
                     id: chart
                     objectName: "axisChart" + index
-                    width: parent.width; height: 130
-                    readonly property int t: pg.tick
-                    onTChanged: requestPaint()
-                    onPaint: {
-                        const c = getContext("2d"), w = width - 18, h = height, lo = modelData.lo
-                        c.reset()
-                        const y = v => (1 - (Math.max(lo, Math.min(1, v)) - lo) / (1 - lo)) * (h - 8) + 4
-                        // recessive grid: the limits and the centre
-                        c.strokeStyle = hub.hair; c.lineWidth = 1
-                        for (const g of lo < 0 ? [-1, 0, 1] : [0, 1]) { c.beginPath(); c.moveTo(0, y(g)); c.lineTo(w, y(g)); c.stroke() }
-                        const hs = pg.hist
-                        const cols = [pg.c1, pg.c2]
-                        const keys = [modelData.i, modelData.j]
-                        c.lineWidth = 2.6; c.lineJoin = "round"
-                        for (let s = 0; s < 2; s++) {
-                            if (hs.length < 2) break
-                            c.strokeStyle = cols[s]; c.beginPath()
-                            for (let k = 0; k < hs.length; k++) {
-                                const x = w * (k + pg.keep - hs.length) / (pg.keep - 1)
-                                k ? c.lineTo(x, y(hs[k][keys[s]])) : c.moveTo(x, y(hs[k][keys[s]]))
-                            }
-                            c.stroke()
+                    pitch: Math.max(4, Math.floor(parent.width / 60)); columns: 60; rows: 21
+                    rest: hub.unlit; palette: [String(pg.c1), String(pg.c2), String(hub.ink)]
+                    cells: {
+                        pg.tick
+                        const hs = pg.hist, lo = modelData.lo, at = [[], []], n = Math.ceil(hs.length / 2)
+                        for (let c = 0; c < 60; c++) for (let k = 0; k < 2; k++) {
+                            const h = hs[hs.length - 1 - (59 - c) * 2], v = h ? h[k ? modelData.j : modelData.i] : 0
+                            at[k].push(h ? Math.round((Math.max(lo, Math.min(1, v)) - lo) / (1 - lo) * (rows - 1)) : -1)
                         }
-                        // names at the line ends, in the text colour
-                        if (hs.length > 1) {
-                            c.font = "13px sans-serif"; c.fillStyle = hub.sub; c.textBaseline = "middle"
-                            const last = hs[hs.length - 1]
-                            let a = y(last[keys[0]]), b = y(last[keys[1]])
-                            if (Math.abs(a - b) < 12) { if (a <= b) b = a + 12; else a = b + 12 }
-                            c.fillText(modelData.n[0], w + 5, Math.min(h - 6, a)); c.fillText(modelData.n[1], w + 5, Math.min(h - 6, b))
-                        }
+                        let s = ""
+                        for (let r = rows - 1; r >= 0; r--) for (let c = 0; c < 60; c++) { const x = at[0][c] === r, y = at[1][c] === r; s += x && y ? "2" : x ? "0" : y ? "1" : "-" }
+                        return s
                     }
                 }
                 Row {
@@ -115,7 +97,7 @@ Column {
     }
     RowLayout {
         width: parent.width; spacing: 10
-        HeadText { text: hub.tr("Диапазон стиков"); size: 22 }
+        HeadText { text: hub.tr("Диапазон стиков"); size: 19 }
         Item { Layout.fillWidth: true }
         Btn { objectName: "rangeReset"; flat: true; implicitHeight: 44; text: hub.tr("Сбросить"); onClicked: { pg.range = [[], []]; pg.tick++ } }
     }
@@ -129,49 +111,34 @@ Column {
             model: 2
             Row {
                 spacing: 14
-                Canvas {
+                DotGrid {
                     objectName: "stickRange" + index
-                    width: 160; height: 160
-                    readonly property int t: pg.tick
-                    onTChanged: requestPaint()
-                    onPaint: {
-                        const c = getContext("2d"), r = 68, cx = 80, cy = 80
-                        c.reset()
-                        c.strokeStyle = hub.hair; c.lineWidth = 1
-                        c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke()
-                        c.beginPath(); c.moveTo(cx - r, cy); c.lineTo(cx + r, cy); c.moveTo(cx, cy - r); c.lineTo(cx, cy + r); c.stroke()
-                        // the reach found so far, sector by sector
-                        const rg = pg.range[index]
-                        c.fillStyle = Qt.rgba(pg.c1.r, pg.c1.g, pg.c1.b, 0.22); c.strokeStyle = pg.c1; c.lineWidth = 2
-                        c.beginPath()
-                        let any = false
-                        for (let s = 0; s <= 32; s++) {
-                            const m = rg[s % 32]
-                            if (m === undefined) continue
-                            const ang = (s % 32 + 0.5) / 32 * Math.PI * 2 - Math.PI
-                            const px = cx + Math.cos(ang) * m * r, py = cy + Math.sin(ang) * m * r
-                            any ? c.lineTo(px, py) : c.moveTo(px, py); any = true
+                    pitch: 10; columns: 17; rows: 17
+                    rest: hub.unlit; palette: [String(pg.c1), String(hub.ink)]
+                    cells: {
+                        pg.tick
+                        // the circle; the reach found so far, sector by sector; where the stick is now
+                        const rg = pg.range[index], p = pg.pad && pg.pad.ax ? [pg.pad.ax[index * 2], pg.pad.ax[index * 2 + 1]] : null
+                        let s = ""
+                        for (let r = 0; r < 17; r++) for (let c = 0; c < 17; c++) {
+                            const x = (c - 8) / 8, y = (r - 8) / 8, m = Math.hypot(x, y)
+                            const near = p && Math.round(p[0] * 8) === c - 8 && Math.round(p[1] * 8) === r - 8
+                            const far = rg[Math.floor(((Math.atan2(y, x) + Math.PI) / (2 * Math.PI)) * 32) % 32]
+                            s += near ? "1" : m > 1.06 ? "." : far !== undefined && m <= far + 0.06 ? "0" : "-"
                         }
-                        if (any) { c.closePath(); c.fill(); c.stroke() }
-                        // where the stick is now
-                        const p = pg.pad
-                        if (p && p.ax) {
-                            const x = p.ax[index * 2], y = p.ax[index * 2 + 1]
-                            c.fillStyle = hub.ink; c.strokeStyle = hub.bg; c.lineWidth = 2
-                            c.beginPath(); c.arc(cx + x * r, cy + y * r, 7, 0, Math.PI * 2); c.fill(); c.stroke()
-                        }
+                        return s
                     }
                 }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
                     readonly property var info: { pg.tick; return pg.reach(index) }
-                    LabelText { text: index ? hub.tr("Правый стик") : hub.tr("Левый стик"); font.pixelSize: 17; font.weight: Font.Bold }
+                    LabelText { text: index ? hub.tr("Правый стик") : hub.tr("Левый стик"); font.pixelSize: 17; font.weight: Font.DemiBold }
                     LabelText { font.pixelSize: 14; color: hub.sub; text: hub.tr("Пройдено секторов: ") + parent.info.n + " / 32" }
                     LabelText { font.pixelSize: 14; color: hub.sub; text: hub.tr("Средний охват: ") + (parent.info.n ? Math.round(parent.info.avg * 100) + " %" : "—") }
                     LabelText {
                         visible: parent.info.n >= 28
-                        font.pixelSize: 14; color: parent.info.avg >= 0.95 ? hub.mintInk : hub.warnInk
+                        font.pixelSize: 14; color: parent.info.avg >= 0.95 ? hub.fine : hub.warnInk
                         text: parent.info.avg >= 0.95 ? hub.tr("Круг ровный") : hub.tr("Стик не доходит до края: увеличьте внешнюю мёртвую зону")
                     }
                 }

@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
+import Together 1.0
 import ".."
 // The parent Veyra module exports a different SettingsPage.
 import "." as TogetherScreens
@@ -27,7 +28,7 @@ Rectangle {
         { k: "pad", t: "Проверка", m: "pad" }, { k: "devices", t: "Устройства", m: "pad" },
         { k: "settings", t: "Общие", m: "settings" }, { k: "video", t: "Видео и звук", m: "settings" }, { k: "net", t: "Сеть", m: "settings" }, { k: "updates", t: "Обновления", m: "settings" }, { k: "diag", t: "Диагностика", m: "settings" }
     ]
-    readonly property var menu: [{ k: "home", t: "Играть" }, { k: "friends", t: "Друзья" }, { k: "pad", t: "Геймпад" }, { k: "settings", t: "Настройки" }]
+    readonly property var menu: [{ k: "home", t: "Игра" }, { k: "friends", t: "Друзья" }, { k: "pad", t: "Геймпад" }, { k: "settings", t: "Настройки" }]
     readonly property string menuAt: { for (const x of sections) if (x.k === section) return x.m; return "home" }
     readonly property var subPages: { const l = sections.filter(x => x.m === menuAt); return menuAt !== "home" && l.length > 1 ? l : [] }
     function go(k) { section = k }
@@ -50,7 +51,7 @@ Rectangle {
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "17.1.0 α"
+    readonly property string versionText: "18.0.0 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
@@ -62,6 +63,10 @@ Rectangle {
     // (wholeWindow) there are none: a page that is there at once beats ten jerks
     readonly property bool motion: !lessMotion && !wholeWindow
     readonly property bool ambient: motion && visible && !watching && !liveNow && !wholeWindow
+    // 18.0: the wave (Wave.qml): 25 pictures a second, and only while this window is
+    // in front; "Без волны" (view.json) stops just the wave
+    property bool stillWave: false
+    readonly property bool waving: ambient && !stillWave && Window.active
     // At a Windows scale of 125 or 150 % Qt's software renderer paints the whole
     // window for any change, however small: a dot that moves costs a full picture
     readonly property bool softDraw: GraphicsInfo.api === GraphicsInfo.Software
@@ -85,7 +90,7 @@ Rectangle {
     readonly property bool rolling: ambient
     function loadMotion(code) {
         if (!nativeGuest) return
-        try { lessMotion = JSON.parse(vyView.guest(JSON.stringify({ op: "motion", code: code || "" }))).less === true } catch (e) {}
+        try { const v = JSON.parse(vyView.guest(JSON.stringify({ op: "motion", code: code || "" }))); lessMotion = v.less === true; stillWave = v.calm === true } catch (e) {}
     }
     // 14.0: later, once nativeGuest knows the new view too: before, the choice
     // was read too early after a start and "Меньше" was forgotten
@@ -93,7 +98,7 @@ Rectangle {
     // a page or a role appears: fade in and rise a little
     function enter() { if (motion) pageIn.restart() }
     // the session went live, or control changed hands: a short breath of light
-    function flash() { back.flash() }
+    function flash() { if (motion) glow.restart() }
     readonly property bool busy: owning ? ["connecting", "starting", "resuming"].indexOf(ow.phase) >= 0
         : guesting && ["connecting", "waiting", "resuming"].indexOf(gs.phase) >= 0
     readonly property bool calling: owning ? ["opening", "waiting", "invite"].indexOf(ow.phase) >= 0 : guesting && gs.phase === "reply"
@@ -327,6 +332,7 @@ Rectangle {
     // 10.7: friends (friends.go): added once during a session, then one button, no code
     property var fr: ({ me: "", list: [], live: false })
     property bool frLoaded: false // 11.2: the list was read once (FriendsList animates later arrivals)
+    onFrLoadedChanged: if (!owning) ownCall({ op: "owner-state" }) // 18.0: the start page shows what you send with
     function frCall(cmd) {
         if (!nativeGuest) return
         try { const v = news("fr", vyView.guest(JSON.stringify(cmd))); if (v) fr = v; frLoaded = true } catch (e) {}
@@ -359,7 +365,7 @@ Rectangle {
         hist = { ping: add(hist.ping, nowPing), fps: add(hist.fps, nowFps), rate: add(hist.rate, nowRate), loss: add(hist.loss, nowLoss) }
     }
     Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: hub.liveNow && hub.visible; onTriggered: hub.histAdd() }
-    // 17.0: the four of them for the screens (LiveNumbers.qml), and the one the graph shows
+    // 17.0: the four of them for the screens (Hero.qml), and the one the graph shows
     property string liveShown: "fps"
     readonly property var liveNumbers: [
         { k: "ping", t: tr("пинг"), v: nowPing, u: tr("мс"), d: 0, g: grade(nowPing, 45, 90), least: 20 },
@@ -417,7 +423,7 @@ Rectangle {
         running: hub.visible && hub.nativeGuest && (hub.section === "settings" || hub.section === "friends")
         onTriggered: hub.bellCall({ op: "bell" })
     }
-    // 17.0: whether frames of your games may lie behind the pages (cover.go)
+    // 17.0: whether frames of your games are kept (cover.go); 18.0: for the dots around the game
     property var frames
     function framesCall(code) {
         if (!nativeGuest) return
@@ -477,24 +483,57 @@ Rectangle {
         const g = lastGame(f), h = friendHere(f)
         return (h ? friendWhen(f) + " · " : "") + (g ? tr("играли ") + dayOf(g.at) : tr("ещё не играли")) + (f.count > 1 ? " · " + tr("сеансов: ") + f.count : "")
     }
-    // 17.0: the picture of a friend: a frame of your last game (cover.go), or one
-    // of our drawings, each friend their own while there are enough of them
-    readonly property var scenes: ["lake", "road", "sea", "north", "sands"]
-    readonly property var sceneMap: {
+    // 18.0: a friend is a colour and a sign (Sign.qml), both from the id, so they
+    // are the same tomorrow; no two alike while there are colours left.
+    // c: the dots, w: the wave from left to right; by day a little deeper
+    readonly property var hues: [
+        { c: "#9a7bff", d: "#7a55f5", w: ["#4a2bff", "#9a5bff", "#ff4fb4"] }, { c: "#ffa04a", d: "#ee7f1a", w: ["#ff3d2e", "#ff9a3d", "#ffd45a"] },
+        { c: "#35dfb4", d: "#0fb38a", w: ["#0a9fff", "#22e0c8", "#7dffa0"] }, { c: "#ff6fa8", d: "#e8407f", w: ["#ff2d6f", "#ff5fa2", "#ffb36b"] },
+        { c: "#5aa8ff", d: "#2b83ea", w: ["#2447ff", "#3f9bff", "#5fe6ff"] }, { c: "#a4e04a", d: "#6fae17", w: ["#18c08a", "#9be04a", "#f2e85a"] },
+        { c: "#ff7a5c", d: "#ec5636", w: ["#c22bff", "#ff4f6a", "#ffa45a"] }, { c: "#4fd8ee", d: "#12a9c6", w: ["#5a4bff", "#2fb6ff", "#3ff0c0"] }
+    ]
+    readonly property var hueMap: {
         const m = {}, used = []
         for (const id of (fr.list || []).map(f => f.id).sort()) {
             let h = 7
             for (let i = 0; i < id.length; i++) h = (h * 33 + id.charCodeAt(i)) % 1000003
-            let k = h % scenes.length
-            if (used.length < scenes.length) while (used.indexOf(k) >= 0) k = (k + 1) % scenes.length
+            let k = h % hues.length
+            if (used.length < hues.length) while (used.indexOf(k) >= 0) k = (k + 1) % hues.length
             if (used.indexOf(k) < 0) used.push(k)
             m[id] = k
         }
         return m
     }
-    function sceneOf(id) { return Qt.resolvedUrl("../../Together/art/scenes/" + scenes[sceneMap[id] || 0]).toString() }
-    function artOf(f) { return f && f.art ? f.art : sceneOf(f ? f.id : "") }
-    readonly property string artNow: artOf(sessionUp ? friendNamed(partner) : summaryUp ? friendNamed(summary.friend) : friendById(lookingAt))
+    readonly property color away: light ? "#9a9aa6" : "#74747f" // not there: no colour
+    function hueOf(id) { const h = hueMap[id]; return h === undefined ? null : hues[h] }
+    // the dots of a friend; "" is nobody: the accent
+    function toneOf(id) { const h = hueOf(id); return h ? (light ? h.d : h.c) : light ? mintInk : accent }
+    function waveOf(id) { const h = hueOf(id); return h ? h.w : (light ? [0.36, 0.44, 0.52].map(l => Qt.hsla(Math.max(0, accent.hslHue), 0.62, l, 1)) : [Qt.darker(accent, 1.9), accent, Qt.lighter(accent, 1.2)]).map(String) }
+    readonly property string withId: { const f = sessionUp ? friendNamed(partner) : summaryUp ? friendNamed(summary.friend) : friendById(lookingAt); return f && !f.blocked ? f.id : "" }
+    readonly property color hue: toneOf(withId) // what is switched on, the dots that count something
+    readonly property string artNow: { const f = friendById(withId); return f && f.art ? f.art : "" }
+    // the last seven days with a friend, minutes a day; today is the last
+    function weekOf(f) {
+        const d = [0, 0, 0, 0, 0, 0, 0], now = new Date(), day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+        for (const v of f && f.history || []) {
+            const at = new Date(v.at * 1000), k = Math.round((day0 - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000)
+            if (k >= 0 && k < 7) d[6 - k] += (v.sec || 0) / 60
+        }
+        return d
+    }
+    function dayLetter(back) { const d = (new Date().getDay() - back + 14) % 7; return (en ? "SMTWTFS" : "ВПВСЧПС").charAt(d) }
+    // the ping of the last game that has one
+    function lastPing(f) { const h = f && f.history || []; for (let i = h.length - 1; i >= 0; i--) if (h[i].ping) return h[i]; return null }
+    // hours together for the dots of the friends page
+    function hoursOf(f) { return Math.round((f && f.total || 0) / 3600) }
+    function hoursSaid(n) {
+        if (en) return n + (n === 1 ? " hour together" : " hours together")
+        const a = n % 10, b = n % 100
+        return n + (a === 1 && b !== 11 ? " час вместе" : a > 1 && a < 5 && (b < 12 || b > 14) ? " часа вместе" : " часов вместе")
+    }
+    // is a game on its way from the capture card
+    readonly property bool sourceOn: typeof veyra !== "undefined" && !!veyra && !!veyra.hasSource && !!veyra.running
+    function codecName(c) { return c === "av1" ? "AV1" : c === "hevc" ? "H.265" : c === "h264" ? "H.264" : "" }
     function friendShow(id) {
         startOwner()
         ownCall({ op: "owner-friend", code: id, route: ownRoute, height: ownHeight, fps: ownFps, rate: ownRate, source: ownSource, auto: ownAuto })
@@ -565,7 +604,7 @@ Rectangle {
         running: hub.padRemoteOn
         onTriggered: hub.padLook("padRemote", "owner-pad")
     }
-    Timer { interval: 1500; repeat: true; running: hub.visible && hub.section === "devices" && !hub.guesting; onTriggered: hub.guestCall({ op: "pads" }) }
+    Timer { interval: hub.section === "home" ? 3000 : 1500; repeat: true; triggeredOnStart: true; running: hub.visible && (hub.section === "devices" || hub.section === "home") && !hub.guesting && !hub.sessionUp; onTriggered: hub.guestCall({ op: "pads" }) }
     readonly property bool guestLive: ["connecting", "reply", "check", "waiting", "playing", "resuming"].indexOf(gs.phase) >= 0
     readonly property var guestPad: {
         const pads = gs.pads || []
@@ -601,33 +640,42 @@ Rectangle {
     readonly property color accent: vyView && /^#[0-9a-f]{6}$/i.test(vyView.accent || "") ? vyView.accent : "#9af4c0"
     // the text on the accent
     readonly property color onAccent: 0.3 * accent.r + 0.59 * accent.g + 0.11 * accent.b > 0.5 ? "#07130d" : "#ffffff"
-    readonly property color warnInk: light ? "#8a4f00" : "#ffc24d"
-    readonly property color badInk: light ? "#b8201a" : "#ff9184"
-    // 17.0 "Консоль": everything lies on a picture (Backdrop.qml), so the colours
-    // are one ink and glass of it. Night: white; day: nearly black.
-    readonly property color bg: light ? "#f5f5f7" : "#0b0d1a"
-    readonly property color ink: light ? "#10131f" : "#ffffff"
-    readonly property color sub: light ? "#434857" : "#c9cddb"
-    readonly property color dim: light ? "#5a6071" : "#a6acbf"
+    readonly property color warnInk: light ? "#8a4f00" : "#ffc35a"
+    readonly property color badInk: light ? "#b8201a" : "#ff8a7c"
+    // 18.0 "Живая панель": tiles on a black (by day grey) window; what says
+    // something is made of dots (Dots.cpp), and a dot always counts something.
+    readonly property color bg: light ? "#ececf1" : "#050507"
+    readonly property color tile: light ? "#ffffff" : "#0f0f13"
+    readonly property color tileOver: light ? "#f6f6f9" : "#16161b"
+    readonly property color unlit: light ? "#dfdfe7" : "#26262d" // a dot that counts nothing yet
+    readonly property color sheetDot: light ? "#e9e9ef" : "#1c1c22" // the sheet a wave shines through
+    readonly property color ink: light ? "#10101a" : "#ffffff"
+    readonly property color sub: light ? "#565663" : "#a3a3ae"
+    readonly property color dim: light ? "#666673" : "#8d8d99"
     readonly property color mint: accent
     // the main button, the chosen option, and the words on them
     readonly property color solid: ink
-    readonly property color solidInk: light ? "#ffffff" : "#0b0d1a"
-    readonly property color solidOver: light ? "#2c3142" : "#dfe3ee"
-    // glass: a field, a button, the same under the pointer, a hairline
-    readonly property color paper: light ? "#0d10131f" : "#17ffffff"
-    readonly property color raised: light ? "#1410131f" : "#24ffffff"
-    readonly property color lift: light ? "#2410131f" : "#38ffffff"
-    readonly property color hair: light ? "#2410131f" : "#24ffffff"
-    // a sheet over the page; a pane that lies on the picture itself
-    readonly property color sheet: light ? "#ffffff" : "#1a1d2e"
-    readonly property color pane: light ? "#e8ffffff" : "#dc1a1d2e"
-    // one font of our own (fonts/, OFL), the same on every PC. Segoe until it loads.
-    FontLoader { id: manrope; source: "../../Together/art/fonts/Manrope-Medium.ttf" }
-    FontLoader { source: "../../Together/art/fonts/Manrope-SemiBold.ttf" }
-    FontLoader { source: "../../Together/art/fonts/Manrope-Bold.ttf" }
-    FontLoader { source: "../../Together/art/fonts/Manrope-ExtraBold.ttf" }
-    readonly property string face: manrope.status === FontLoader.Ready ? "Manrope" : "Segoe UI"
+    readonly property color solidInk: light ? "#ffffff" : "#0b0b0f"
+    readonly property color solidOver: light ? "#30303c" : "#e2e2ea"
+    // a field, a button, the same under the pointer, a hairline
+    readonly property color paper: light ? "#f1f1f5" : "#1d1d23"
+    readonly property color raised: light ? "#e8e8ee" : "#2a2a31"
+    readonly property color lift: light ? "#dcdce4" : "#383841"
+    readonly property color hair: light ? "#1a10101a" : "#1effffff"
+    // a sheet over the page
+    readonly property color sheet: light ? "#ffffff" : "#1a1a20"
+    readonly property color pane: tile
+    readonly property color blue: light ? "#2b83ea" : "#4aa3ff" // the charge of a gamepad
+    // good, by the numbers (the accent may be any colour)
+    readonly property color fine: light ? "#12a862" : "#35e08c"
+    function gradeInk(g) { return g === "bad" ? badInk : g === "warn" ? warnInk : fine }
+    // two fonts of our own (fonts/, OFL), the same on every PC. Segoe until they load.
+    FontLoader { id: onest; source: "../../Together/art/fonts/Onest-Medium.ttf" }
+    FontLoader { source: "../../Together/art/fonts/Onest-SemiBold.ttf" }
+    FontLoader { source: "../../Together/art/fonts/Onest-Bold.ttf" }
+    FontLoader { id: rubik; source: "../../Together/art/fonts/Rubik-Bold.ttf" } // the names made of dots
+    readonly property string face: onest.status === FontLoader.Ready ? "Onest" : "Segoe UI"
+    readonly property string faceDots: rubik.status === FontLoader.Ready ? "Rubik" : "Segoe UI"
     property bool visiting: false // the last time you were at that friend's console
     property string nearing: "" // the page whose name is under the mouse (Later.qml)
     property string lookingAt: "" // the chosen friend of the start page (FriendStage.qml), an id
@@ -636,12 +684,12 @@ Rectangle {
     readonly property color mintInk: light ? Qt.hsla(Math.max(0, accent.hslHue), 0.72, accent.hslHue > 0.5 && accent.hslHue < 0.95 ? 0.42 : 0.27, 1) : accent
     readonly property bool slim: width < 860
     readonly property bool narrow: width < 640
-    readonly property int side: narrow ? 20 : slim ? 34 : Math.round(Math.min(104, width * 0.047)) // from the edge of the window to the words
+    readonly property int gap: slim ? 12 : 16 // between the tiles
+    readonly property int side: narrow ? 14 : slim ? 18 : 28 // from the edge of the window to them
+    readonly property int curve: slim ? 22 : 26 // of the corners of a tile
     readonly property int titleSize: Math.round(Math.max(narrow ? 36 : 44, Math.min(96, height * 0.098)))
-    // a page that is a picture: the start, the game, its end; the others are for reading
+    // a page that fills the window; the others are for reading and scroll
     readonly property bool scene: section === "home" || section === "play" && (sessionUp || summaryUp || !guesting && !owning)
-    readonly property bool railed: subPages.length > 0 && width >= 1020 // the list of pages stands beside the page
-    readonly property int railW: 230
     readonly property bool choosesNow: !summaryUp && (section === "home" || section === "play" && !guesting && !owning)
     // from the game down to its graph and settings
     function showMore() {
@@ -650,23 +698,13 @@ Rectangle {
         slide.to = to; slide.restart()
     }
     NumberAnimation { id: slide; target: scroll; property: "contentY"; duration: 420; easing.type: Easing.OutCubic }
-    Backdrop { id: back; anchors.fill: parent; visible: !hub.watching; art: hub.artNow; calm: !hub.scene || scroll.contentY > 110 }
     TopLine { id: topLine; width: parent.width; visible: !hub.watching; ruled: scroll.contentY > 4 }
-    // the name of the menu entry and its pages: they stay while the page scrolls
-    Column {
-        visible: hub.railed && !hub.watching
-        z: 1 // over the page: a Flickable takes every press in its place
-        x: hub.side; y: topLine.height + 20; width: hub.railW; spacing: 22
-        HeadText { objectName: visible ? "sectionTitle" : ""; width: parent.width + 40; text: hub.sectionTitle(); size: 40 }
-        SubTabs { x: -16; width: parent.width; upright: true; pages: hub.railed ? hub.subPages : [] }
-    }
-    LabelText { objectName: "version"; visible: hub.railed && !hub.watching; x: hub.side; anchors { bottom: parent.bottom; bottomMargin: 24 } text: "Veyra Together " + hub.versionText; font.pixelSize: 13; color: hub.dim }
     Flickable {
         id: scroll
         visible: !hub.watching // 16.3: the video covers all of it
         anchors { fill: parent; topMargin: topLine.height }
         contentWidth: width
-        contentHeight: Math.max(height, body.y + body.implicitHeight + (hub.scene ? 18 : 56))
+        contentHeight: Math.max(height, body.y + body.implicitHeight + hub.side)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
@@ -679,22 +717,20 @@ Rectangle {
                 NumberAnimation { target: body; property: "opacity"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
                 NumberAnimation { target: bodyShift; property: "y"; from: 14; to: 0; duration: 320; easing.type: Easing.OutCubic }
             }
-            readonly property real room: scroll.width - 2 * hub.side - (hub.railed ? hub.railW + 60 : 0)
-            // settings are read line by line: a narrower column
-            width: Math.min(room, hub.scene ? 1800 : hub.subPages.length ? 840 : hub.section === "friends" ? 1040 : 1240)
-            x: hub.side + (hub.railed ? hub.railW + 60 : 0)
-            y: hub.scene ? 8 : hub.railed ? 28 : 16
-            spacing: 18
+            width: Math.min(scroll.width - 2 * hub.side, hub.scene ? 1960 : 1560)
+            x: (scroll.width - width) / 2
+            y: 4
+            spacing: hub.gap
             // what is left of the window for a picture page
-            function rest(item) { return scroll.height - body.y - item.y - 18 }
+            function rest(item) { return scroll.height - body.y - item.y - hub.side }
             Row {
-                visible: !hub.scene && !hub.railed
-                Layout.fillWidth: true; Layout.bottomMargin: 8
-                spacing: 16
-                IconBtn { id: backTo; objectName: "backRoles"; visible: hub.section === "play" && (hub.guesting || hub.owning) && !hub.sessionUp; anchors.verticalCenter: parent.verticalCenter; implicitWidth: 48; implicitHeight: 48; glyph: "left"; solid: true; tip: hub.tr("Назад"); onClicked: { hub.leaveRole(); hub.go("home") } }
-                HeadText { objectName: visible ? "sectionTitle" : ""; width: body.width - (backTo.visible ? 64 : 0); wrapMode: Text.Wrap; maximumLineCount: 2; text: hub.sectionTitle(); size: hub.narrow ? 32 : 44 }
+                visible: hub.section === "play" && (hub.guesting || hub.owning) && !hub.sessionUp && !hub.summaryUp
+                Layout.fillWidth: true
+                spacing: 14
+                IconBtn { id: backTo; objectName: "backRoles"; anchors.verticalCenter: parent.verticalCenter; implicitWidth: 48; implicitHeight: 48; glyph: "left"; solid: true; tip: hub.tr("Назад"); onClicked: { hub.leaveRole(); hub.go("home") } }
+                HeadText { objectName: visible ? "sectionTitle" : ""; anchors.verticalCenter: parent.verticalCenter; width: body.width - 64; text: hub.sectionTitle(); size: hub.narrow ? 24 : 30 }
             }
-            SubTabs { visible: pages.length > 0; pages: hub.railed ? [] : hub.subPages; Layout.fillWidth: true; Layout.bottomMargin: 8 }
+            SubTabs { visible: pages.length > 0; pages: hub.subPages; Layout.fillWidth: true }
             // 11.3: a friend calls, or asks to be added by code
             CallBanner { Layout.fillWidth: true }
             UpdateBar { }
@@ -709,13 +745,12 @@ Rectangle {
             }
             SummaryCard { id: over; visible: hub.summaryUp; tall: body.rest(over) }
             Hero { id: hero; visible: hub.section === "play" && hub.sessionUp; tall: body.rest(hero) }
-            LiveChart { objectName: "liveTiles"; visible: hub.section === "play" && hub.liveNow; Layout.topMargin: 16; Layout.bottomMargin: 14; Layout.maximumWidth: 1240 }
-            // 17.0: the start is one friend over the last game with them; or, while
-            // there is nobody, the two ways in and your code
+            // 18.0: the start is a board of tiles: the friend, the line, the picture,
+            // the gamepad; while there is nobody, the two ways in and your code
             FriendStage { id: friendStage; objectName: "friendStage"; visible: hub.choosesNow; tall: body.rest(friendStage) }
-            Later { Layout.maximumWidth: 1240; on: hub.nativeGuest && hub.section === "friends"; soon: hub.nearing === "friends"; sourceComponent: Component { FriendsPage { } } }
-            Later { Layout.maximumWidth: 1240; on: hub.section === "play" && hub.guesting && !hub.summaryUp; sourceComponent: Component { GuestPanel { } } }
-            Later { Layout.maximumWidth: 1240; on: hub.section === "play" && hub.owning && !hub.summaryUp; sourceComponent: Component { OwnerPanel { } } }
+            Later { on: hub.nativeGuest && hub.section === "friends"; soon: hub.nearing === "friends"; sourceComponent: Component { FriendsPage { } } }
+            Later { on: hub.section === "play" && hub.guesting && !hub.summaryUp; sourceComponent: Component { GuestPanel { } } }
+            Later { on: hub.section === "play" && hub.owning && !hub.summaryUp; sourceComponent: Component { OwnerPanel { } } }
             Later { on: hub.section === "pad"; soon: hub.nearing === "pad"; sourceComponent: Component { PadPage { } } }
             Later { on: hub.section === "devices"; soon: hub.nearing === "devices"; sourceComponent: Component { DevicesPage { } } }
             Later { on: hub.section === "video"; soon: hub.nearing === "video"; sourceComponent: Component { VideoPage { } } }
@@ -732,21 +767,28 @@ Rectangle {
         readonly property bool up: hub.checkAsked && hub.choosesNow
         opacity: up ? 1 : 0; visible: opacity > 0
         Behavior on opacity { enabled: hub.motion; NumberAnimation { duration: 180 } }
+        Rectangle { anchors.fill: parent; color: "#000000"; opacity: hub.light ? 0.22 : 0.5 }
         MouseArea { anchors.fill: parent; onClicked: hub.checkAsked = false }
         Shortcut { sequence: "Esc"; enabled: sheet.up && hub.visible; onActivated: hub.checkAsked = false }
         Rectangle {
             anchors { right: parent.right; bottom: parent.bottom; rightMargin: Math.max(14, hub.side - 24); bottomMargin: 24 }
             width: Math.min(460, parent.width - 28); height: Math.min(found.implicitHeight + 52, parent.height - topLine.height - 32)
-            radius: 20; color: hub.sheet
+            radius: hub.curve; color: hub.sheet
             MouseArea { anchors.fill: parent }
             Flickable {
                 anchors { fill: parent; margins: 26 }
                 contentWidth: width; contentHeight: found.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { }
-                CheckCard { id: found; width: parent.width }
+                CheckCard { id: found; bare: true; width: parent.width }
             }
             IconBtn { objectName: "checkClose"; anchors { right: parent.right; top: parent.top; margins: 16 } glyph: "x"; tip: hub.tr("Закрыть"); onClicked: hub.checkAsked = false }
         }
     }
     Stage { id: stage }
+    // the game starts, control changes hands: a breath of light
+    Rectangle {
+        id: breath
+        anchors.fill: parent; color: hub.accent; opacity: 0; visible: opacity > 0
+        NumberAnimation { id: glow; target: breath; property: "opacity"; from: 0.16; to: 0; duration: 700; easing.type: Easing.OutCubic }
+    }
 }

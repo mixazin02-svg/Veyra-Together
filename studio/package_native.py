@@ -37,9 +37,9 @@ for path in sorted(Path('studio/qml/Veyra/together').rglob('*')):
     if path.is_file():
         assert path.suffix in ('.qml','.js'), path
         updates['app/qml/Veyra/'+path.relative_to('studio/qml/Veyra').as_posix()]=path.read_bytes()
-for name in ['Shell.qml','PadCheck.qml','Backdrop.qml','FriendTile.qml','words.js']:
+for name in ['Shell.qml','PadCheck.qml','FriendStage.qml','Wave.qml','words.js']:
     assert 'app/qml/Veyra/together/'+name in updates, name
-for name in ['pads/series/base.png','fonts/Manrope-Medium.ttf','fonts/Manrope-SemiBold.ttf','fonts/Manrope-Bold.ttf','fonts/Manrope-ExtraBold.ttf','fonts/OFL-Manrope.txt']+['scenes/%s-%s.jpg'%(s,l) for s in ('lake','road','sea','north','sands') for l in ('dark','light','calmdark','calmlight','tile')]:
+for name in ['pads/series/base.png','fonts/Onest-Medium.ttf','fonts/Onest-SemiBold.ttf','fonts/Onest-Bold.ttf','fonts/Rubik-Bold.ttf','fonts/OFL-Onest.txt','fonts/OFL-Rubik.txt']:
     assert 'app/qml/Together/art/'+name in updates, name
 assert not any('/together/pad3d/' in k or k.endswith('/Pad3D.qml') for k in updates)
 if Path('out/TogetherPlugin.dll').is_file():

@@ -19,7 +19,7 @@ AbstractButton {
     scale: ib.down && hub.motion ? 0.94 : 1
     Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 110 } }
     background: Rectangle {
-        radius: 12
+        radius: height / 2
         opacity: ib.enabled ? 1 : 0.5
         color: ib.on ? hub.solid : ib.solid ? (ib.hovered ? hub.lift : hub.raised) : ib.hovered ? hub.raised : Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0)
         border.color: hub.ink; border.width: ib.visualFocus ? 3 : 0

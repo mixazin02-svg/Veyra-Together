@@ -29,15 +29,15 @@ Flow {
             Accessible.name: modelData.t + " " + modelData.n
             onClicked: { ps.chosen(); hub.ownHeight = modelData.h; hub.ownRate = modelData.r; hub.ownFps = modelData.f || 60; hub.ownAuto = true; hub.ownSet() }
             background: Rectangle {
-                radius: 12
+                radius: 18
                 color: one.on ? hub.solid : one.hovered ? hub.lift : hub.paper
-                border.width: one.visualFocus ? 3 : 0; border.color: one.on ? hub.accent : hub.ink
+                border.width: one.visualFocus ? 3 : 0; border.color: one.on ? hub.hue : hub.ink
                 Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } }
             }
             contentItem: Item {
                 Column {
                     anchors.centerIn: parent; spacing: 2
-                    LabelText { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, one.width - 6); text: modelData.t; font.weight: Font.Bold; font.pixelSize: 16; color: one.on ? hub.solidInk : hub.ink }
+                    LabelText { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, one.width - 6); text: modelData.t; font.weight: Font.DemiBold; font.pixelSize: 16; color: one.on ? hub.solidInk : hub.ink }
                     LabelText { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, one.width - 8); text: modelData.n; font.pixelSize: 13; color: one.on ? hub.solidInk : hub.dim; opacity: one.on ? 0.75 : 1 }
                 }
             }

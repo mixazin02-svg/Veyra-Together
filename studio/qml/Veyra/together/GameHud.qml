@@ -3,6 +3,7 @@
 // 13.4: the four that matter large, the rest small under them.
 import QtQuick
 import QtQuick.Window
+import Together 1.0
 import ".."
 Window {
     id: overlay
@@ -14,11 +15,11 @@ Window {
     x: transientParent ? transientParent.x + 22 : 0
     y: transientParent ? transientParent.y + 44 : 0
     readonly property color ink: "#ffffff"
-    readonly property color dim: "#b4b9ca"
+    readonly property color dim: "#a3a3ae"
     readonly property var g: hub.gs
     function tone(k) { return k === "bad" ? "#ff9184" : k === "warn" ? "#ffc24d" : "#ffffff" }
     Rectangle {
-        anchors.fill: parent; radius: 16; color: "#e60b0d1a"
+        anchors.fill: parent; radius: 24; color: "#e60f0f13"
         Column {
             id: col; anchors.centerIn: parent; spacing: 9
             Row {
@@ -31,9 +32,9 @@ Window {
                         { v: hub.nowLoss, d: 1, u: hub.tr("% потерь"), k: hub.grade(hub.nowLoss, 1.5, 5) }
                     ]
                     Row {
-                        spacing: 5
-                        Text { id: n; text: typeof modelData.v === "number" ? hub.dec(modelData.v, modelData.d) : "—"; font.family: hub.face; font.pixelSize: 28; font.letterSpacing: -0.8; font.weight: Font.ExtraBold; color: modelData.k ? overlay.tone(modelData.k) : overlay.ink }
-                        Text { text: modelData.u; font.family: hub.face; font.pixelSize: 14; font.weight: Font.DemiBold; color: overlay.dim; anchors.baseline: n.baseline }
+                        spacing: 7
+                        DotLed { id: n; text: typeof modelData.v === "number" ? hub.dec(modelData.v, modelData.d) : "-"; pitch: 4; color: modelData.k ? overlay.tone(modelData.k) : overlay.ink; rest: "transparent" }
+                        Text { text: modelData.u; font.family: hub.face; font.pixelSize: 14; font.weight: Font.DemiBold; color: overlay.dim; anchors.bottom: n.bottom }
                     }
                 }
             }

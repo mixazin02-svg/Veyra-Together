@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 14.0: a short code in tiles that arrive one after another: the number to
-// compare, the room code. 15.0: large enough to read from across the room.
+// compare, the room code. 18.0: of dots.
 import QtQuick
+import Together 1.0
 import ".."
 Row {
     id: nt
@@ -14,9 +15,9 @@ Row {
             width: nt.tile + (index === Math.floor(nt.code.length / 2) - 1 ? nt.tile * 0.22 : 0); height: nt.tile * 1.26
             Rectangle {
                 id: box
-                width: nt.tile; height: parent.height; radius: nt.tile * 0.17
-                color: hub.lift
-                LabelText { anchors.centerIn: parent; text: nt.code.charAt(index); font.pixelSize: nt.tile * 0.68; font.weight: Font.ExtraBold }
+                width: nt.tile; height: parent.height; radius: nt.tile * 0.24
+                color: hub.paper
+                DotLed { anchors.centerIn: parent; text: nt.code.charAt(index); pitch: Math.max(2, Math.floor(nt.tile * 0.128)); color: hub.ink; rest: "transparent" }
                 transform: Translate { id: up }
                 SequentialAnimation {
                     running: hub.motion && nt.visible

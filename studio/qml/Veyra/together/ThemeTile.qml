@@ -2,12 +2,13 @@
 // 15.0: a theme is chosen by its picture: the window in small.
 import QtQuick
 import QtQuick.Controls
+import Together 1.0
 import ".."
 AbstractButton {
     id: tt
     property bool day: false
     readonly property bool on: hub.light === day
-    height: Math.round(width * 0.56) + 38
+    height: Math.round(width * 0.5) + 36
     hoverEnabled: true
     Accessible.role: Accessible.RadioButton
     Accessible.name: tt.text
@@ -15,20 +16,25 @@ AbstractButton {
     onClicked: hub.guestCall({ op: "theme", code: day ? "light" : "dark" })
     contentItem: Item {
         Rectangle {
-            anchors { fill: mini; margins: -6 } radius: 18; color: "transparent"; border.width: tt.on ? 3 : 2; border.color: hub.ink
-            opacity: tt.on || tt.visualFocus ? 1 : tt.hovered ? 0.4 : 0; visible: opacity > 0
-        }
-        Item {
             id: mini
-            readonly property color ink: tt.day ? "#10131f" : "#ffffff"
-            x: 7; y: 7; width: parent.width - 14; height: Math.round(width * 9 / 16)
-            RoundPic { anchors.fill: parent; wide: 1920; round: 12; src: hub.sceneOf("") + (tt.day ? "-light.jpg" : "-dark.jpg") }
-            Row { x: parent.width * 0.06; y: parent.height * 0.09; spacing: 7; Repeater { model: 4; Rectangle { width: 18; height: 4; radius: 2; color: mini.ink; opacity: index ? 0.5 : 1 } } }
-            Text { x: parent.width * 0.06; y: parent.height * 0.32; text: hub.fr.me || "Veyra"; width: parent.width * 0.6; elide: Text.ElideRight; font.family: hub.face; font.weight: Font.ExtraBold; font.pixelSize: Math.round(parent.height * 0.17); font.letterSpacing: -0.6; color: mini.ink }
-            Rectangle { x: parent.width * 0.06; y: parent.height * 0.60; width: parent.width * 0.24; height: parent.height * 0.14; radius: 5; color: mini.ink }
-            Rectangle { x: parent.width * 0.32; y: parent.height * 0.60; width: parent.width * 0.24; height: parent.height * 0.14; radius: 5; color: mini.ink; opacity: 0.18 }
+            readonly property color tile: tt.day ? "#ffffff" : "#0f0f13"
+            readonly property color ink: tt.day ? "#10101a" : "#ffffff"
+            width: parent.width; height: parent.height - 36; radius: 18
+            color: tt.day ? "#ececf1" : "#050507"
+            border.width: tt.on || tt.visualFocus ? 3 : 1; border.color: tt.on ? hub.hue : tt.hovered || tt.visualFocus ? hub.ink : hub.hair
+            Rectangle {
+                id: big
+                x: 12; y: 12; width: (parent.width - 32) * 0.6; height: parent.height - 24; radius: 10; color: mini.tile
+                DotWave { anchors.fill: parent; pitch: 5; colors: hub.waveOf(hub.withId); light: tt.day; rest: tt.day ? "#e9e9ef" : "#1c1c22"; radius: 10; below: Qt.point(0.5, 0.8) }
+                LabelText { x: 12; y: parent.height - height - 8; width: parent.width - 24; text: hub.fr.me || "Veyra"; font.family: hub.faceDots; font.weight: Font.Bold; font.pixelSize: Math.max(16, parent.height * 0.17); color: mini.ink }
+            }
+            Repeater {
+                model: 2
+                Rectangle { x: big.x + big.width + 8; y: 12 + index * (height + 8); width: parent.width - x - 12; height: (big.height - 8) / 2; radius: 10; color: mini.tile
+                    DotLed { anchors.centerIn: parent; text: index ? "60" : "24"; pitch: Math.max(2, Math.floor(parent.height / 14)); color: mini.ink; rest: "transparent" } }
+            }
         }
-        LabelText { x: 7; y: mini.y + mini.height + 11; text: tt.text; font.pixelSize: 16; font.weight: tt.on ? Font.Bold : Font.DemiBold; color: tt.on ? hub.ink : hub.sub }
+        LabelText { x: 4; y: mini.height + 12; text: tt.text; font.pixelSize: 15; font.weight: Font.DemiBold; color: tt.on ? hub.ink : hub.sub }
     }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 }

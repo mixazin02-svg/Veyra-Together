@@ -4,23 +4,23 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Together 1.0
 import ".."
 Card {
     id: updateBar
     objectName: "updateBar"
     readonly property string phase: hub.up.state.phase
     visible: hub.section === "home" && !hub.guestLive && !hub.summaryUp && (phase === "ready" || hub.upBusy || !!hub.up.latest)
-    Layout.fillWidth: true; Layout.maximumWidth: 860
-    Layout.preferredHeight: more.visible || bar.visible ? 76 : 64
-    color: hub.pane
+    Layout.fillWidth: true
+    Layout.preferredHeight: more.visible || bar.visible ? 82 : 70
     RowLayout {
-        anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 9; spacing: 16
-        NavIcon { implicitWidth: 24; implicitHeight: 24; name: updateBar.phase === "ready" ? "check" : updateBar.phase === "error" ? "warn" : "updates"; color: updateBar.phase === "ready" ? hub.mintInk : updateBar.phase === "error" ? hub.badInk : hub.ink }
+        anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 12; spacing: 16
+        NavIcon { implicitWidth: 24; implicitHeight: 24; name: updateBar.phase === "ready" ? "check" : updateBar.phase === "error" ? "warn" : "updates"; color: updateBar.phase === "ready" ? hub.fine : updateBar.phase === "error" ? hub.badInk : hub.ink }
         Column {
             Layout.fillWidth: true
             spacing: 4
             LabelText {
-                width: parent.width; elide: Text.ElideRight; font.weight: Font.Bold; font.pixelSize: 17
+                width: parent.width; elide: Text.ElideRight; font.weight: Font.DemiBold; font.pixelSize: 16
                 text: updateBar.phase === "ready" ? hub.tr("Версия ") + hub.ver(hub.up.state.tag) + hub.tr(" установлена — перезапустите Veyra")
                     : updateBar.phase === "downloading" ? hub.tr("Загрузка обновления ") + hub.ver(hub.up.state.tag) + (hub.up.state.total ? " · " + Math.floor(100 * hub.up.state.got / hub.up.state.total) + "%" : "…")
                     : updateBar.phase === "installing" ? hub.tr("Установка обновления…")
@@ -33,15 +33,11 @@ Card {
                 visible: text !== ""
                 text: updateBar.phase === "error" ? hub.trGo(hub.up.state.error) : hub.up.startError ? hub.trGo(hub.up.startError) : ""
             }
-            Rectangle {
+            DotGrid {
                 id: bar
                 visible: updateBar.phase === "downloading"
-                width: parent.width; height: 6; radius: 3; color: hub.lift
-                Rectangle {
-                    height: 6; radius: 3; color: hub.solid
-                    width: hub.up.state.total ? Math.max(6, parent.width * hub.up.state.got / hub.up.state.total) : 0
-                    Behavior on width { enabled: hub.motion; NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
-                }
+                rows: 1; pitch: 10; columns: Math.max(10, Math.floor(Math.min(parent.width, 700) / pitch)); rest: hub.unlit; palette: [String(hub.hue)]
+                cells: { const n = hub.up.state.total ? Math.floor(columns * hub.up.state.got / hub.up.state.total) : 0; return "0".repeat(n) + "-".repeat(columns - n) }
             }
         }
         Btn {

@@ -5,7 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import ".."
 ColumnLayout {
-    spacing: 34
+    spacing: hub.gap
     readonly property var pads: hub.padLocal.pads || []
     SectionCard {
         objectName: "padCheckCard"
@@ -13,9 +13,9 @@ ColumnLayout {
         Timer { id: rumbleCheck; interval: 450; onTriggered: hub.guestCall({ op: "state" }) }
         Row {
             spacing: 10
-            Btn { implicitHeight: 52; glyph: "pad"; text: hub.tr("Тест вибрации"); enabled: !!hub.localPad; onClicked: { hub.guestCall({ op: "rumble" }); look.shake(); rumbleCheck.restart() } }
+            Btn { implicitHeight: 52; text: hub.tr("Тест вибрации"); enabled: !!hub.localPad; onClicked: { hub.guestCall({ op: "rumble" }); look.shake(); rumbleCheck.restart() } }
             Btn {
-                visible: (hub.padLocal.pads || []).length > 1 || (!hub.localPad && (hub.padLocal.pads || []).length > 0); implicitHeight: 52; glyph: "swap"; text: hub.tr("Другой геймпад")
+                visible: (hub.padLocal.pads || []).length > 1 || (!hub.localPad && (hub.padLocal.pads || []).length > 0); implicitHeight: 52; text: hub.tr("Другой геймпад")
                 onClicked: {
                     const pads = hub.padLocal.pads, cur = hub.localPad ? pads.findIndex(x => x.slot === hub.localPad.slot) : -1
                     hub.guestCall({ op: "slot", slot: pads[(cur + 1) % pads.length].slot })

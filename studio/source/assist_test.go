@@ -151,18 +151,18 @@ func TestViewDraw(t *testing.T) {
 
 func TestViewMotion(t *testing.T) {
 	testHome(t)
-	if string(viewMotion("")) != `{"less":false}` {
+	if string(viewMotion("")) != `{"calm":false,"less":false}` {
 		t.Fatal("default")
 	}
-	if string(viewMotion("less")) != `{"less":true}` {
+	if string(viewMotion("less")) != `{"calm":false,"less":true}` {
 		t.Fatal("set")
 	}
 	setViewTheme("light")
 	setViewAccent("9cc3ff")
-	if string(viewMotion("other")) != `{"less":true}` {
+	if string(viewMotion("other")) != `{"calm":false,"less":true}` {
 		t.Fatal("lost")
 	}
-	if string(viewMotion("full")) != `{"less":false}` {
+	if string(viewMotion("full")) != `{"calm":false,"less":false}` {
 		t.Fatal("unset")
 	}
 }

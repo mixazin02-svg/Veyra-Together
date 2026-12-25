@@ -2,6 +2,7 @@
 // 11.10: what works in the owner's session right now. 13.4: before a session
 // the check (CheckCard.qml) does this job.
 import QtQuick
+import Together 1.0
 import ".."
 Column {
     id: check
@@ -24,7 +25,7 @@ Column {
             width: check.width; height: Math.max(44, words.implicitHeight)
             Rectangle {
                 id: tag
-                width: 44; height: 44; radius: 12
+                width: 44; height: 44; radius: 22
                 color: modelData.ok ? hub.raised : Qt.rgba(hub.warnInk.r, hub.warnInk.g, hub.warnInk.b, 0.16)
                 NavIcon { anchors.centerIn: parent; width: 22; height: 22; name: modelData.i; color: modelData.ok ? hub.ink : hub.warnInk }
             }
@@ -33,13 +34,14 @@ Column {
                 anchors { left: tag.right; leftMargin: 16; right: parent.right; verticalCenter: parent.verticalCenter }
                 spacing: 0
                 LabelText { width: parent.width; text: modelData.t; font.pixelSize: 14; color: hub.sub }
-                LabelText { width: parent.width; wrapMode: Text.Wrap; text: modelData.line; font.pixelSize: 16; font.weight: Font.Bold; color: modelData.ok ? hub.ink : hub.warnInk }
+                LabelText { width: parent.width; wrapMode: Text.Wrap; text: modelData.line; font.pixelSize: 16; font.weight: Font.DemiBold; color: modelData.ok ? hub.ink : hub.warnInk }
             }
         }
     }
     // how loud the game is now
-    Rectangle {
-        width: parent.width; height: 6; radius: 3; color: hub.raised; visible: !!check.o.audio
-        Rectangle { width: Math.max(6, parent.width * Math.min(100, check.o.level || 0) / 100); height: 6; radius: 3; color: hub.mintInk; Behavior on width { enabled: hub.motion; NumberAnimation { duration: 260 } } }
+    DotGrid {
+        visible: !!check.o.audio
+        rows: 1; pitch: 12; columns: Math.max(8, Math.floor(check.width / pitch)); rest: hub.unlit; palette: [String(hub.blue)]
+        cells: { const n = Math.round(columns * Math.min(100, check.o.level || 0) / 100); return "0".repeat(n) + "-".repeat(columns - n) }
     }
 }

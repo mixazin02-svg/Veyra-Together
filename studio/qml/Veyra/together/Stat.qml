@@ -36,8 +36,8 @@ Column {
     LabelText {
         width: st.cell > 0 ? st.cell : implicitWidth
         text: st.reveal ? st.value.slice(0, st.chars) : st.parts ? hub.dec(st.shown, st.parts.d) + st.parts.rest : st.value
-        color: st.grade === "good" ? hub.mintInk : st.grade === "warn" ? hub.warnInk : st.grade === "bad" ? hub.badInk : st.tint
-        font.pixelSize: 18; font.weight: Font.Bold
+        color: st.grade === "good" ? hub.fine : st.grade === "warn" ? hub.warnInk : st.grade === "bad" ? hub.badInk : st.tint
+        font.pixelSize: 18; font.weight: Font.DemiBold
         font.family: st.reveal ? "Consolas" : hub.face
         Behavior on color { enabled: hub.motion; ColorAnimation { duration: 300 } }
     }

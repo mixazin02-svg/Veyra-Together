@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 11.0: part of the Together shell (together/Shell.qml); "hub" is the shell.
-// 17.0: a plain rounded block. The main action is solid, the one a friend waits
-// for (live) carries the accent, the rest are glass over the picture.
+// 18.0: round at the ends. The main action is solid, the one a friend waits
+// for (live) carries the accent, the rest are grey.
 import QtQuick
 import QtQuick.Controls
 import ".."
@@ -22,8 +22,8 @@ AbstractButton {
         : b.lit ? (b.hovered ? hub.solidOver : hub.solid)
         : b.danger ? Qt.rgba(hub.badInk.r, hub.badInk.g, hub.badInk.b, b.hovered ? 0.26 : 0.15)
         : b.flat ? (b.hovered ? hub.raised : Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0)) : b.hovered ? hub.lift : hub.raised
-    implicitWidth: row.implicitWidth + (b.text === "" ? 24 : tiny ? 24 : big ? 56 : 36)
-    implicitHeight: b.caption ? 64 : 44
+    implicitWidth: row.implicitWidth + (b.text === "" ? 24 : tiny ? 26 : big ? 60 : 42)
+    implicitHeight: b.caption ? 66 : 46
     hoverEnabled: true
     // 11.2: pressed buttons give a little, colours change smoothly
     scale: b.down && hub.motion ? 0.97 : 1
@@ -33,7 +33,7 @@ AbstractButton {
         Rectangle {
             id: plate
             anchors.fill: parent
-            radius: b.tiny ? 9 : b.big ? 14 : 12
+            radius: height / 2
             color: b.face
             Behavior on color { enabled: hub.motion; ColorAnimation { duration: 130 } }
             // the part already held, drawn under the words
@@ -50,10 +50,10 @@ AbstractButton {
         Row {
             id: row
             anchors.centerIn: parent
-            spacing: b.tiny ? 7 : b.big ? 13 : 9
+            spacing: b.tiny ? 7 : b.big ? 11 : 9
             NavIcon {
                 visible: b.glyph !== ""; name: b.glyph === "play" ? "start" : b.glyph; color: b.fill > 0.12 ? hub.onAccent : b.tint
-                width: b.tiny ? 16 : b.big ? 24 : 19; height: width; anchors.verticalCenter: parent.verticalCenter
+                width: b.tiny ? 16 : b.big ? 21 : 18; height: width; anchors.verticalCenter: parent.verticalCenter
             }
             Column {
                 id: words
@@ -61,7 +61,7 @@ AbstractButton {
                 spacing: 0; anchors.verticalCenter: parent.verticalCenter
                 // a button made narrower than its text cuts it, not its neighbour
                 readonly property real room: Math.max(20, b.width - (b.glyph !== "" ? (b.big ? 37 : 28) : 0) - (b.big ? 28 : 18))
-                LabelText { width: Math.min(implicitWidth, words.room); text: b.text; font.weight: Font.Bold; font.pixelSize: b.tiny ? 13 : b.height >= 60 ? 19 : b.big ? 17 : 15; font.letterSpacing: b.big ? -0.2 : 0; color: b.fill > 0.3 ? hub.onAccent : b.tint }
+                LabelText { width: Math.min(implicitWidth, words.room); text: b.text; font.weight: Font.DemiBold; font.pixelSize: b.tiny ? 13 : b.height >= 60 ? 18 : b.big ? 16 : 15; font.letterSpacing: b.big ? -0.2 : 0; color: b.fill > 0.3 ? hub.onAccent : b.tint }
                 LabelText { visible: b.caption !== ""; width: Math.min(implicitWidth, words.room); text: b.caption; font.pixelSize: 13; color: b.tint; opacity: 0.7 }
             }
         }

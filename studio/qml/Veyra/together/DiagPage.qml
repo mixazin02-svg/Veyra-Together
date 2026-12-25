@@ -8,7 +8,7 @@ import QtQuick.Layouts
 import ".."
 ColumnLayout {
     id: diag
-    spacing: 30
+    spacing: hub.gap
     readonly property bool asGuest: hub.guesting && hub.guestLive
     readonly property bool asOwner: hub.owning && hub.ownLive
     readonly property var g: asGuest ? hub.gs : ({})
@@ -18,7 +18,7 @@ ColumnLayout {
         visible: !diag.asGuest && !diag.asOwner
         title: hub.tr("Сеанса нет")
         hint: hub.tr("Цифры появятся, когда начнётся показ: маршрут, пинг, кадры, скорость и ввод.")
-        Btn { glyph: "play"; text: hub.tr("Играть"); onClicked: hub.openMenu("home") }
+        Btn { text: hub.tr("Играть"); onClicked: hub.openMenu("home") }
     }
     CheckCard { visible: !diag.asGuest && !diag.asOwner }
     SectionCard {

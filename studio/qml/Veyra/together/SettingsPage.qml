@@ -7,7 +7,7 @@ import QtQuick.Window
 import ".."
 // 11.0: "Настройки": language, theme and the Veyra settings
 ColumnLayout {
-    spacing: 40
+    spacing: hub.gap
     SetGroup {
         objectName: "setLook"
         title: hub.tr("Язык и вид")
@@ -20,7 +20,7 @@ ColumnLayout {
         }
         // 13.4: the accent, before only in the old panel. 14.0: it marks what is alive
         SetRow {
-            label: hub.tr("Цвет"); hint: hub.tr("Им светится всё, что сейчас работает.")
+            label: hub.tr("Ваш цвет"); hint: hub.tr("Кнопка, которой ждёт друг, и подсветка геймпада. У каждого друга цвет свой.")
             Row {
                 objectName: "setAccent"
                 spacing: 6
@@ -39,14 +39,17 @@ ColumnLayout {
                 }
             }
         }
-        // 11.2: "Меньше" keeps every screen still: no transitions, pulses or radar
-        // 17.0: cover.go
+        // 17.0: cover.go; 18.0: the frame gives its colours to the dots around the game
         SetRow {
             visible: hub.frames !== undefined
-            label: hub.tr("Кадры из игр на фоне"); hint: hub.frames ? hub.tr("Последний кадр каждой игры остаётся только на этом ПК.") : hub.tr("Вместо кадров — рисунки. Сохранённые кадры удалены.")
-            Choice { objectName: "setFrames"; width: implicitWidth; options: [{ v: true, t: hub.tr("Да") }, { v: false, t: hub.tr("Нет") }]; current: hub.frames; onPicked: v => hub.framesCall(v ? "on" : "off") }
+            label: hub.tr("Точки вокруг игры"); hint: hub.frames ? hub.tr("В цветах самой игры. Последний кадр остаётся только на этом ПК.") : hub.tr("В цветах друга. Сохранённые кадры удалены.")
+            Choice { objectName: "setFrames"; width: implicitWidth; options: [{ v: true, t: hub.tr("Как игра") }, { v: false, t: hub.tr("Как друг") }]; current: hub.frames; onPicked: v => hub.framesCall(v ? "on" : "off") }
         }
-        Choice { objectName: "setMotion"; label: hub.tr("Анимации"); options: [{ v: "full", t: hub.tr("Обычные") }, { v: "less", t: hub.tr("Меньше") }]; current: hub.lessMotion ? "less" : "full"; onPicked: v => hub.loadMotion(v) }
+        // 11.2: "Меньше" keeps every screen still
+        SetRow {
+            label: hub.tr("Движение"); hint: hub.wholeWindow ? hub.tr("Экраны рисует процессор при дробном масштабе Windows, поэтому всё стоит на месте.") : hub.tr("Во время игры волна замирает сама.")
+            Choice { objectName: "setMotion"; width: implicitWidth; enabled: !hub.wholeWindow; options: [{ v: "wave", t: hub.tr("Всё") }, { v: "calm", t: hub.tr("Без волны") }, { v: "less", t: hub.tr("Ничего") }]; current: hub.lessMotion ? "less" : hub.stillWave ? "calm" : "wave"; onPicked: v => hub.loadMotion(v) }
+        }
     }
     // 14.2: the icon near the clock (bell.go)
     SetGroup {

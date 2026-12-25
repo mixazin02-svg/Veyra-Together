@@ -8,7 +8,7 @@ Note {
     objectName: "drawOffer"
     visible: hub.section === "home" && hub.softDraw && hub.drawKept === false && !hub.sessionUp && !hub.summaryUp && !hub.upBusy
         && !!hub.vyView && typeof hub.vyView.restart === "function" && typeof hub.vyView.saveUiBackend === "function"
-    Layout.fillWidth: true; Layout.maximumWidth: 860; Layout.preferredHeight: visible ? implicitHeight : 0
+    Layout.fillWidth: true; Layout.preferredHeight: visible ? implicitHeight : 0
     kind: "info"
     title: hub.tr("Экраны рисует процессор, поэтому всё движется рывками")
     text: hub.tr("Видеокарта сделает это быстрее. Veyra перезапустится. Вернуть как было можно в «Настройках».")

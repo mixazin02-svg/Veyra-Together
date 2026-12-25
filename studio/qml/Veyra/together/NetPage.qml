@@ -9,7 +9,7 @@ import ".."
 // with what it is for, instead of a paragraph about all four. 17.0: the chosen line is solid.
 ColumnLayout {
     id: np
-    spacing: 40
+    spacing: hub.gap
     readonly property string route: hub.owning ? hub.ownRoute : hub.guestRoute
     SetGroup {
         objectName: "netRoute"
@@ -35,13 +35,13 @@ ColumnLayout {
                     Accessible.name: modelData.t
                     Accessible.checked: on
                     onClicked: { hub.ownRoute = modelData.v; hub.guestRoute = modelData.v }
-                    background: Rectangle { radius: 14; color: way.on ? hub.solid : way.hovered ? hub.lift : hub.paper; border.width: way.visualFocus ? 3 : 0; border.color: way.on ? hub.accent : hub.ink; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
+                    background: Rectangle { radius: 20; color: way.on ? hub.solid : way.hovered ? hub.lift : hub.paper; border.width: way.visualFocus ? 3 : 0; border.color: way.on ? hub.accent : hub.ink; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
                     contentItem: Item {
                         NavIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; width: 28; height: 28; name: modelData.i; color: way.said }
                         Column {
                             id: words
                             x: 68; width: parent.width - 68 - 60; spacing: 3; anchors.verticalCenter: parent.verticalCenter
-                            LabelText { width: parent.width; text: modelData.t; font.pixelSize: 18; font.weight: Font.Bold; color: way.said }
+                            LabelText { width: parent.width; text: modelData.t; font.pixelSize: 17; font.weight: Font.DemiBold; color: way.said }
                             LabelText { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 4; text: modelData.n; color: way.said; opacity: 0.78; font.pixelSize: 15; lineHeight: 1.15 }
                         }
                         NavIcon { visible: way.on; anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter } width: 24; height: 24; name: "check"; color: way.said }
@@ -56,9 +56,9 @@ ColumnLayout {
         objectName: "netNow"
         visible: hub.sessionUp
         title: hub.tr("Сейчас")
-        SetRow { label: hub.tr("Маршрут"); LabelText { text: hub.routeName; font.weight: Font.Bold; font.pixelSize: 17 } }
-        SetRow { label: hub.tr("Пинг"); LabelText { text: hub.num(hub.sessionUp ? (hub.owning ? hub.ow.rtt : hub.gs.rtt) : undefined, " мс"); font.weight: Font.Bold; font.pixelSize: 17 } }
-        SetRow { label: hub.tr("Где встретились"); LabelText { font.weight: Font.Bold; font.pixelSize: 17; text: { const s = hub.owning ? hub.ow : hub.gs; return !hub.sessionUp ? "—" : s.meeting === "offline" ? hub.tr("без сервера") : hub.trGo(s.ways || "—") } } }
+        SetRow { label: hub.tr("Маршрут"); LabelText { text: hub.routeName; font.weight: Font.DemiBold; font.pixelSize: 17 } }
+        SetRow { label: hub.tr("Пинг"); LabelText { text: hub.num(hub.sessionUp ? (hub.owning ? hub.ow.rtt : hub.gs.rtt) : undefined, " мс"); font.weight: Font.DemiBold; font.pixelSize: 17 } }
+        SetRow { label: hub.tr("Где встретились"); LabelText { font.weight: Font.DemiBold; font.pixelSize: 17; text: { const s = hub.owning ? hub.ow : hub.gs; return !hub.sessionUp ? "—" : s.meeting === "offline" ? hub.tr("без сервера") : hub.trGo(s.ways || "—") } } }
     }
     SetGroup {
         objectName: "backupServer"

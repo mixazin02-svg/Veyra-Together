@@ -20,21 +20,28 @@
     type name() const { return name##_; } \
     void set(const type& v) { if (name##_ == v) return; name##_ = v; emit changed(); redo(); } \
     type name##_{value};
+// the same for what the others are counted from: with one signal for all of them
+// "rows" set from "pitch" would look to QML like a binding that feeds itself
+#define DOT_SHAPE(type, name, set, value) \
+    type name() const { return name##_; } \
+    void set(const type& v) { if (name##_ == v) return; name##_ = v; emit name##Changed(); redo(); } \
+    type name##_{value};
 
 // The base: a sheet of dots whose step is a whole number of the screen's pixels,
 // so that all of them look the same at any Windows scale.
 class DotItem : public QQuickPaintedItem {
     Q_OBJECT
-    Q_PROPERTY(qreal pitch READ pitch WRITE setPitch NOTIFY changed)
+    Q_PROPERTY(qreal pitch READ pitch WRITE setPitch NOTIFY pitchChanged)
     Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY changed)
     Q_PROPERTY(QColor rest READ rest WRITE setRest NOTIFY changed)
 public:
     explicit DotItem(QQuickItem* parent = nullptr);
-    DOT_PROP(qreal, pitch, setPitch, 10)
+    DOT_SHAPE(qreal, pitch, setPitch, 10)
     DOT_PROP(QColor, color, setColor, QColor(Qt::white))
     DOT_PROP(QColor, rest, setRest, QColor(0x26, 0x26, 0x2d))
 signals:
     void changed();
+    void pitchChanged();
 protected:
     virtual void measure() {}
     virtual void redo();
@@ -62,19 +69,22 @@ protected:
 // Rows and columns: "cells" has a character for each, an index into "palette" or '.'.
 class DotGrid : public DotItem {
     Q_OBJECT
-    Q_PROPERTY(int columns READ columns WRITE setColumns NOTIFY changed)
-    Q_PROPERTY(int rows READ rows WRITE setRows NOTIFY changed)
+    Q_PROPERTY(int columns READ columns WRITE setColumns NOTIFY columnsChanged)
+    Q_PROPERTY(int rows READ rows WRITE setRows NOTIFY rowsChanged)
     Q_PROPERTY(QString cells READ cells WRITE setCells NOTIFY changed)
     Q_PROPERTY(QVariantList palette READ palette WRITE setPalette NOTIFY changed)
     Q_PROPERTY(qreal fill READ fill WRITE setFill NOTIFY changed)
 public:
     using DotItem::DotItem;
-    DOT_PROP(int, columns, setColumns, 0)
-    DOT_PROP(int, rows, setRows, 0)
+    DOT_SHAPE(int, columns, setColumns, 0)
+    DOT_SHAPE(int, rows, setRows, 0)
     DOT_PROP(QString, cells, setCells, QString())
     DOT_PROP(QVariantList, palette, setPalette, QVariantList())
     DOT_PROP(qreal, fill, setFill, 0.37)
     void paint(QPainter* p) override;
+signals:
+    void columnsChanged();
+    void rowsChanged();
 protected:
     void measure() override;
 };

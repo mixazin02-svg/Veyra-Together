@@ -12,18 +12,18 @@ Rectangle {
     property string other // 14.1: a second, quieter answer
     signal acted()
     signal declined()
-    readonly property color tone: kind === "good" ? hub.mintInk : kind === "bad" ? hub.badInk : kind === "info" ? hub.ink : hub.warnInk
+    readonly property color tone: kind === "good" ? hub.fine : kind === "bad" ? hub.badInk : kind === "info" ? hub.ink : hub.warnInk
     width: parent ? parent.width : 0
-    height: visible ? body.implicitHeight + 34 : 0
-    implicitHeight: body.implicitHeight + 34
-    radius: 14
-    color: kind === "info" ? hub.raised : Qt.rgba(tone.r, tone.g, tone.b, hub.light ? 0.11 : 0.15)
-    NavIcon { x: 18; y: 17; width: 22; height: 22; name: nt.kind === "good" ? "check" : nt.kind === "info" ? "info" : "warn"; color: nt.tone }
+    height: visible ? body.implicitHeight + 42 : 0
+    implicitHeight: body.implicitHeight + 42
+    radius: hub.curve
+    color: kind === "info" ? hub.tile : Qt.tint(hub.tile, Qt.rgba(tone.r, tone.g, tone.b, hub.light ? 0.1 : 0.13))
+    NavIcon { x: 22; y: 21; width: 22; height: 22; name: nt.kind === "good" ? "check" : nt.kind === "info" ? "info" : "warn"; color: nt.tone }
     Column {
         id: body
-        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 54; rightMargin: 20 }
+        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 58; rightMargin: 24 }
         spacing: 5
-        LabelText { visible: !!nt.title; width: parent.width; wrapMode: Text.Wrap; font.weight: Font.Bold; font.pixelSize: 16; lineHeight: 1.12; text: nt.title }
+        LabelText { visible: !!nt.title; width: parent.width; wrapMode: Text.Wrap; font.weight: Font.DemiBold; font.pixelSize: 16; lineHeight: 1.12; text: nt.title }
         LabelText { visible: !!nt.text; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.sub; text: nt.text; lineHeight: 1.18 }
         Item { visible: act.visible; width: 1; height: 5 }
         Flow {

@@ -34,7 +34,7 @@ Column {
     }
     function opts(values) { return values.map(n => ({v:n,t:n+"%"})) }
     HeadText {
-        width: parent.width; wrapMode: Text.Wrap; size: 22
+        width: parent.width; wrapMode: Text.Wrap; size: 19
         text: box.txt("Профиль геймпада","Controller profile") + "   ·   " + (box.pad && box.pad.battery >= 0 ? box.pad.battery + "%" : box.pad && box.pad.power === 2 ? "USB" : box.txt("Заряд неизвестен","Battery unknown")) + (box.cfg && !box.cfg.vibration ? box.txt("   ·   Вибрация выключена","   ·   Rumble off") : hub.gs.rumbleState > 0 ? box.txt("   ·   Вибрация принята","   ·   Rumble accepted") : hub.gs.rumbleState < 0 ? box.txt("   ·   Сбой вибрации","   ·   Rumble failed") : "")
     }
     LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.sub; lineHeight: 1.15; text: box.txt("Выше показаны исходные нажатия. Мёртвые зоны и раскладка применяются при передаче другу.","The tester shows raw input. Dead zones and mapping apply to outgoing input.") }
@@ -63,5 +63,5 @@ Column {
         }
         Btn { flat: true; text: box.txt("Сбросить профиль","Reset profile"); onClicked: box.save("",null) }
     }
-    LabelText { visible: text.trim() !== ""; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.mintInk; text: (box.cfg ? box.indices.filter(n => box.cfg.map[n] !== n).map(n => box.names[n] + " → " + box.xbox[box.cfg.map[n]]).join("   ·   ") : "") + "   " + box.note }
+    LabelText { visible: text.trim() !== ""; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.fine; text: (box.cfg ? box.indices.filter(n => box.cfg.map[n] !== n).map(n => box.names[n] + " → " + box.xbox[box.cfg.map[n]]).join("   ·   ") : "") + "   " + box.note }
 }

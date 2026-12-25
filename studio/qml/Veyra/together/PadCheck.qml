@@ -41,11 +41,11 @@ Column {
     spacing: large ? 18 : 12
     Row {
         spacing: 10
-        Rectangle { visible: !pc.large; width: 10; height: 10; radius: 5; anchors.verticalCenter: parent.verticalCenter; color: pc.entry && pc.fresh ? hub.mintInk : hub.dim }
+        Rectangle { visible: !pc.large; width: 10; height: 10; radius: 5; anchors.verticalCenter: parent.verticalCenter; color: pc.entry && pc.fresh ? hub.fine : hub.dim }
         LabelText {
             width: Math.min(implicitWidth, pc.width - 20)
-            font.pixelSize: pc.large ? (pc.width < 560 ? 20 : 28) : 15; font.weight: pc.large ? Font.ExtraBold : Font.Bold; font.letterSpacing: pc.large ? -0.8 : 0
-            color: pc.large && !pc.pressed ? hub.ink : pc.entry && pc.fresh ? hub.mintInk : hub.dim
+            font.pixelSize: pc.large ? (pc.width < 560 ? 20 : 26) : 15; font.weight: pc.large ? Font.Bold : Font.DemiBold; font.letterSpacing: pc.large ? -0.5 : 0
+            color: pc.large && !pc.pressed ? hub.ink : pc.entry && pc.fresh ? hub.fine : hub.dim
             text: pc.remote
                 ? (hub.padRemote.ageMs < 0 ? hub.tr("От друга ещё не приходил ввод")
                    : !pc.fresh ? hub.tr("Ввод от друга не приходит ") + Math.round(hub.padRemote.ageMs / 1000) + hub.tr(" с")
@@ -74,7 +74,7 @@ Column {
             id: padPic
             objectName: pc.remote ? "padRemote" : "padLocal"
             width: Math.min(parent.width, pc.large ? Math.max(400, Math.min(700, (hub.height - 370) * art.w / art.h)) : 560)
-            x: pc.large ? 0 : (parent.width - width) / 2
+            x: (parent.width - width) / 2
             model: pc.model
             st: pc.entry
             opacity: pc.entry && pc.fresh ? 1 : 0.55
@@ -113,7 +113,7 @@ Column {
                     Accessible.name: art ? art.name : hub.tr("Авто")
                     onClicked: hub.padModel = modelData
                     background: Rectangle {
-                        radius: 12; color: chip.on ? hub.solid : chip.hovered ? hub.lift : hub.paper
+                        radius: 23; color: chip.on ? hub.solid : chip.hovered ? hub.lift : hub.paper
                         border.color: chip.on ? hub.accent : hub.ink; border.width: chip.visualFocus ? 3 : 0
                     }
                     contentItem: Item {
@@ -121,7 +121,7 @@ Column {
                             id: chipRow
                             anchors.centerIn: parent; spacing: 7
                             TintImage { visible: !!chip.art; anchors.verticalCenter: parent.verticalCenter; height: 24; width: chip.art ? chip.art.iconRatio * 24 : 0; source: chip.art ? Qt.resolvedUrl("../pads/" + (modelData === "ps3" ? "ps4" : modelData) + "/icon.png") : ""; tint: chip.on ? hub.solidInk : hub.sub }
-                            LabelText { anchors.verticalCenter: parent.verticalCenter; text: ({ auto: hub.tr("Авто"), series: "Series", one: "One", x360: "360", ps5: "PS5", ps4: "PS4", ps3: "PS3", "switch": "Switch" })[modelData]; font.pixelSize: 15; font.weight: chip.on ? Font.Bold : Font.DemiBold; color: chip.on ? hub.solidInk : hub.ink }
+                            LabelText { anchors.verticalCenter: parent.verticalCenter; text: ({ auto: hub.tr("Авто"), series: "Series", one: "One", x360: "360", ps5: "PS5", ps4: "PS4", ps3: "PS3", "switch": "Switch" })[modelData]; font.pixelSize: 15; font.weight: Font.DemiBold; color: chip.on ? hub.solidInk : hub.ink }
                         }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }

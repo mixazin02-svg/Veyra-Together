@@ -10,7 +10,7 @@ Btn {
     readonly property bool running: hub.chk.running && items.length > 0
     readonly property int off: items.filter(x => x.state === "bad" || x.state === "warn").length
     readonly property bool done: items.length > 0 && !running
-    flat: true
+    implicitHeight: 44 // it lies on the wave: a surface of its own
     glyph: running ? "clock" : done && off ? "warn" : "check"
     text: running ? hub.tr("Проверяю…") : !done ? hub.tr("Готовы к игре?") : off ? hub.tr("Стоит посмотреть: ") + off : hub.tr("Всё готово к игре")
     tint: running || !done || !off ? hub.ink : hub.warnInk

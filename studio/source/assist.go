@@ -205,15 +205,15 @@ func readView() viewFile {
 	return v
 }
 
-// viewMotion (11.2) reads and, with code "less" or "full", sets whether the
-// Qt screens keep their animations short and few.
+// viewMotion (11.2) reads and, with a code, sets how much of the Qt screens
+// moves: "less" nothing, 18.0 "calm" all but the wave, "wave" (or "full") all.
 func viewMotion(code string) []byte {
 	v := readView()
-	if code == "less" || code == "full" {
-		v.Motion = map[string]string{"less": "less"}[code]
+	if m, ok := map[string]string{"less": "less", "calm": "calm", "wave": "", "full": ""}[code]; ok {
+		v.Motion = m
 		writeView(v)
 	}
-	out, _ := json.Marshal(map[string]bool{"less": v.Motion == "less"})
+	out, _ := json.Marshal(map[string]bool{"less": v.Motion == "less", "calm": v.Motion == "calm"})
 	return out
 }
 

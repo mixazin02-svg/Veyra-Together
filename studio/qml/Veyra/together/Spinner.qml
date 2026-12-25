@@ -7,7 +7,7 @@ import QtQuick
 import ".."
 Item {
     id: sp
-    property color color: hub.mintInk
+    property color color: hub.ink
     property bool on: false
     property real size: 14
     width: on ? size : 0; height: size

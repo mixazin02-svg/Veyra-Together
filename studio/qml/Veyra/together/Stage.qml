@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Together 1.0
 import ".."
 Rectangle {
     id: stage
@@ -13,26 +14,48 @@ Rectangle {
     // times a second for the whole game, with the processor.
     readonly property bool waiting: visible && !hub.gs.frames
     anchors.fill: parent
-    color: "#050508"
+    color: "#050507"
+    // 18.0: dots around the game in the colours of its last frame (cover.go), still:
+    // they are painted anew only when that frame or the window changes
+    readonly property bool framed: !hub.barHidden && width > 900
+    DotHalo {
+        anchors.fill: parent
+        source: hub.artNow; colors: hub.waveOf(hub.withId); rest: "#1c1c22"
+        pitch: stage.width > 1500 ? 14 : 11
+        hole: Qt.rect(videoArea.x - 5, videoArea.y - 5, videoArea.width + 10, videoArea.height + 10)
+        reach: Math.max(120, stage.width * 0.16)
+    }
     Item {
         id: videoArea
         // 11.2: the video takes its new size at once (VTPlay moves its window
-        // once); only the bar below animates into the space
-        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; bottomMargin: bar.shown ? 76 : 8 }
+        // once); only the bar below animates into the space. 18.0: it is as large as
+        // sixteen to nine fits; what is left, and a narrow edge while the bar is
+        // there, belongs to the dots
+        readonly property real low: bar.shown ? bar.tall : 8
+        readonly property real edge: stage.framed ? Math.round(stage.width * 0.018) : 0
+        readonly property real most: Math.min(stage.width - 2 * edge, (stage.height - low - (edge ? edge + 4 : 0)) * 16 / 9)
+        width: Math.round(most); height: Math.round(most * 9 / 16)
+        x: Math.round((stage.width - width) / 2); y: Math.round((stage.height - low - height + (edge ? edge - 4 : 0)) / 2)
         onWidthChanged: Qt.callLater(hub.sendView)
         onHeightChanged: Qt.callLater(hub.sendView)
-        // the picture is on its way: the last game with this friend, very calm
+        onXChanged: Qt.callLater(hub.sendView)
+        onYChanged: Qt.callLater(hub.sendView)
+        Rectangle { anchors.fill: parent; color: "#0a0a0e" }
+        // the picture is on its way
         Loader {
             anchors.fill: parent
             active: stage.waiting
             sourceComponent: Component {
                 Item {
-                    Image { anchors.fill: parent; source: hub.artNow + "-calmdark.jpg"; sourceSize.width: 960; fillMode: Image.PreserveAspectCrop; horizontalAlignment: Image.AlignLeft; asynchronous: true }
                     Column {
-                        x: hub.side; anchors { bottom: parent.bottom; bottomMargin: hub.side } width: parent.width - 2 * x; spacing: 16
-                        Spinner { on: stage.waiting; size: 34; color: "#ffffff" }
-                        HeadText { width: parent.width; text: hub.partner ? hub.tr("Подключаемся к игре: ") + hub.partner : hub.tr("Подключаемся к игре"); size: hub.narrow ? 28 : 44; color: "#ffffff" }
-                        LabelText { text: hub.tr("ждём кадры"); color: "#c9cddb"; font.pixelSize: 18 }
+                        anchors.centerIn: parent; spacing: 20; width: parent.width - 40
+                        Sign { anchors.horizontalCenter: parent.horizontalCenter; size: Math.min(150, stage.height * 0.2); over: true; f: hub.friendNamed(hub.partner) || { name: hub.partner || "?" } }
+                        DotTitle { visible: !!hub.partner; anchors.horizontalCenter: parent.horizontalCenter; room: Math.min(parent.width, 800); most: 90; text: hub.partner; color: "#ffffff" }
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter; spacing: 12
+                            Spinner { on: stage.waiting; size: 20; color: "#ffffff"; anchors.verticalCenter: parent.verticalCenter }
+                            LabelText { text: hub.tr("Подключаемся к игре, ждём кадры"); color: "#c4c4cd"; font.pixelSize: 17 }
+                        }
                     }
                 }
             }
@@ -43,6 +66,8 @@ Rectangle {
     Rectangle {
         id: bar
         objectName: "stageBar"
+        readonly property int tall: 88
+        readonly property color onHue: 0.3 * hub.hue.r + 0.59 * hub.hue.g + 0.11 * hub.hue.b > 0.5 ? "#0b0b0f" : "#ffffff"
         readonly property bool shown: !hub.barHidden || peek
         readonly property bool roomy: hub.width >= 1180 && !hub.compact
         readonly property bool tight: hub.width < 760 // the rest is in the menu over the game (F4)
@@ -53,16 +78,17 @@ Rectangle {
         property Item hinted: null
         function say(item, words) { if (item.hovered) { hinted = item; hint = words } else if (hinted === item) { hinted = null; hint = "" } }
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: shown ? 76 : 8
+        height: shown ? tall : 8
         Behavior on height { enabled: hub.motion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         clip: true
-        color: hub.bg
+        color: "transparent"
         component BarIcon: IconBtn { pops: false; implicitWidth: 48; implicitHeight: 48; onHoveredChanged: bar.say(this, tip); onTipChanged: if (hovered) bar.say(this, tip) }
         HoverHandler {
             id: barHover
             onHoveredChanged: if (hovered) { bar.peek = true; peekOff.stop() } else peekOff.restart()
         }
         Timer { id: peekOff; interval: 1200; onTriggered: bar.peek = false }
+        Rectangle { visible: bar.shown; x: Math.max(8, videoArea.x); width: parent.width - 2 * x; y: 9; height: 68; radius: 34; color: hub.tile }
         Rectangle {
             opacity: bar.shown ? 0 : 1
             Behavior on opacity { enabled: hub.motion; NumberAnimation { duration: 160 } }
@@ -72,18 +98,18 @@ Rectangle {
             visible: opacity > 0
             opacity: bar.shown ? 1 : 0
             Behavior on opacity { enabled: hub.motion; NumberAnimation { duration: 180 } }
-            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 16; rightMargin: 16 }
-            height: 76
+            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: Math.max(8, videoArea.x) + 10; rightMargin: Math.max(8, videoArea.x) + 10 }
+            height: bar.tall - 2
             spacing: 8
             // who holds the gamepad
             Rectangle {
-                implicitWidth: bar.tight && hub.gs.canAsk ? 48 : who.implicitWidth + 32; implicitHeight: 48; radius: 12
-                color: hub.gs.armed ? hub.mint : hub.raised
+                implicitWidth: bar.tight && hub.gs.canAsk ? 48 : who.implicitWidth + 32; implicitHeight: 48; radius: 24
+                color: hub.gs.armed ? hub.hue : hub.raised
                 Row {
                     id: who
                     x: bar.tight && hub.gs.canAsk ? 13 : 16; anchors.verticalCenter: parent.verticalCenter; spacing: 10
-                    NavIcon { width: 22; height: 22; name: hub.gs.armed ? "pad" : "person"; color: hub.gs.armed ? hub.onAccent : hub.ink; anchors.verticalCenter: parent.verticalCenter }
-                    LabelText { visible: !bar.tight || !hub.gs.canAsk; anchors.verticalCenter: parent.verticalCenter; text: hub.gs.armed ? hub.tr("Вы управляете") : hub.partner ? hub.plays(hub.partner) : hub.tr("Играет владелец"); width: Math.min(implicitWidth, 200); font.pixelSize: 16; font.weight: Font.Bold; color: hub.gs.armed ? hub.onAccent : hub.ink }
+                    NavIcon { width: 22; height: 22; name: hub.gs.armed ? "pad" : "person"; color: hub.gs.armed ? bar.onHue : hub.ink; anchors.verticalCenter: parent.verticalCenter }
+                    LabelText { visible: !bar.tight || !hub.gs.canAsk; anchors.verticalCenter: parent.verticalCenter; text: hub.gs.armed ? hub.tr("Вы управляете") : hub.partner ? hub.plays(hub.partner) : hub.tr("Играет владелец"); width: Math.min(implicitWidth, 200); font.pixelSize: 16; font.weight: Font.DemiBold; color: hub.gs.armed ? bar.onHue : hub.ink }
                 }
             }
             // 14.2: "Дай поиграть" (ask.go)

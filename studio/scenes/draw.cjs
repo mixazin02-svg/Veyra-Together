@@ -1,5 +1,5 @@
 // Draws the pictures of the package: node studio/scenes/draw.cjs <folder for PNG>
-// then: VT_SCENES="<that folder> studio/qml/Together/art/scenes" go test -mod=mod -run TestBakeScenes .   (in studio/source)
+// 18.0: the program has no pictures of its own any more; the sketches still take these (studio/sketch18)
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path')
 ;(async () => {
   const to = process.argv[2], only = process.argv.slice(3)

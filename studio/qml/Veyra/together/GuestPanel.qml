@@ -7,13 +7,13 @@ import ".."
 GridLayout {
     id: gp
     columns: hub.slim ? 1 : 2
-    columnSpacing: 56; rowSpacing: 26
+    columnSpacing: hub.gap; rowSpacing: hub.gap
     readonly property var pad: hub.guestPad
     ColumnLayout {
         // while the line is being made there is nothing to choose here
         visible: !hub.guestLive || hub.gs.phase === "reply" || hub.gs.phase === "playing" || !!hub.gs.audio
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-        spacing: 22
+        spacing: hub.gap
         // before the session: a friend, or a code
         SectionCard {
             visible: !hub.guestLive
@@ -27,14 +27,14 @@ GridLayout {
                     id: connectBtn
                     objectName: "guestConnect"
                     Layout.fillWidth: true; implicitHeight: 56
-                    highlight: true; glyph: codeField.person ? "plus" : "right"; text: codeField.person ? hub.tr("Добавить в друзья") : hub.tr("Подключиться")
+                    highlight: true; text: codeField.person ? hub.tr("Добавить в друзья") : hub.tr("Подключиться")
                     enabled: codeField.person || codeField.ready && (hub.guestRoute !== "turn" || !!hub.gs.turn)
                     onClicked: {
                         if (!codeField.person) return hub.guestCall({ op: "start", code: codeField.text, route: hub.guestRoute })
                         hub.frCall({ op: "friend-add", code: codeField.text }); codeField.text = ""; hub.go("friends")
                     }
                 }
-                Btn { implicitHeight: 56; glyph: "copy"; text: hub.tr("Вставить"); onClicked: { codeField.text = ""; codeField.forceActiveFocus(); codeField.paste() } }
+                Btn { implicitHeight: 56; text: hub.tr("Вставить"); onClicked: { codeField.text = ""; codeField.forceActiveFocus(); codeField.paste() } }
             }
             LabelText {
                 visible: codeField.person
@@ -65,10 +65,10 @@ GridLayout {
             Flow {
                 visible: hub.gs.video === "rtp" && hub.gs.phase === "playing"
                 width: parent.width; spacing: 9
-                Btn { implicitHeight: 44; glyph: "down"; text: hub.tr("Картинку легче"); onClicked: hub.guestCall({ op: "quality", dir: "down" }) }
-                Btn { implicitHeight: 44; glyph: "plus"; text: hub.tr("Картинку лучше"); onClicked: hub.guestCall({ op: "quality", dir: "up" }) }
+                Btn { implicitHeight: 46; text: hub.tr("Картинку легче"); onClicked: hub.guestCall({ op: "quality", dir: "down" }) }
+                Btn { implicitHeight: 46; text: hub.tr("Картинку лучше"); onClicked: hub.guestCall({ op: "quality", dir: "up" }) }
             }
-            LabelText { visible: !!hub.gs.note; width: parent.width; wrapMode: Text.Wrap; text: hub.trGo(hub.gs.note || ""); color: hub.mintInk; font.pixelSize: 15 }
+            LabelText { visible: !!hub.gs.note; width: parent.width; wrapMode: Text.Wrap; text: hub.trGo(hub.gs.note || ""); color: hub.fine; font.pixelSize: 15 }
             RowLayout {
                 visible: !!hub.gs.audio
                 width: parent.width; spacing: 10
@@ -86,7 +86,7 @@ GridLayout {
             Grid {
                 visible: hub.gs.phase === "playing"
                 width: parent.width; columns: width > 380 ? 2 : 1; columnSpacing: 18; rowSpacing: 12
-                Stat { label: hub.tr("Ваши нажатия"); value: hub.gs.armed ? (hub.gs.inputRtt ? hub.gs.inputRtt + hub.tr(" мс") : "—") + " · " + (hub.gs.input === "native" ? hub.tr("напрямую") : hub.tr("через канал сеанса")) : hub.tr("играет владелец"); tint: hub.gs.armed ? hub.mintInk : hub.ink }
+                Stat { label: hub.tr("Ваши нажатия"); value: hub.gs.armed ? (hub.gs.inputRtt ? hub.gs.inputRtt + hub.tr(" мс") : "—") + " · " + (hub.gs.input === "native" ? hub.tr("напрямую") : hub.tr("через канал сеанса")) : hub.tr("играет владелец"); tint: hub.gs.armed ? hub.fine : hub.ink }
                 Stat { label: hub.tr("Опрос геймпада"); value: hub.gs.armed ? hub.num(hub.gs.pollHz || undefined, " Гц") : "—" }
                 // 10.1: where the time goes (MEASURE-RU.md)
                 Stat { visible: !!hub.gs.frames; label: hub.tr("Из чего задержка"); value: (hub.gs.ownerMs ? hub.tr("владелец ") + hub.gs.ownerMs.toFixed(1) + " · " : "") + hub.tr("сеть ≈ ") + Math.round((hub.gs.rtt || 0) / 2) + (hub.gs.spreadMs ? hub.tr(" · кадр ") + hub.gs.spreadMs.toFixed(1) : "") + hub.tr(" мс") }
@@ -107,7 +107,7 @@ GridLayout {
             Note { visible: resp.s.state === "fail"; width: parent.width; kind: "warn"; title: hub.trGo(resp.s.why || "") }
             Btn {
                 objectName: "responseGo"
-                implicitHeight: 48; glyph: resp.runs ? "x" : "clock"
+                implicitHeight: 48; highlight: !resp.runs
                 text: resp.runs ? hub.tr("Меряем: ") + resp.s.step + hub.tr(" из ") + resp.s.of + hub.tr(" · остановить") : resp.s.now ? hub.tr("Измерить ещё раз") : hub.tr("Измерить отклик")
                 enabled: resp.runs || !!hub.gs.armed
                 onClicked: {
@@ -132,9 +132,9 @@ GridLayout {
         PadCheck { width: parent.width; chips: false } // 10.6: the picture of the real gamepad
         Flow {
             width: parent.width; spacing: 9
-            Btn { implicitHeight: 44; glyph: "pad"; text: hub.tr("Тест вибрации"); enabled: !!gp.pad; onClicked: hub.guestCall({ op: "rumble" }) }
+            Btn { implicitHeight: 46; text: hub.tr("Тест вибрации"); enabled: !!gp.pad; onClicked: hub.guestCall({ op: "rumble" }) }
             Btn {
-                visible: (hub.gs.pads || []).length > 1; implicitHeight: 44; glyph: "swap"; text: hub.tr("Другой геймпад")
+                visible: (hub.gs.pads || []).length > 1; implicitHeight: 46; text: hub.tr("Другой геймпад")
                 onClicked: {
                     const pads = hub.gs.pads, cur = gp.pad ? pads.findIndex(x => x.slot === gp.pad.slot) : -1
                     hub.guestCall({ op: "slot", slot: pads[(cur + 1) % pads.length].slot })

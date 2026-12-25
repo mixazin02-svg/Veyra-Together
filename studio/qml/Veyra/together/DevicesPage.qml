@@ -7,7 +7,7 @@ import QtQuick.Window
 import ".."
 // 11.0: "Устройства": gamepads of this PC and how often the guest sends them
 ColumnLayout {
-    spacing: 40
+    spacing: hub.gap
     SetGroup {
         objectName: "devPads"
         title: hub.tr("Геймпады")
@@ -23,7 +23,7 @@ ColumnLayout {
                 id: padRow
                 readonly property bool chosen: hub.gs.slot === modelData.slot || (hub.gs.slot < 0 && index === 0)
                 label: modelData.name || hub.tr("Геймпад"); hint: chosen ? hub.tr("С ним вы играете у друга") : ""
-                Btn { implicitHeight: 46; glyph: padRow.chosen ? "check" : ""; flat: padRow.chosen; enabled: !padRow.chosen; tint: padRow.chosen ? hub.mintInk : hub.ink; text: padRow.chosen ? hub.tr("выбран") : hub.tr("Выбрать"); onClicked: hub.guestCall({ op: "slot", slot: modelData.slot }) }
+                Btn { implicitHeight: 46; glyph: padRow.chosen ? "check" : ""; flat: padRow.chosen; enabled: !padRow.chosen; tint: padRow.chosen ? hub.fine : hub.ink; text: padRow.chosen ? hub.tr("выбран") : hub.tr("Выбрать"); onClicked: hub.guestCall({ op: "slot", slot: modelData.slot }) }
             }
         }
         SetRow {

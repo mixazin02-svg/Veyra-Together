@@ -34,7 +34,7 @@ Column {
                 onMoved: { hub.ownRate = Math.round(value); rateSend.restart() }
                 Accessible.name: hub.tr("Мбит/с")
             }
-            LabelText { anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; text: hub.ownRate; font.pixelSize: 17; font.weight: Font.Bold; width: 30 }
+            LabelText { anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; text: hub.ownRate; font.pixelSize: 17; font.weight: Font.DemiBold; width: 30 }
         }
         Choice { objectName: "ownAuto"; label: hub.tr("Плохая сеть"); options: [{ v: true, t: hub.tr("Снижать качество") }, { v: false, t: hub.tr("Не снижать") }]; current: hub.ownAuto; onPicked: v => { hub.ownAuto = v; hub.ownSet() } }
         // the guest's wait for a lost packet before it asks for a new keyframe (rtpguest.go lossWait)

@@ -141,7 +141,8 @@ void DotSign::paint(QPainter* p) {
 
 // ---- a name
 void DotWord::measure() {
-    // the size is tried first; the step of the dots follows it, 21 to a line of text
+    // the size is tried first; the step of the dots follows it, about 22 to a line of
+    // text and never finer than three pixels: finer ones run into grey
     constexpr int k = 4;
     const auto make = [&](qreal px) { QFont f(family_); f.setPixelSize(std::max(1, qRound(px))); f.setWeight(QFont::Bold); f.setHintingPreference(QFont::PreferNoHinting); return f; };
     shown_ = text_.simplified();
@@ -150,7 +151,7 @@ void DotWord::measure() {
     const qreal wide = QFontMetricsF(make(1000)).horizontalAdvance(shown_) / 1000 * size_;
     if (room_ > 0 && wide > room_) real_ = std::max(size_ * .5, size_ * room_ / wide);
     const qreal d = ratio();
-    p_ = std::max<qreal>(2, std::floor(real_ / 24 * d + .3)) / d;
+    p_ = std::max<qreal>(3, std::floor(real_ / 22 * d + .3)) / d;
     const QFont f = make(real_ / p_ * k);
     const QFontMetricsF m(f);
     if (room_ > 0) shown_ = m.elidedText(shown_, Qt::ElideRight, room_ / p_ * k);
@@ -179,7 +180,7 @@ void DotWord::paint(QPainter* p) {
     p->setPen(Qt::NoPen);
     for (int j = 0; j < ny_; j++) for (int i = 0; i < nx_; i++) {
         const float a = cover_[size_t(j) * nx_ + i];
-        if (a >= .2f) dot(p, (i + .5) * p_, (j + .5) * p_, p_ * (.2 + .27 * std::min(1.f, a * 1.1f)), color_);
+        if (a >= .2f) dot(p, (i + .5) * p_, (j + .5) * p_, p_ * (.2 + (p_ * ratio() < 4.5 ? .32 : .28) * std::min(1.f, a * 1.1f)), color_);
     }
 }
 
@@ -210,7 +211,8 @@ void DotHalo::paint(QPainter* p) {
         QColor::fromRgb(im.pixel(i, j)).getRgb(&r, &g, &b);
         const int most = std::max({r, g, b, 1}), mid = (r + g + b) / 3;
         const auto lift = [&](int v) { return std::clamp(int((mid + (v - mid) * 1.7) * std::min(2.4, 235.0 / most)), 0, 255); };
-        dot(p, x, y, s * (.09 + .33 * k * std::min(1.0, .35 + most / 170.0)), QColor(lift(r), lift(g), lift(b), int(255 * (.25 + .75 * k))));
+        // a glow, not a string of lamps: it must not outshine the game
+        dot(p, x, y, s * (.09 + .25 * k * std::min(1.0, .35 + most / 170.0)), QColor(lift(r), lift(g), lift(b), int(255 * (.2 + .45 * k * k))));
     }
 }
 

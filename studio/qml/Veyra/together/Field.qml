@@ -11,8 +11,8 @@ TextField {
     placeholderTextColor: hub.dim
     selectionColor: hub.accent; selectedTextColor: hub.onAccent
     background: Rectangle {
-        radius: 12; color: hub.paper
-        border.width: f.activeFocus ? 2 : 0; border.color: hub.ink
+        radius: 16; color: hub.paper
+        border.width: f.activeFocus ? 2 : 0; border.color: hub.hue
     }
-    leftPadding: 18; rightPadding: 18
+    leftPadding: 20; rightPadding: 20
 }

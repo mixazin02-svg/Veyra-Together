@@ -95,16 +95,17 @@ probe=b'''
             shell.go("home")
             root.studioAction.trigger()
             // 15.0: the fonts come with the package: what Windows really draws with
-            for (const f of [[shell.face, Font.Medium], [shell.face, Font.DemiBold], [shell.face, Font.Bold], [shell.face, Font.ExtraBold]]) {
+            for (const f of [[shell.face, Font.Medium], [shell.face, Font.DemiBold], [shell.face, Font.Bold], [shell.faceDots, Font.Bold]]) {
                 const t = Qt.createQmlObject("import QtQuick; Text { text: 'Ag' }", shell)
                 t.font.family = f[0]
                 t.font.weight = f[1]
                 console.warn("Together probe font " + f[0] + " " + f[1] + ": " + t.fontInfo.family + ", " + t.fontInfo.styleName + ", " + t.fontInfo.weight)
                 t.destroy()
             }
-            // 17.0: the picture behind the pages: this Windows reads the JPEG
-            const back = findItem(shell, "backdrop")
-            console.warn("Together probe picture " + back.art.split("/").pop() + " " + back.ready + " " + back.px)
+            // 18.0: the dots are a part of the plugin (Dots.cpp): it is there and measures a word
+            const dots = Qt.createQmlObject("import QtQuick; import Together 1.0; DotWord { text: 'Ag'; family: 'Rubik'; size: 60 }", shell)
+            console.warn("Together probe dots " + Math.round(dots.implicitWidth) + " x " + Math.round(dots.implicitHeight))
+            dots.destroy()
             console.warn("Together probe done")
         }
     }
@@ -129,9 +130,9 @@ try:
         assert 'Together probe '+tab+' ready' in text, 'Empty or invisible screen: '+tab
     assert 'Together probe backend d3d11' in text
     assert 'Together probe done' in text
-    for weight in ('500','600','700','800'):
-        assert any('Together probe font Manrope '+weight+': Manrope' in line and line.rstrip().endswith(', '+weight) for line in text.splitlines()), 'font not used: Manrope '+weight
-    assert re.search(r'Together probe picture \w+ true \d{3,}', text), 'no picture behind the pages'
+    for face,weight in (('Onest','500'),('Onest','600'),('Onest','700'),('Rubik','700')):
+        assert any('Together probe font '+face+' '+weight+': '+face in line and line.rstrip().endswith(', '+weight) for line in text.splitlines()), 'font not used: '+face+' '+weight
+    assert re.search(r'Together probe dots [4-9]\d x [2-9]\d', text), 'the dots are not drawn'
     # 11.0: the screen is together/Shell.qml and one file per part, loaded by URL
     assert 'Together shell failed' not in text, 'together/Shell.qml did not load'
     assert not [l for l in text.splitlines() if 'together/' in l and '.qml:' in l], 'a together/ QML file reported an error'

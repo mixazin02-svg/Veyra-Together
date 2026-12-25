@@ -10,11 +10,11 @@ import ".."
 GridLayout {
     id: op
     columns: hub.slim ? 1 : 2
-    columnSpacing: 56; rowSpacing: 26
+    columnSpacing: hub.gap; rowSpacing: hub.gap
     readonly property bool running: ["starting", "live", "resuming"].indexOf(hub.ow.phase) >= 0
     ColumnLayout {
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-        spacing: 22
+        spacing: hub.gap
         SectionCard {
             visible: !hub.ownLive
             title: hub.tr("Кого зовём?")
@@ -22,7 +22,7 @@ GridLayout {
             Or { visible: (hub.fr.list || []).length > 0; text: hub.tr("или нового друга") }
             Btn {
                 objectName: "ownStart"
-                width: parent.width; implicitHeight: 56; highlight: true; glyph: "keys"; text: hub.tr("Получить код для друга")
+                width: parent.width; implicitHeight: 56; highlight: true; text: hub.tr("Получить код для друга")
                 enabled: hub.ownRoute !== "turn" || !!hub.ow.turn
                 onClicked: hub.ownCall({ op: "owner-start", route: hub.ownRoute, height: hub.ownHeight, fps: hub.ownFps, rate: hub.ownRate, source: hub.ownSource, auto: hub.ownAuto, invite: true })
             }
@@ -99,10 +99,10 @@ GridLayout {
             PadCheck { visible: hub.ownPadShow; remote: true; chips: false; width: parent.width }
             Flow {
                 width: parent.width; spacing: 9
-                Btn { objectName: "ownPadToggle"; implicitHeight: 44; glyph: hub.ownPadShow ? "x" : "pad"; text: hub.ownPadShow ? hub.tr("Скрыть кнопки друга") : hub.tr("Кнопки друга"); onClicked: hub.ownPadShow = !hub.ownPadShow }
-                Btn { visible: hub.ow.xbox !== "ready" && !(hub.ow.oberon && hub.ow.oberon.on) && typeof veyra !== "undefined" && !!veyra; implicitHeight: 44; glyph: "link"; text: "Xbox V2"; onClicked: veyra.openXboxDialog() }
-                Btn { objectName: "ownOberonToggle"; implicitHeight: 44; glyph: "link"; text: hub.ow.oberon && hub.ow.oberon.on ? hub.tr("Выключить Oberon") : "Oberon"; onClicked: hub.ownCall({ op: "owner-oberon", on: !(hub.ow.oberon && hub.ow.oberon.on) }) }
-                Btn { visible: !!hub.ow.armed; implicitHeight: 44; glyph: "layers"; text: hub.ow.background ? hub.tr("Управление в фоне: вкл") : hub.tr("Управление в фоне: выкл"); onClicked: hub.ownCall({ op: "owner-background", on: !hub.ow.background }) }
+                Btn { objectName: "ownPadToggle"; implicitHeight: 46; text: hub.ownPadShow ? hub.tr("Скрыть кнопки друга") : hub.tr("Кнопки друга"); onClicked: hub.ownPadShow = !hub.ownPadShow }
+                Btn { visible: hub.ow.xbox !== "ready" && !(hub.ow.oberon && hub.ow.oberon.on) && typeof veyra !== "undefined" && !!veyra; implicitHeight: 46; text: "Xbox V2"; onClicked: veyra.openXboxDialog() }
+                Btn { objectName: "ownOberonToggle"; implicitHeight: 46; text: hub.ow.oberon && hub.ow.oberon.on ? hub.tr("Выключить Oberon") : "Oberon"; onClicked: hub.ownCall({ op: "owner-oberon", on: !(hub.ow.oberon && hub.ow.oberon.on) }) }
+                Btn { visible: !!hub.ow.armed; implicitHeight: 46; text: hub.ow.background ? hub.tr("Управление в фоне: вкл") : hub.tr("Управление в фоне: выкл"); onClicked: hub.ownCall({ op: "owner-background", on: !hub.ow.background }) }
             }
             // 13.4.1: the friend's number on the console, for Xbox V2 as well as Oberon
             Choice { objectName: "ownSlot"; label: hub.tr("Игрок"); options: [{ v: 0, t: "1" }, { v: 1, t: "2" }, { v: 2, t: "3" }, { v: 3, t: "4" }]; current: hub.ow.oberon ? hub.ow.oberon.slot : 0; onPicked: v => hub.ownCall({ op: "owner-oberon", slot: v }) }
@@ -127,7 +127,7 @@ GridLayout {
     }
     ColumnLayout {
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-        spacing: 26
+        spacing: hub.gap
         CheckCard { role: "owner"; visible: !hub.ownLive }
         SectionCard {
             objectName: "ownResponse"
@@ -143,7 +143,7 @@ GridLayout {
             hint: op.running ? hub.tr("Битрейт меняется сразу, картинка и источник — с паузой около секунды.") : hub.tr("Если сеть не потянет, качество снизится само и потом вернётся.")
             OwnerControls { width: parent.width }
             HearChoice { }
-            LabelText { visible: op.running && !!hub.ow.note; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.mintInk; text: hub.trGo(hub.ow.note || "") }
+            LabelText { visible: op.running && !!hub.ow.note; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.fine; text: hub.trGo(hub.ow.note || "") }
             LabelText { visible: op.running && !!hub.ow.video; width: parent.width; text: hub.ow.video || ""; color: hub.dim; font.pixelSize: 13; wrapMode: Text.Wrap; maximumLineCount: 3 }
         }
     }

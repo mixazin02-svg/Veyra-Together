@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 16.1: a finished response test (response.go): the time from a press to the
-// picture as one bar, each part in its own colour and length.
+// picture, each part in its own colour. 18.0: a dot is one millisecond.
 import QtQuick
+import Together 1.0
 import ".."
 Column {
     id: rw
@@ -18,26 +19,25 @@ Column {
     spacing: 14
     Row {
         spacing: 14
-        HeadText { id: big; objectName: "responseMs"; text: rw.r ? rw.r.ms + hub.tr(" мс") : ""; size: 44 }
+        Digits { id: big; objectName: "responseMs"; text: rw.r ? String(rw.r.ms) : ""; unit: hub.tr("мс"); size: 49 }
         Column {
             anchors.verticalCenter: big.verticalCenter; spacing: 1
             LabelText { text: rw.r ? hub.tr("от ") + rw.r.low + hub.tr(" до ") + rw.r.high + (rw.r.fps ? " · " + rw.r.fps + hub.tr(" к/с") : "") : ""; font.pixelSize: 15; color: hub.sub }
             LabelText {
                 readonly property int d: rw.r && rw.prev ? rw.r.ms - rw.prev.ms : 0
-                visible: !!rw.prev; font.pixelSize: 15; font.weight: Font.Bold
-                color: d <= -5 ? hub.mintInk : d >= 5 ? hub.warnInk : hub.sub
+                visible: !!rw.prev; font.pixelSize: 15; font.weight: Font.DemiBold
+                color: d <= -5 ? hub.fine : d >= 5 ? hub.warnInk : hub.sub
                 text: Math.abs(d) < 5 ? hub.tr("как в прошлый раз") : hub.tr("в прошлый раз ") + (rw.prev ? rw.prev.ms : "")
             }
         }
     }
-    Row {
+    DotGrid {
         id: line
-        width: parent.width; spacing: 3
-        readonly property real room: width - spacing * (rw.parts.filter(x => x.v > 0).length - 1)
-        Repeater {
-            model: rw.parts
-            Rectangle { visible: modelData.v > 0; width: Math.max(6, line.room * modelData.v / rw.sum - 1); height: 16; radius: 5; color: modelData.c }
-        }
+        readonly property var all: rw.parts.map((p, i) => String(i).repeat(p.v)).join("")
+        readonly property int each: Math.max(1, Math.ceil(all.length / (columns * 8))) // a very slow one: two or more ms in a dot
+        pitch: 11; columns: Math.max(10, Math.floor(rw.width / pitch)); rows: Math.max(1, Math.ceil(all.length / each / columns))
+        rest: hub.unlit; palette: rw.parts.map(p => p.c)
+        cells: { let s = ""; for (let k = 0; k < all.length; k += each) s += all[k]; return s + "-".repeat(Math.max(0, rows * columns - s.length)) }
     }
     Grid {
         width: parent.width; columns: width < 420 ? 1 : 2; rowSpacing: 7; columnSpacing: 18
@@ -45,9 +45,9 @@ Column {
             model: rw.parts
             Row {
                 spacing: 9; width: parent.columns > 1 ? (parent.width - 18) / 2 : parent.width
-                Rectangle { width: 12; height: 12; radius: 4; color: modelData.c; anchors.verticalCenter: parent.verticalCenter }
+                Rectangle { width: 11; height: 11; radius: 5.5; color: modelData.c; anchors.verticalCenter: parent.verticalCenter }
                 LabelText { width: parent.width - 70; text: modelData.t; font.pixelSize: 15; color: hub.sub }
-                LabelText { text: modelData.v; font.pixelSize: 15; font.weight: Font.Bold }
+                LabelText { text: modelData.v; font.pixelSize: 15; font.weight: Font.DemiBold }
             }
         }
     }

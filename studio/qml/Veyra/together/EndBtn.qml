@@ -18,10 +18,10 @@ Row {
     onAskChanged: open = false
     Timer { id: fresh; interval: 450 } // the second half of a double click is not an answer
     Timer { id: close; interval: 5000; onTriggered: if (!yes.hovered) e.open = false; else restart() }
-    Btn { objectName: e.objectName ? e.objectName + "First" : ""; visible: !e.open; implicitHeight: e.tall; glyph: "x"; text: e.words; onClicked: e.press() }
+    Btn { objectName: e.objectName ? e.objectName + "First" : ""; visible: !e.open; implicitHeight: e.tall; text: e.words; onClicked: e.press() }
     Btn {
         id: yes
-        objectName: e.yesName; visible: e.open; implicitHeight: e.tall; danger: true; glyph: "check"; text: hub.tr("Да, завершить игру")
+        objectName: e.yesName; visible: e.open; implicitHeight: e.tall; danger: true; text: hub.tr("Да, завершить игру")
         onClicked: { if (fresh.running) return; e.open = false; e.ended() }
     }
     Btn { visible: e.open; implicitHeight: e.tall; flat: true; text: hub.tr("Нет"); onClicked: e.open = false }

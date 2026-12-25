@@ -9,7 +9,7 @@ import ".."
 // nothing to write in a chat.
 ColumnLayout {
     id: cb
-    spacing: 10
+    spacing: hub.gap
     readonly property var calls: hub.fr.calls || []
     readonly property var requests: hub.fr.requests || []
     // 14.0: on the start page the friend who calls is already the chosen one, and
@@ -21,10 +21,9 @@ ColumnLayout {
         Card {
             id: bar
             objectName: "callBar"
-            Layout.fillWidth: true; Layout.maximumWidth: 1000
-            Layout.preferredHeight: 104
+            Layout.fillWidth: true
+            Layout.preferredHeight: 106; clip: true
             visible: !cb.staged
-            color: hub.pane
             readonly property bool host: modelData.kind === "host"
             opacity: 0
             transform: Translate { id: drop; y: -10 }
@@ -37,9 +36,10 @@ ColumnLayout {
                 NumberAnimation { target: bar; property: "opacity"; to: 1; duration: 220 }
                 NumberAnimation { target: drop; property: "y"; to: 0; duration: 320; easing.type: Easing.OutCubic }
             }
+            Wave { anchors.fill: parent; who: modelData.id; lively: true; pitch: 9; glow: 0.5; upTo: 0.5 }
             RowLayout {
-                anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 20; spacing: 18
-                FriendTile { visible: cb.width > 620; implicitWidth: 135; implicitHeight: 76; f: hub.friendById(modelData.id) || modelData }
+                anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 24; spacing: 18
+                Sign { visible: cb.width > 620; size: 66; f: hub.friendById(modelData.id) || modelData }
                 Column {
                     Layout.fillWidth: true
                     spacing: 3
@@ -67,14 +67,13 @@ ColumnLayout {
         model: cb.requests
         Card {
             objectName: "requestBar"
-            Layout.fillWidth: true; Layout.maximumWidth: 1000
-            Layout.preferredHeight: 72
-            color: hub.pane
+            Layout.fillWidth: true
+            Layout.preferredHeight: 78
             RowLayout {
-                anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 14; spacing: 14
+                anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 18; spacing: 14
                 NavIcon { implicitWidth: 24; implicitHeight: 24; name: "friends" }
                 LabelText {
-                    Layout.fillWidth: true; elide: Text.ElideRight; font.weight: Font.Bold; font.pixelSize: 17; wrapMode: Text.Wrap; maximumLineCount: 2
+                    Layout.fillWidth: true; elide: Text.ElideRight; font.weight: Font.DemiBold; font.pixelSize: 17; wrapMode: Text.Wrap; maximumLineCount: 2
                     text: "«" + modelData.name + "» " + hub.tr("хочет добавить вас в друзья")
                 }
                 Btn { objectName: "requestAccept"; highlight: true; implicitHeight: 46; glyph: "check"; text: hub.tr("Принять"); onClicked: hub.frCall({ op: "friend-request", id: modelData.id, on: true }) }

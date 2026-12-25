@@ -68,9 +68,9 @@ Window {
         anchors.fill: parent; opacity: menu.show
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: "#f70b0d1a" }
-            GradientStop { position: Math.min(0.9, (col.x + col.width * 0.9) / menu.width); color: "#f20b0d1a" }
-            GradientStop { position: 1; color: menu.width > 1100 ? "#590b0d1a" : "#d90b0d1a" }
+            GradientStop { position: 0; color: "#f70a0a0e" }
+            GradientStop { position: Math.min(0.9, (col.x + col.width * 0.9) / menu.width); color: "#f20a0a0e" }
+            GradientStop { position: 1; color: menu.width > 1100 ? "#590a0a0e" : "#d90a0a0e" }
         }
         MouseArea { anchors.fill: parent; onClicked: if (menu.up) menu.read({ op: "menu-toggle" }) }
     }
@@ -83,10 +83,10 @@ Window {
         spacing: 6
         Column {
             x: 12; width: parent.width - 24; bottomPadding: col.low ? 10 : 22; spacing: 4
-            Text { width: parent.width; elide: Text.ElideRight; text: hub.armedNow ? hub.tr("Играете вы") : hub.plays(hub.partner); font.family: hub.face; font.pixelSize: col.low ? 32 : 44; font.weight: Font.ExtraBold; font.letterSpacing: col.low ? -0.9 : -1.3; color: "#ffffff" }
+            Text { width: parent.width; elide: Text.ElideRight; text: hub.armedNow ? hub.tr("Играете вы") : hub.plays(hub.partner); font.family: hub.face; font.pixelSize: col.low ? 32 : 44; font.weight: Font.Bold; font.letterSpacing: col.low ? -0.9 : -1.3; color: "#ffffff" }
             Text {
                 readonly property bool fine: hub.verdictSide(hub.gs.verdict) === "fine"
-                width: parent.width; elide: Text.ElideRight; visible: text !== ""; font.family: hub.face; font.pixelSize: 16; font.weight: Font.Medium; color: fine ? "#c9cddb" : "#ffc24d"
+                width: parent.width; elide: Text.ElideRight; visible: text !== ""; font.family: hub.face; font.pixelSize: 16; font.weight: Font.Medium; color: fine ? "#c4c4cd" : "#ffc24d"
                 text: [hub.liveSince > 0 ? hub.liveTime : "", hub.trGo(hub.gs.verdict || "")].filter(t => t).join(" · ")
             }
         }
@@ -103,17 +103,17 @@ Window {
                 width: col.width; height: col.low ? 60 : 68
                 Rectangle {
                     id: plate
-                    anchors.fill: parent; radius: 14
+                    anchors.fill: parent; radius: 20
                     color: row.on ? "#ffffff" : "#00ffffff"
                     Behavior on color { enabled: hub.motion; ColorAnimation { duration: 110 } }
                     // how far «Завершить игру» is held
                     Item {
                         visible: row.end && row.on && menu.m.hold > 0
                         width: parent.width * menu.m.hold; height: parent.height; clip: true
-                        Rectangle { width: plate.width; height: plate.height; radius: 14; color: "#ff9184" }
+                        Rectangle { width: plate.width; height: plate.height; radius: 20; color: "#ff9184" }
                     }
-                    readonly property color ink: row.on ? "#0b0d1a" : row.end ? "#ff9184" : "#ffffff"
-                    readonly property color quiet: row.on ? "#434857" : "#b4b9ca"
+                    readonly property color ink: row.on ? "#0a0a0e" : row.end ? "#ff9184" : "#ffffff"
+                    readonly property color quiet: row.on ? "#44444f" : "#a3a3ae"
                     NavIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; width: 26; height: 26; name: row.it.k === "volume" && !row.it.on ? "mute" : menu.glyphs[row.it.k] || ""; color: plate.ink }
                     Column {
                         x: 64; width: parent.width - 64 - (row.two ? 172 : 20); anchors.verticalCenter: parent.verticalCenter; spacing: 0
@@ -138,8 +138,8 @@ Window {
                             model: 2
                             Rectangle {
                                 readonly property bool plus: index === 1
-                                width: 74; height: 44; radius: 10
-                                color: row.on ? (step.containsMouse ? "#2e0b0d1a" : "#170b0d1a") : (step.containsMouse ? "#38ffffff" : "#1cffffff")
+                                width: 74; height: 44; radius: 16
+                                color: row.on ? (step.containsMouse ? "#2e0a0a0e" : "#170a0a0e") : (step.containsMouse ? "#38ffffff" : "#1cffffff")
                                 Text { anchors.centerIn: parent; text: row.it.k === "volume" ? (parent.plus ? "+" : "−") : parent.plus ? hub.tr("лучше") : hub.tr("легче"); font.family: hub.face; font.pixelSize: row.it.k === "volume" ? 22 : 15; font.weight: Font.Bold; color: plate.ink }
                                 MouseArea { id: step; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: menu.read({ op: "menu-step", index: row.nr, on: parent.plus }) }
                             }
@@ -151,7 +151,7 @@ Window {
         Text {
             x: 12; topPadding: col.low ? 4 : 14
             text: menu.byPad ? menu.keys[0] + hub.tr(" — выбрать   ") + menu.keys[1] + hub.tr(" — назад в игру") : hub.tr("Enter — выбрать   F4 — назад в игру")
-            font.family: hub.face; font.pixelSize: 15; font.weight: Font.Medium; color: "#c9cddb"
+            font.family: hub.face; font.pixelSize: 15; font.weight: Font.Medium; color: "#c4c4cd"
         }
     }
 }

@@ -18,7 +18,7 @@ Loader {
             leftPadding: 14; rightPadding: 14; topPadding: 9; bottomPadding: 10
             text: tp.text
             contentItem: LabelText { width: Math.min(implicitWidth, 340); text: tip.text; font.pixelSize: 14; font.weight: Font.DemiBold; color: hub.solidInk; wrapMode: Text.Wrap; maximumLineCount: 5; lineHeight: 1.1 }
-            background: Rectangle { radius: 10; color: hub.solid }
+            background: Rectangle { radius: 14; color: hub.solid }
             implicitWidth: Math.min(contentItem.implicitWidth, 340) + 28
             Component.onCompleted: open()
         }

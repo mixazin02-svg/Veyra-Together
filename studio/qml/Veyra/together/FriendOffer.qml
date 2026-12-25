@@ -11,7 +11,7 @@ Column {
     spacing: 12
     LabelText {
         visible: !!hub.fr.incoming
-        width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 16; font.weight: Font.DemiBold; color: hub.mintInk
+        width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 16; font.weight: Font.DemiBold; color: hub.fine
         text: hub.tr("Вас добавляют в друзья: ") + "«" + (hub.fr.incoming || "") + "»"
     }
     Flow {
