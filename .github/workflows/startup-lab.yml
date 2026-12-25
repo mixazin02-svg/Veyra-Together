@@ -25,22 +25,19 @@ jobs:
       - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
         with:
           persist-credentials: false
-      - name: Fetch both packages
+      - name: Fetch the package
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          curl.exe -fsSL --retry 3 https://github.com/Likely7/Veyra-NRVideo/releases/download/v2.2.6/Veyra-2.2.6-NVIDIA-win64-portable.zip -o base.zip
-          if ((Get-FileHash base.zip).Hash -ne 'c156812e48bbdd155b4da801c8dd465f14c44db457271d008be034ae6bfef971') { throw 'Veyra checksum' }
           curl.exe -fsSL --retry 3 https://github.com/mixazin02-svg/Veyra-Together/releases/download/v17.0.0-alpha.1/Veyra-Together-17.0.0-Alpha-NVIDIA-win64-portable.zip -o full.zip
-          7z x -bso0 base.zip -obase -y
-          $root = (Get-ChildItem base -Filter Veyra.exe -Recurse | Select-Object -First 1).Directory.FullName
-          if ((Test-Path "$root/versions/2.2.6") -and !(Test-Path "$root/app")) { Move-Item "$root/versions/2.2.6" "$root/app" }
-          Move-Item $root plain
           7z x -bso0 full.zip -ofull -y
           Move-Item full/Veyra-Together together
-          Remove-Item base.zip,full.zip
-          python -c "import shutil; [shutil.copytree('together',v) for v in ('noshell','nodll')]"
-          python studio/lab/variant.py noshell shell
-          python studio/lab/variant.py nodll dll
+          Remove-Item full.zip
+          python -m pip install -q PySide6-Essentials==6.8.3
+          python -c "import shutil; [shutil.copytree('together',v,ignore=shutil.ignore_patterns('experimental','nvidia-vfg','Native6','vfg-dml','amd','intel')) for v in ('ready','late','tour','tour2')]"
+          python studio/lab/variant.py ready bytecode
+          python studio/lab/variant.py late bytecode async
+          python studio/lab/variant.py tour tour
+          python studio/lab/variant.py tour2 bytecode tour
       - name: Defender ${{ matrix.defender }}
         run: |
           if ('${{ matrix.defender }}' -eq 'on') {
@@ -53,5 +50,4 @@ jobs:
       - name: Measure
         run: |
           $env:PYTHONIOENCODING='utf8'
-          python studio/lab/calls.py (Resolve-Path together/app).Path
-          python studio/lab/startup.py lab plain=plain together=together noshell=noshell nodll=nodll
+          python studio/lab/startup.py lab together=together ready=ready ready+read=ready late=late tour=tour tour2=tour2
