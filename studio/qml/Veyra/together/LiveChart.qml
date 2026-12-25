@@ -13,7 +13,7 @@ Tile {
     // the second under the pointer, or -1
     readonly property int at: { if (!point.hovered || n < 2) return -1; const i = n - 60 + Math.floor((point.point.position.x) / grid.width * 60); return i < 0 || i >= n ? -1 : i }
     title: at < 0 ? hub.tr("Последняя минута") + ", " + one.t : hub.dec(points[at], one.d) + " " + (one.u || one.t)
-    aside: at < 0 ? (n > 1 ? hub.tr("от ") + hub.dec(Math.min.apply(null, points), one.d) + hub.tr(" до ") + hub.dec(Math.max.apply(null, points), one.d) + " " + one.u : hub.tr("собираю…")) : at === n - 1 ? hub.tr("сейчас") : (n - 1 - at) + hub.tr(" с назад")
+    aside: at < 0 && width < 430 ? "" : at < 0 ? (n > 1 ? hub.tr("от ") + hub.dec(Math.min.apply(null, points), one.d) + hub.tr(" до ") + hub.dec(Math.max.apply(null, points), one.d) + " " + one.u : hub.tr("собираю…")) : at === n - 1 ? hub.tr("сейчас") : (n - 1 - at) + hub.tr(" с назад")
     DotGrid {
         id: grid
         readonly property var span: {

@@ -722,7 +722,7 @@ Rectangle {
             y: 4
             spacing: hub.gap
             // what is left of the window for a picture page
-            function rest(item) { return scroll.height - body.y - item.y - hub.side }
+            function rest(item) { return Math.min(scroll.height - body.y - item.y - hub.side, Math.max(620, body.width * 0.72)) } // not taller than that on an upright screen
             Row {
                 visible: hub.section === "play" && (hub.guesting || hub.owning) && !hub.sessionUp && !hub.summaryUp
                 Layout.fillWidth: true

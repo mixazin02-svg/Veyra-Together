@@ -16,7 +16,7 @@ Item {
         onTargetChanged: if (target && interactive) contentX = Math.max(0, Math.min(target.x - 30, contentWidth - width))
         Row {
             id: line
-            spacing: 8
+            spacing: hub.slim ? 6 : 8
             Repeater {
                 id: rep
                 model: st.pages
@@ -25,7 +25,7 @@ Item {
                     objectName: "nav-" + modelData.k
                     readonly property bool on: hub.section === modelData.k
                     readonly property bool marked: hub.sectionMark(modelData.k)
-                    height: 44; width: name.implicitWidth + 40
+                    height: 44; width: name.implicitWidth + (hub.slim ? 28 : 40)
                     hoverEnabled: true
                     Accessible.name: hub.tr(modelData.t)
                     onClicked: hub.go(modelData.k)

@@ -3,10 +3,11 @@ package main
 
 // 18.0: the colours of a game. Around the picture the guest sees a wall of dots
 // that takes its colours from the last game with this friend (DotHalo, Dots.cpp).
-// They come from a small frame of the video that is being sent or received
-// anyway: a keyframe now and then, decoded once by the packed ffmpeg.exe. It
+// They come from a small frame of the video that is being received anyway: a
+// keyframe now and then, decoded once by the packed ffmpeg.exe. It
 // stays on this PC, beside the friends list, and goes away with the friend or
-// with the setting. In 17.0 the same frame lay behind every page, in full size.
+// with the setting. In 17.0 the same frame lay behind every page, in full size,
+// and the owner took one too.
 
 import (
 	"bytes"
@@ -47,7 +48,7 @@ type coverTaker struct {
 var covers coverTaker
 
 const (
-	coverFirst = 75 * time.Second // the menus and the loading are over by then
+	coverFirst = 25 * time.Second // whichever game it is today: until then the dots have the colours of the last one
 	coverEvery = 3 * time.Minute
 	coverMost  = 12 // the first half hour: enough to choose from
 )

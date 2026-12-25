@@ -22,7 +22,8 @@ ColumnLayout {
             id: bar
             objectName: "callBar"
             Layout.fillWidth: true
-            Layout.preferredHeight: 106; clip: true
+            Layout.preferredHeight: slim ? 158 : 106; clip: true
+            readonly property bool slim: cb.width < 720 // the buttons go under the words
             visible: !cb.staged
             readonly property bool host: modelData.kind === "host"
             opacity: 0
@@ -36,11 +37,14 @@ ColumnLayout {
                 NumberAnimation { target: bar; property: "opacity"; to: 1; duration: 220 }
                 NumberAnimation { target: drop; property: "y"; to: 0; duration: 320; easing.type: Easing.OutCubic }
             }
-            Wave { anchors.fill: parent; who: modelData.id; lively: true; pitch: 9; glow: 0.5; upTo: 0.5 }
-            RowLayout {
-                anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 24; spacing: 18
-                Sign { visible: cb.width > 620; size: 66; f: hub.friendById(modelData.id) || modelData }
+            Wave { anchors.fill: parent; who: modelData.id; lively: true; pitch: 9; glow: 0.6; upTo: bar.slim ? 1 : 0.6; hole: Qt.rect(said.x - 10, -20, Math.min(said.width, 460), bar.height + 40); soft: 60 }
+            GridLayout {
+                id: row
+                anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 24; anchors.topMargin: bar.slim ? 18 : 0; anchors.bottomMargin: bar.slim ? 16 : 0
+                columnSpacing: 18; rowSpacing: 12; columns: bar.slim ? 2 : 3
+                Sign { size: bar.slim ? 48 : 66; f: hub.friendById(modelData.id) || modelData }
                 Column {
+                    id: said
                     Layout.fillWidth: true
                     spacing: 3
                     HeadText {
@@ -52,14 +56,16 @@ ColumnLayout {
                         text: bar.host ? hub.tr("Игра уже идёт, вас ждут.") : hub.tr("Друг ждёт, когда вы покажете свою игру.")
                     }
                 }
-                Btn {
-                    objectName: bar.host ? "callJoin" : "callShow"
-                    live: true; implicitHeight: 54
-                    glyph: bar.host ? "pad" : "phone"
-                    text: bar.host ? hub.tr("Подключиться") : hub.tr("Позвать")
-                    onClicked: bar.host ? hub.friendJoin(modelData.id) : hub.friendShow(modelData.id)
+                Row {
+                    spacing: 8; Layout.columnSpan: bar.slim ? 2 : 1
+                    Btn {
+                        objectName: bar.host ? "callJoin" : "callShow"
+                        live: true; implicitHeight: bar.slim ? 48 : 54
+                        text: bar.host ? hub.tr("Подключиться") : hub.tr("Позвать")
+                        onClicked: bar.host ? hub.friendJoin(modelData.id) : hub.friendShow(modelData.id)
+                    }
+                    Btn { implicitHeight: bar.slim ? 48 : 54; text: hub.tr("Позже"); onClicked: hub.frCall({ op: "friend-hide", id: modelData.id }) }
                 }
-                Btn { flat: true; implicitHeight: 54; text: hub.tr("Позже"); onClicked: hub.frCall({ op: "friend-hide", id: modelData.id }) }
             }
         }
     }

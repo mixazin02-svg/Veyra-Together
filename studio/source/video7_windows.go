@@ -357,7 +357,6 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 						}
 						total.Add(uint64(len(data)))
 						frames.Add(1)
-						covers.offer(r.Codec, data) // 17.0 (cover.go)
 						return nil
 					}, stamp.set)
 					es.Close()
@@ -449,7 +448,6 @@ func (b *bridge) serveRTP(ctx context.Context, r vidRequest, in <-chan vidReques
 				}
 				total.Add(uint64(len(data)))
 				frames.Add(1)
-				covers.offer(r.Codec, data)
 				return nil
 			}
 			var err error

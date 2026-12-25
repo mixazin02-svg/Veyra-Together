@@ -83,7 +83,7 @@ Window {
         spacing: 6
         Column {
             x: 12; width: parent.width - 24; bottomPadding: col.low ? 10 : 22; spacing: 4
-            Text { width: parent.width; elide: Text.ElideRight; text: hub.armedNow ? hub.tr("Играете вы") : hub.plays(hub.partner); font.family: hub.face; font.pixelSize: col.low ? 32 : 44; font.weight: Font.Bold; font.letterSpacing: col.low ? -0.9 : -1.3; color: "#ffffff" }
+            DotTitle { room: parent.width; most: col.low ? 48 : 66; least: 30; text: hub.armedNow ? hub.tr("Играете вы") : hub.plays(hub.partner); color: "#ffffff" }
             Text {
                 readonly property bool fine: hub.verdictSide(hub.gs.verdict) === "fine"
                 width: parent.width; elide: Text.ElideRight; visible: text !== ""; font.family: hub.face; font.pixelSize: 16; font.weight: Font.Medium; color: fine ? "#c4c4cd" : "#ffc24d"
