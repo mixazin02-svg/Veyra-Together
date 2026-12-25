@@ -38,8 +38,7 @@ jobs:
           7z x -bso0 full.zip -ofull -y
           Move-Item full/Veyra-Together together
           Remove-Item base.zip,full.zip
-          foreach ($v in 'noshell','nodll') { cmd /c "robocopy together $v /E /NFL /NDL /NJH /NJS /NP >nul"; if ($LASTEXITCODE -ge 8) { throw 'copy' } }
-          $global:LASTEXITCODE=0
+          python -c "import shutil; [shutil.copytree('together',v) for v in ('noshell','nodll')]"
           python studio/lab/variant.py noshell shell
           python studio/lab/variant.py nodll dll
       - name: Defender ${{ matrix.defender }}
@@ -54,4 +53,5 @@ jobs:
       - name: Measure
         run: |
           $env:PYTHONIOENCODING='utf8'
+          python studio/lab/calls.py (Resolve-Path together/app).Path
           python studio/lab/startup.py lab plain=plain together=together noshell=noshell nodll=nodll
