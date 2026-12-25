@@ -36,7 +36,7 @@ const (
 
 // homeRouter finds the router of the connection Windows prefers: a real card
 // with an IPv4 gateway. A VPN's card is no way to the router.
-func homeRouter() (ip [4]byte, via string, ok bool) {
+func homeRouter(skip func(name string) bool) (ip [4]byte, via string, ok bool) {
 	size := uint32(16 << 10)
 	var buf []byte
 	for range 4 {
@@ -58,7 +58,7 @@ func homeRouter() (ip [4]byte, via string, ok bool) {
 		if a.OperStatus != windows.IfOperStatusUp || (a.IfType != ifCable && a.IfType != ifWifi) || a.Ipv4Metric >= best {
 			continue
 		}
-		if madeUp(windows.UTF16PtrToString(a.Description)) {
+		if skip(windows.UTF16PtrToString(a.Description)) {
 			continue
 		}
 		for g := a.FirstGatewayAddress; g != nil; g = g.Next {
@@ -116,7 +116,7 @@ func homeRun(ctx context.Context, link *homeLink) {
 	for {
 		if time.Since(looked) > 30*time.Second { // another network, a cable plugged in
 			looked = time.Now()
-			now, by, ok := homeRouter()
+			now, by, ok := homeRouter(madeUp)
 			if !ok {
 				by = ""
 			}

@@ -25,7 +25,13 @@ func TestHomeLinkWindows(t *testing.T) {
 	if took := time.Since(from); took > 2*time.Second {
 		t.Fatal("waited", took)
 	}
-	ip, via, ok := homeRouter()
+	// GitHub's machines have a virtual card only: looked up here, never in a game
+	if ip, via, ok := homeRouter(func(string) bool { return false }); !ok || via == "" || ip == [4]byte{} {
+		t.Error("no router among all the cards", ip, via, ok)
+	} else {
+		t.Log("any router: over", via, "answers in", askRouter(h, ip), "ms")
+	}
+	ip, via, ok := homeRouter(madeUp)
 	t.Log("router", ip, via, ok)
 	if ok && (via == "" || ip == [4]byte{}) {
 		t.Fatal("half a router")
