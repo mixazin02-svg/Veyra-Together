@@ -11,7 +11,25 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR tail,int) {
     if(!n || n>=32768) return 1;
     auto root=std::filesystem::path(path).parent_path();
     auto launcher=root/L"VeyraPortable.exe";
-    std::wstring cmd=L"\""+launcher.wstring()+L"\" "+tail;
+    std::wstring args=tail;
+    // 16.3: "--after 1234", a restart (Plugin.cpp): first let the Veyra that asked for it
+    // go. It may be finishing a recording, so after 30 seconds it is left alone, not ended.
+    if(args.rfind(L"--after ",0)==0) {
+        wchar_t* rest=nullptr;
+        const DWORD pid=wcstoul(args.c_str()+8,&rest,10);
+        if(HANDLE old=pid?OpenProcess(SYNCHRONIZE,FALSE,pid):nullptr) {
+            WaitForSingleObject(old,30000);
+            CloseHandle(old);
+        }
+        while(*rest==L' ') ++rest;
+        args=std::wstring(rest);
+        // what the first start chose is inherited; the choice may be another one now
+        if(GetEnvironmentVariableW(L"VEYRA_TOGETHER_DRAW",nullptr,0)) {
+            SetEnvironmentVariableW(L"QT_QUICK_BACKEND",nullptr);
+            SetEnvironmentVariableW(L"VEYRA_UI_RHI",nullptr);
+        }
+    }
+    std::wstring cmd=L"\""+launcher.wstring()+L"\" "+args;
     std::string mode;
     n=GetEnvironmentVariableW(L"LOCALAPPDATA",path,32768);
     if(n && n<32768) {
@@ -21,6 +39,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR tail,int) {
     }
     // Only affect this launch and its descendants. No system configuration changes.
     if(!GetEnvironmentVariableW(L"QT_QUICK_BACKEND",nullptr,0)) {
+        SetEnvironmentVariableW(L"VEYRA_TOGETHER_DRAW",L"1");
         if(mode=="software") {
             SetEnvironmentVariableW(L"VEYRA_UI_RHI",nullptr);
             SetEnvironmentVariableW(L"QT_QUICK_BACKEND",L"software");

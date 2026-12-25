@@ -29,4 +29,15 @@ try {
         if ($child.ExitCode -ne 0) { throw "Renderer test failed for $mode" }
         Write-Host "UI backend PASS $mode"
     }
-} finally { $env:LOCALAPPDATA=$prior }
+    # 16.3: a restart waits for the old Veyra, drops "--after" and does not keep its renderer
+    $env:VEYRA_TOGETHER_DRAW='1'; $env:QT_QUICK_BACKEND='software'
+    $old=Start-Process -FilePath ping.exe -ArgumentList '-n 5 127.0.0.1' -WindowStyle Hidden -PassThru
+    $child=Start-Process -FilePath "$PWD/backend-check/Veyra.exe" -ArgumentList "--after $($old.Id) d3d11 `"argument with spaces`"" -Wait -PassThru
+    if ($child.ExitCode -ne 0) { throw 'Restart test failed: renderer or arguments' }
+    if (-not $old.HasExited) { throw 'Restart test failed: did not wait for the old process' }
+    # a process that is gone already must not hold the start
+    $clock=[System.Diagnostics.Stopwatch]::StartNew()
+    $child=Start-Process -FilePath "$PWD/backend-check/Veyra.exe" -ArgumentList "--after $($old.Id) d3d11 `"argument with spaces`"" -Wait -PassThru
+    if ($child.ExitCode -ne 0 -or $clock.Elapsed.TotalSeconds -gt 10) { throw 'Restart test failed: old process gone' }
+    Write-Host 'Restart PASS'
+} finally { $env:LOCALAPPDATA=$prior; $env:VEYRA_TOGETHER_DRAW=$null; $env:QT_QUICK_BACKEND=$null }

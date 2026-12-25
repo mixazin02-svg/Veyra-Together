@@ -27,7 +27,7 @@ Column {
     property real shown: 0
     property int chars: 0
     property bool primed: false
-    Behavior on shown { enabled: hub.motion && st.primed; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+    Behavior on shown { enabled: hub.rolling && st.visible && st.primed; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
     NumberAnimation { id: typing; target: st; property: "chars"; from: 0; to: st.value.length; duration: 75 * st.value.length }
     onPartsChanged: if (parts) shown = parts.n
     onValueChanged: if (reveal && primed && hub.motion) typing.restart(); else chars = value.length

@@ -23,7 +23,7 @@ Row {
             Column {
                 visible: cell.digit
                 y: cell.digit ? -parseInt(cell.ch) * rt.height : 0
-                Behavior on y { enabled: hub.motion && cell.digit; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+                Behavior on y { enabled: hub.rolling && rt.visible && cell.digit; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
                 Repeater {
                     model: cell.digit ? 10 : 0
                     Text { width: cell.width; height: rt.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: index; color: rt.color; font: wide.font }

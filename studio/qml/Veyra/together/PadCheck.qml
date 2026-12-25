@@ -10,7 +10,7 @@ Column {
     property bool large: false // the page of the gamepad: big words in the middle
     property bool chips: true // offer the choice of the drawing
     property bool remote: false // the owner: what reached this PC from the friend
-    readonly property var entry: remote ? (hub.padRemote.ageMs >= 0 ? hub.padRemote : null) : hub.localPad
+    readonly property var entry: !visible ? null : remote ? (hub.padRemote.ageMs >= 0 ? hub.padRemote : null) : hub.localPad
     readonly property string model: hub.padModel !== "auto" ? hub.padModel : remote ? "series" : hub.autoModel(entry)
     readonly property bool fresh: !remote || (hub.padRemote.ageMs >= 0 && hub.padRemote.ageMs < 1500)
     readonly property bool pressed: !!entry && (entry.b !== 0 || entry.ax.some(a => Math.abs(a) > 0.3) || entry.lt > 0.1 || entry.rt > 0.1)

@@ -50,14 +50,36 @@ Rectangle {
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "16.2.0 α"
+    readonly property string versionText: "16.3.0 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
+    // 16.3: and not during a game at all: Veyra draws its screens with the
+    // processor by default, and the game, the encoder and the decoder need it.
     // "Меньше анимаций" (view.json, assist.go viewMotion) turns all of it off.
     property bool lessMotion: false
     readonly property bool motion: !lessMotion
-    readonly property bool ambient: motion && visible && !watching
+    readonly property bool ambient: motion && visible && !watching && !liveNow && !wholeWindow
+    // At a Windows scale of 125 or 150 % Qt's software renderer paints the whole
+    // window for any change, however small: a dot that moves costs a full picture
+    readonly property bool wholeWindow: GraphicsInfo.api === GraphicsInfo.Software && Math.abs(Screen.devicePixelRatio - Math.round(Screen.devicePixelRatio)) > 0.01
+    // how smooth it is on this PC, for the report (screenwatch.go): what draws
+    // the window, and every time this timer came late
+    readonly property string drawnBy: GraphicsInfo.api === GraphicsInfo.Software ? "software" : GraphicsInfo.api === GraphicsInfo.Direct3D11 ? "d3d11" : GraphicsInfo.api === GraphicsInfo.Direct3D12 ? "d3d12" : "other"
+    Timer {
+        property double last: 0
+        property string told: ""
+        interval: 250; repeat: true; running: hub.visible && hub.nativeGuest
+        onRunningChanged: last = 0
+        onTriggered: {
+            const now = Date.now(), late = last ? now - last - interval : 0, view = Math.round(hub.width) + "x" + Math.round(hub.height) + " at " + Screen.devicePixelRatio.toFixed(2)
+            last = now
+            if (late >= 120 || told !== view) try { vyView.guest(JSON.stringify({ op: "ui", draw: drawnBy, window: view, stall: Math.round(late) })) } catch (e) {}
+            told = view
+        }
+    }
+    // numbers that roll to the new value: the ping changes all the time in a game
+    readonly property bool rolling: ambient
     function loadMotion(code) {
         if (!nativeGuest) return
         try { lessMotion = JSON.parse(vyView.guest(JSON.stringify({ op: "motion", code: code || "" }))).less === true } catch (e) {}
@@ -186,7 +208,7 @@ Rectangle {
             cmd.codec = ownCodec
             if (cmd.source === "frame" && !hasEngineStream()) frameCam()
         }
-        try { ow = JSON.parse(vyView.guest(JSON.stringify(cmd))) } catch (e) {}
+        try { const v = news("ow", vyView.guest(JSON.stringify(cmd))); if (v) ow = v } catch (e) {}
     }
     property bool camAsked: false
     onOwChanged: {
@@ -281,6 +303,16 @@ Rectangle {
     property bool gpuPlayback: true
     property bool compact: false
     property bool gameHud: false
+    // 16.3: the answers come several times a second, and most of them say what
+    // the last one said. Every new object makes all the screens think again, so
+    // the same words are passed over.
+    property var said: ({})
+    function news(what, text) {
+        if (said[what] === text) return null
+        const v = JSON.parse(text)
+        said[what] = text
+        return v
+    }
     function studioAction(cmd) {
         if (!nativeGuest) return ({})
         try { return JSON.parse(vyView.guest(JSON.stringify(cmd))) || ({}) } catch(e) { return ({}) }
@@ -288,14 +320,14 @@ Rectangle {
     function guestCall(cmd) {
         if (cmd.op === "start" || cmd.op === "friend-join") cmd.gpu = gpuPlayback
         if (!nativeGuest) return
-        try { gs = JSON.parse(vyView.guest(JSON.stringify(cmd))) } catch (e) {}
+        try { const v = news("gs", vyView.guest(JSON.stringify(cmd))); if (v) gs = v } catch (e) {}
     }
     // 10.7: friends (friends.go): added once during a session, then one button, no code
     property var fr: ({ me: "", list: [], live: false })
     property bool frLoaded: false // 11.2: the list was read once (FriendsList animates later arrivals)
     function frCall(cmd) {
         if (!nativeGuest) return
-        try { fr = JSON.parse(vyView.guest(JSON.stringify(cmd))); frLoaded = true } catch (e) {}
+        try { const v = news("fr", vyView.guest(JSON.stringify(cmd))); if (v) fr = v; frLoaded = true } catch (e) {}
     }
     // 11.3: copy a short text (the friend code)
     TextEdit { id: clipShell; visible: false }
@@ -368,7 +400,7 @@ Rectangle {
     property var bell: ({ can: false, mode: "", auto: false, up: false, error: "" })
     function bellCall(cmd) {
         if (!nativeGuest) return
-        try { bell = JSON.parse(vyView.guest(JSON.stringify(cmd))) } catch (e) {}
+        try { const v = news("bell", vyView.guest(JSON.stringify(cmd))); if (v) bell = v } catch (e) {}
     }
     Timer {
         interval: 1500; repeat: true; triggeredOnStart: true
@@ -443,17 +475,30 @@ Rectangle {
         if (!nativeGuest) return null
         try { return JSON.parse(vyView.guest(JSON.stringify({ op: op }))) } catch (e) { return null }
     }
+    // 16.3: a gamepad at rest is looked at just as often, but the screen hears of
+    // it twice a second: enough for "held too long" and for the drift
+    property var padSaid: ({})
+    function padLook(what, op) {
+        if (!nativeGuest) return
+        try {
+            const text = vyView.guest(JSON.stringify({ op: op })), was = padSaid[what], now = Date.now()
+            if (was && was.text === text && now - was.at < 500) return
+            const v = JSON.parse(text)
+            padSaid[what] = { text: text, at: now }
+            if (v) hub[what] = v
+        } catch (e) {}
+    }
     readonly property bool padLocalOn: visible && !watching && ((section === "play" && guesting) || section === "pad")
     readonly property bool padRemoteOn: visible && owning && ownPadShow && ["live", "starting", "resuming"].indexOf(ow.phase) >= 0
     Timer {
-        interval: 33; repeat: true; triggeredOnStart: true
+        interval: hub.liveNow ? 66 : 33; repeat: true; triggeredOnStart: true
         running: hub.padLocalOn
-        onTriggered: { const v = hub.padRead("pad-view"); if (v) hub.padLocal = v }
+        onTriggered: hub.padLook("padLocal", "pad-view")
     }
     Timer {
-        interval: 33; repeat: true; triggeredOnStart: true
+        interval: 66; repeat: true; triggeredOnStart: true
         running: hub.padRemoteOn
-        onTriggered: { const v = hub.padRead("owner-pad"); if (v) hub.padRemote = v }
+        onTriggered: hub.padLook("padRemote", "owner-pad")
     }
     Timer { interval: 1500; repeat: true; running: hub.visible && hub.section === "devices" && !hub.guesting; onTriggered: hub.guestCall({ op: "pads" }) }
     readonly property bool guestLive: ["connecting", "reply", "check", "waiting", "playing", "resuming"].indexOf(gs.phase) >= 0
@@ -543,6 +588,7 @@ Rectangle {
     Paper { anchors.fill: parent }
     Flickable {
         id: scroll
+        visible: !hub.watching // 16.3: the video covers all of it
         anchors.fill: parent
         contentWidth: width
         contentHeight: Math.max(height, body.y + body.implicitHeight + hub.dockH + 12)
@@ -615,16 +661,16 @@ Rectangle {
                 AddFriend { visible: hub.nativeGuest && !parent.known; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop }
                 CheckCard { brief: true; Layout.columnSpan: parent.known ? parent.columns : 1; visible: !parent.calm || hub.chk.running || hub.checkAsked; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; Layout.maximumWidth: parent.calm ? 620 : 10000 }
             }
-            FriendsPage { visible: hub.nativeGuest && hub.section === "friends"; Layout.fillWidth: true }
-            GuestPanel { visible: hub.section === "play" && hub.guesting; Layout.fillWidth: true }
-            OwnerPanel { visible: hub.section === "play" && hub.owning; Layout.fillWidth: true }
-            PadPage { visible: hub.section === "pad"; Layout.fillWidth: true }
-            DevicesPage { visible: hub.section === "devices"; Layout.fillWidth: true }
-            VideoPage { visible: hub.section === "video"; Layout.fillWidth: true }
-            NetPage { visible: hub.section === "net"; Layout.fillWidth: true }
-            DiagPage { visible: hub.section === "diag"; Layout.fillWidth: true }
-            TogetherScreens.SettingsPage { visible: hub.section === "settings"; Layout.fillWidth: true }
-            UpdatesPage { visible: hub.section === "updates"; Layout.fillWidth: true }
+            Later { on: hub.nativeGuest && hub.section === "friends"; sourceComponent: Component { FriendsPage { } } }
+            Later { on: hub.section === "play" && hub.guesting; sourceComponent: Component { GuestPanel { } } }
+            Later { on: hub.section === "play" && hub.owning; sourceComponent: Component { OwnerPanel { } } }
+            Later { on: hub.section === "pad"; sourceComponent: Component { PadPage { } } }
+            Later { on: hub.section === "devices"; sourceComponent: Component { DevicesPage { } } }
+            Later { on: hub.section === "video"; sourceComponent: Component { VideoPage { } } }
+            Later { on: hub.section === "net"; sourceComponent: Component { NetPage { } } }
+            Later { on: hub.section === "diag"; sourceComponent: Component { DiagPage { } } }
+            Later { on: hub.section === "settings"; sourceComponent: Component { TogetherScreens.SettingsPage { } } }
+            Later { on: hub.section === "updates"; sourceComponent: Component { UpdatesPage { } } }
         }
     }
     MenuDock { id: side; visible: hub.dockH > 0; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } }

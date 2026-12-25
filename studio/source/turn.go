@@ -94,10 +94,35 @@ func loadTurn() (turnConfig, bool) {
 	return t, err == nil
 }
 
+// turnLabel is for the screens, which ask three times a second during a
+// session: the file is read once in five seconds (16.3).
+func turnLabel() string {
+	turnMu.Lock()
+	text, fresh := turnShown.text, time.Since(turnShown.at) < 5*time.Second
+	turnMu.Unlock()
+	if fresh {
+		return text
+	}
+	text = ""
+	if t, ok := loadTurn(); ok {
+		text = t.label()
+	}
+	turnMu.Lock()
+	turnShown.text, turnShown.at = text, time.Now()
+	turnMu.Unlock()
+	return text
+}
+
+var turnShown struct { // under turnMu
+	text string
+	at   time.Time
+}
+
 // saveTurn stores new settings; an empty kind forgets them.
 func saveTurn(t turnConfig) error {
 	turnMu.Lock()
 	defer turnMu.Unlock()
+	turnShown.at = time.Time{}
 	p, err := turnFile()
 	if err != nil {
 		return errors.New("Не удалось сохранить настройки TURN.")

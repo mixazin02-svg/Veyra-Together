@@ -171,6 +171,10 @@ func (g *nativeGuest) command(raw []byte) []byte {
 	if len(raw) > 0 && json.Unmarshal(raw, &c) != nil {
 		c.Op = "state"
 	}
+	if c.Op == "ui" {
+		return screens.command(raw) // 16.3: how smooth the screens are (screenwatch.go)
+	}
+	defer func(op string, at time.Time) { screens.took(op, time.Since(at)) }(c.Op, time.Now())
 	if strings.HasPrefix(c.Op, "owner-") {
 		return hostNative.command(raw) // 10.2: the native owner (owner.go)
 	}

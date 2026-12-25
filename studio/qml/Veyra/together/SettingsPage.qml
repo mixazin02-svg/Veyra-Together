@@ -81,6 +81,8 @@ ColumnLayout {
         note: failed ? (hub.en ? "Could not save setting" : "Не удалось сохранить настройку")
             : (hub.en ? "Active UI · " : "Интерфейс сейчас · ") + displayMode(currentMode)
             + (currentMode === nextMode ? ". " : (hub.en ? ". Restart Veyra.exe to apply the choice. " : ". Полностью закройте Veyra и заново запустите Veyra.exe. "))
+            + (hub.wholeWindow ? (hub.en ? "At this Windows scale the 2D mode paints the whole window for every change: DirectX is lighter for the processor. "
+                                         : "При таком масштабе Windows режим 2D перерисовывает всё окно при каждом изменении: DirectX легче для процессора. ") : "")
             + (hub.en ? "DirectX 11 is the default. Video, NR and FG are independent. If overlays cause issues, choose 2D."
                       : "По умолчанию используется DirectX 11. Выбор не влияет на видео, NR и FG. При проблемах с оверлеями выберите 2D.")
         Choice {

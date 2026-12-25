@@ -128,7 +128,7 @@ Item {
     readonly property real cycle: Math.max(600, total / pace * 1000)
     readonly property int many: Math.max(2, Math.min(7, Math.round(total / 190)))
     Repeater {
-        model: cb.flow && cb.p >= 1 && hub.motion ? cb.many : 0
+        model: cb.flow && cb.p >= 1 && hub.ambient ? cb.many : 0 // 16.3: none during a game, they would stand still
         Rectangle {
             id: drop
             readonly property bool turn: cb.flow < 0 || cb.flow === 2 && index % 2 === 1

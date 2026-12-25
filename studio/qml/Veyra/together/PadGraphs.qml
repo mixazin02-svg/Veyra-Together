@@ -11,11 +11,12 @@ import ".."
 Column {
     id: pg
     objectName: "padGraphs"
-    property var pad: hub.localPad
+    property var pad: visible ? hub.localPad : null
     readonly property int keep: 120 // ~4 s at 30 updates a second
     property var hist: []           // [lx, ly, rx, ry, lt, rt] per sample
     property var range: [[], []]    // per stick: furthest reach in 32 sectors
     property int tick: 0
+    property double drawn: 0
     readonly property color c1: hub.light ? "#257de0" : "#338ced"
     readonly property color c2: hub.light ? "#f47230" : "#e76624"
     spacing: 18
@@ -33,6 +34,10 @@ Column {
             if (!(r[j][s] >= m)) r[j][s] = m
         }
         range = r
+        // 16.3: a chart is painted by the processor; ten times a second reads the same
+        const now = Date.now()
+        if (now - drawn < 95) return
+        drawn = now
         tick++
     }
     function reach(j) {

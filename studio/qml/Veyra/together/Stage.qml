@@ -8,6 +8,10 @@ Rectangle {
     id: stage
     property alias area: videoArea
     visible: hub.watching
+    // 16.3: only while no frame has come. The video lies over all this in a
+    // window of its own, and Qt went on painting the pulse under it, sixty
+    // times a second for the whole game, with the processor.
+    readonly property bool waiting: visible && !hub.gs.frames
     anchors.fill: parent
     color: "#050508"
     Item {
@@ -19,7 +23,7 @@ Rectangle {
         onHeightChanged: Qt.callLater(hub.sendView)
         // the picture is on its way: the wire from the edge feels for the friend's socket
         Cable {
-            visible: stage.visible
+            visible: stage.waiting
             y: wait.y - 40; width: parent.width / 2; height: 300 // not the whole screen: it is painted while the video starts
             readonly property real m: 100
             thick: 22; edge: "#050508"; pin: "#d9d6cd"; shaded: false; a: hub.wireA; b: hub.wireB; kind: hub.kinOf(hub.partner).kind
@@ -27,7 +31,7 @@ Rectangle {
             out: feel
             property real feel: 1
             SequentialAnimation on feel {
-                running: stage.visible && hub.motion && !hub.gs.frames; loops: Animation.Infinite
+                running: stage.waiting && hub.motion; loops: Animation.Infinite
                 NumberAnimation { to: 0.3; duration: 420; easing.type: Easing.InOutQuad }
                 NumberAnimation { to: 1; duration: 520; easing.type: Easing.InOutQuad }
                 PauseAnimation { duration: 900 }
@@ -35,9 +39,10 @@ Rectangle {
         }
         Column {
             id: wait
+            visible: stage.waiting
             anchors.centerIn: parent; spacing: 20
-            Socket { anchors.horizontalCenter: parent.horizontalCenter; size: 120; name: hub.partner; unknown: !hub.partner; ring: stage.visible; edge: "#f6f3ea"; back: "#050508" }
-            Spinner { anchors.horizontalCenter: parent.horizontalCenter; on: stage.visible; size: 44; color: "#ffffff" }
+            Socket { anchors.horizontalCenter: parent.horizontalCenter; size: 120; name: hub.partner; unknown: !hub.partner; ring: stage.waiting; edge: "#f6f3ea"; back: "#050508" }
+            Spinner { anchors.horizontalCenter: parent.horizontalCenter; on: stage.waiting; size: 44; color: "#ffffff" }
             LabelText { anchors.horizontalCenter: parent.horizontalCenter; text: hub.tr("ждём кадры"); color: "#d9d8e2"; font.pixelSize: 18; font.weight: Font.Medium }
         }
     }

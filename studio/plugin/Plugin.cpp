@@ -74,15 +74,16 @@ public:
         return f.open(QIODevice::WriteOnly) && f.write(bytes)==bytes.size() && f.commit();
     }
     Q_INVOKABLE QString guest(const QString& json) { return veyra::link::guestCall(json); }
-    // 10.2: restart Veyra after a one-click update. A hidden cmd waits ~2 s
-    // for this process to exit, then starts Veyra.exe from the same folder.
+    // 10.2: restart Veyra after a one-click update. 16.3: Veyra.exe itself waits
+    // until this process is gone (StartTogether.cpp). Before, it was started two
+    // seconds later; closing takes three and more, so two Veyras lived at once.
     Q_INVOKABLE bool restart() {
         const QString exe=QDir::cleanPath(QCoreApplication::applicationDirPath()+QStringLiteral("/../Veyra.exe"));
         if (!QFileInfo(exe).isFile()) return false;
         QProcess p;
-        p.setProgram(QStringLiteral("cmd.exe"));
-        p.setNativeArguments(QStringLiteral("/c ping -n 3 127.0.0.1 >nul & start \"\" \"%1\"").arg(QDir::toNativeSeparators(exe)));
-        p.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* a){ a->flags|=CREATE_NO_WINDOW; });
+        p.setProgram(exe);
+        p.setArguments({QStringLiteral("--after"),QString::number(QCoreApplication::applicationPid())});
+        p.setWorkingDirectory(QFileInfo(exe).absolutePath());
         if (!p.startDetached()) return false;
         QTimer::singleShot(250,qApp,&QCoreApplication::quit);
         return true;

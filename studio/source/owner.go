@@ -264,10 +264,7 @@ func (o *nativeOwner) command(raw []byte) []byte {
 	o.st.Available = nativeRTPAvailable || ownerVideo != nil
 	o.st.Hear = ownerHear.Load()
 	o.st.Mute = [...]string{"", "ok", "fail"}[ownerMute.Load()%3]
-	o.st.Turn = ""
-	if t, ok := loadTurn(); ok {
-		o.st.Turn = t.label()
-	}
+	o.st.Turn = turnLabel()
 	if b := current; b != nil {
 		b.Lock()
 		o.st.Xbox = b.status()
