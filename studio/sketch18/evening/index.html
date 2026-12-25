@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Вечер вдвоём</title>
+<meta name="claude:search" content="Кликабельный набросок нового вида программы Veyra Together. Одна тёмная комната: большой экран с игрой, диван и два человека со спины. Можно выбрать друга, позвать его, передать геймпад, посмотреть друзей, геймпад и настройки. Прототип интерфейса, UI mockup.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--ac:#ffe3bd;--on:#23140a;--li:#ff9a52}
+*{box-sizing:border-box;min-width:0;margin:0}
+body{background:#030305;color:#fff;font:500 16px/1.3 Onest,system-ui,sans-serif;overflow:hidden;height:100vh;height:100dvh}
+#st{position:absolute;left:0;top:0;width:1440px;height:810px;overflow:hidden;background:#060509;transform-origin:0 0;user-select:none}
+#hint{display:none;position:absolute;left:20px;right:20px;color:#9a97a5}
+#st *{white-space:nowrap}
+#st div,#st span.a,#st button,#st img{position:absolute}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.ly{left:0;top:0;width:1440px;height:810px;transform-origin:0 0;transition:transform .9s cubic-bezier(.3,.8,.2,1),opacity .6s,filter .6s}
+.ly img{left:0;top:0;width:1440px;height:810px;transition:opacity .6s,filter .5s,transform .8s cubic-bezier(.3,.8,.2,1)}
+.pg{left:0;top:0;width:1440px;height:810px;opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s;pointer-events:none}
+.pg.on{opacity:1;visibility:visible;transition:opacity .45s .25s,visibility 0s}
+.pg button,.pg .in{pointer-events:auto}
+#mn button{top:14px;height:44px;color:rgba(255,255,255,.62)}#mn button.on,#mn button:hover{color:#fff}
+.q{color:rgba(255,255,255,.62)}
+.bt{height:58px;border-radius:29px;font-size:19px;font-weight:600;background:rgba(255,255,255,.13);transition:background .4s,color .4s,transform .15s}
+.bt:hover{background:rgba(255,255,255,.2)}.bt:active{transform:scale(.98)}.bt.pr{background:var(--ac);color:var(--on)}.bt:disabled{opacity:.45;cursor:default}
+.fr{left:48px;width:140px;height:112px;text-align:left}.fr i{position:absolute;left:0;top:0;width:140px;height:82px;border-radius:5px;border:4px solid #0a080d;background:#0a080d center/cover;box-shadow:0 10px 22px rgba(0,0,0,.6);transition:border-color .3s,transform .2s}.fr:hover i{transform:translateY(-3px)}.fr.on i{border-color:var(--ac)}.fr b{position:absolute;left:2px;top:88px;font-weight:600}.fr.off b{color:rgba(255,255,255,.6)}
+.big{right:44px;font-size:36px;font-weight:600;letter-spacing:-.03em;line-height:1}.sm{right:44px;font-size:15px;color:rgba(255,255,255,.66)}
+.nm{font-size:24px;font-weight:600}
+.tl{top:68px;width:326px;height:530px;border-radius:14px;overflow:hidden;transition:transform .3s}.tl img{left:0;top:0;width:326px;height:530px}.tl:hover{transform:translateY(-6px)}
+.ft{top:618px;font-size:16px;color:rgba(255,255,255,.62)}.ft b{display:block;font-size:34px;font-weight:600;letter-spacing:-.02em;color:#fff;line-height:1.25}
+#tabs button{left:44px;height:52px;font-size:28px;font-weight:600;color:rgba(255,255,255,.5);text-align:left}#tabs button.on,#tabs button:hover{color:#fff}
+.sg{height:52px;border-radius:26px;background:rgba(255,255,255,.1)}.sg button{top:4px;height:44px;border-radius:22px;font-weight:600;font-size:17px;transition:background .25s,color .25s}.sg button.on{background:var(--ac);color:var(--on)}
+input[type=range]{position:absolute;pointer-events:auto;-webkit-appearance:none;appearance:none;height:44px;background:none;cursor:pointer;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:5px;background:linear-gradient(90deg,var(--li) var(--p),rgba(255,255,255,.16) var(--p))}
+input[type=range]::-moz-range-track{height:10px;border-radius:5px;background:linear-gradient(90deg,var(--li) var(--p),rgba(255,255,255,.16) var(--p))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:#fff;margin-top:-9px}
+input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radius:50%;background:#fff}
+#tv{left:290px;top:62px;width:880px;height:495px;border-radius:7px;overflow:hidden}
+#tv>div{left:0;top:0;width:880px;height:495px;opacity:0;transition:opacity .4s;pointer-events:none}#tv>div.on{opacity:1;pointer-events:auto}
+.dk{background:rgba(5,4,9,.8)}.ch{height:28px;line-height:28px;border-radius:14px;padding:0 13px;font-weight:600;font-size:15px}
+#pd{transition:left .7s cubic-bezier(.4,1.5,.5,1)}
+#to{left:470px;top:560px;width:500px;text-align:center}
+.pb{cursor:pointer}.pb:hover{opacity:.85}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div id="st">
+ <div class="ly" id="cam"><img id="bg0" alt=""><img id="bg1" alt=""><div id="tv"><div id="tcmp"><img id="low" alt="" style="left:0;top:0;width:880px;height:495px"><span class="a ch" style="left:18px;top:16px;background:rgba(0,0,0,.6)">720p, мало битрейта</span><span class="a ch" id="hq" style="right:18px;top:16px;background:var(--ac);color:var(--on)">1080p</span><div id="ln" style="top:0;width:4px;height:495px;background:#fff"></div><input class="in" id="cmp" type="range" min="0" max="100" value="50" aria-label="Сравнить картинку" style="left:0;top:0;width:880px;height:495px;opacity:0;cursor:ew-resize"></div><div id="tinf" class="dk"></div><div id="tpad" class="dk"></div></div></div>
+ <div class="ly" id="grp"><img id="me" alt=""><img id="fr" alt=""><img id="sf" alt=""></div>
+ <div id="mn" style="left:0;top:0;z-index:5"></div>
+ <div class="pg" id="p-home"></div><div class="pg" id="p-game"></div>
+ <div class="pg" id="p-friends" style="background:#060509"></div>
+ <div class="pg" id="p-pad"></div><div class="pg" id="p-set"></div>
+</div>
+<p id="hint">Это окно программы для компьютера. Поверните телефон, чтобы рассмотреть его крупнее.</p>
+<script>
+{
+const $=i=>document.getElementById(i),I=n=>`i/${n}`;
+const F={petya:{n:'Петя',ms:24,h:'19 часов',l:'играли вчера 1 ч 40 мин',ac:'#ffe3bd',on:'#23140a',li:'#ff9a52'},lena:{n:'Лена',ms:41,h:'8 часов',l:'играли в субботу 50 мин',ac:'#c4fbf1',on:'#06302d',li:'#3fd8cf'},sasha:{n:'Саша',ms:33,h:'4 часа',l:'играли 12 декабря',ac:'#cdffdf',on:'#06281b',li:'#3fe0a4'},kostya:{n:'Костя',off:1,h:'1 час',l:'не в сети со вчера',ac:'#d9d6e2',on:'#15131a',li:'#8d88a0'}};
+let S={page:'home',f:'petya',me:1,tab:0,host:1,pad:'fr',calling:0,t:0};
+const V={size:1,fps:1,codec:2,rate:20,vol:80,snd:0,quiet:0,safe:0,way:0,cap:40,lang:0,th:0,bell:1};
+let bgT=0,timer=0;
+const pad=(c,w)=>`<svg width="${w}" viewBox="0 0 120 76" fill="${c}"><path d="M33 6C22 6 17 13 13 27C8 44 5 58 8 67C10 73 17 74 23 68L36 53H84L97 68C103 74 110 73 112 67C115 58 112 44 107 27C103 13 98 6 87 6C80 6 79 11 74 11H46C41 11 40 6 33 6Z"/></svg>`;
+function light(){const f=F[S.f],r=document.documentElement.style;r.setProperty('--ac',f.ac);r.setProperty('--on',f.on);r.setProperty('--li',f.li);
+ const u=I('bg-'+S.f+'.jpg');if($('bg'+bgT).getAttribute('src')!==u){bgT^=1;$('bg'+bgT).src=u}
+ $('bg'+bgT).style.opacity=1;$('bg'+(bgT^1)).style.opacity=0;
+ $('me').src=I(`me${S.me}-${S.f}.webp`);$('sf').src=I(`sofa-${S.f}.webp`);if(!f.off)$('fr').src=I(`fr-${S.f}.webp`);$('low').src=I(`low-${S.f}.jpg`)}
+function scene(){const g=S.page=='game',look=S.page=='set'&&S.tab==4,f=F[S.f],home=S.page=='home';
+ $('cam').style.transform=g?'translate(-156px,-50.4px) scale(1.2)':'none';
+ $('grp').style.transform=g?'translate(244.8px,348px) scale(.66)':home||look?'none':'translate(0,520px)';
+ $('fr').style.opacity=f.off||look?0:1;$('fr').style.transform=look||f.off?'translateY(120px)':'none';
+ const on=g||S.calling==2;$('fr').style.filter=on?(g&&S.pad!='fr'?'brightness(.6)':'none'):'brightness(.42) saturate(.7)';
+ $('me').style.filter=g&&S.pad=='fr'?'brightness(.6)':'none';
+ const t=S.page=='pad'?'tpad':S.page=='set'?(S.tab==0?'tcmp':S.tab==4?'':'tinf'):'';for(const i of['tcmp','tinf','tpad'])$(i).className=(i=='tcmp'?'':'dk ')+(i==t?'on':'');
+ $('mn').style.opacity=g?0:1;$('mn').style.visibility=g?'hidden':'visible';
+ for(const p of['home','game','friends','pad','set'])$('p-'+p).classList.toggle('on',p==S.page);
+ $('mn').innerHTML=[['home','Игра',44],['friends','Друзья',106],['pad','Геймпад',186],['set','Настройки',276]].map(([p,t,x])=>`<button data-go="${p}" class="${p==S.page?'on':''}" style="left:${x}px">${t}</button>`).join('')}
+function home(){const f=F[S.f],c=S.calling;$('p-home').innerHTML=Object.entries(F).map(([k,v],i)=>`<button class="fr ${k==S.f?'on':''} ${v.off?'off':''}" data-f="${k}" style="top:${78+i*122}px"><i style="background-image:url(${I('tile-'+k+'.jpg')});background-position:50% 33%"></i><b>${v.n}</b></button>`).join('')+`<button data-new style="left:50px;top:566px;height:44px;font-weight:600">+ новый друг</button>`
+ +(f.off?'':`<div class="big" style="top:84px">${f.ms} мс</div><div class="sm" style="top:126px">до друга</div>`)+`<div class="big" style="top:166px">1080p60</div><div class="sm" style="top:208px">карта захвата</div><div class="big" style="top:248px">82 %</div><div class="sm" style="top:290px">заряд геймпада</div>`
+ +`<div class="nm" style="left:330px;top:680px">Вы</div><div class="q" style="left:372px;top:688px">игра готова к показу</div><button class="bt pr" data-call="1" style="left:326px;top:726px;width:370px" ${f.off||c?'disabled':''}>${c&&S.host?(c==2?'Садимся':'Звоню'):'Позвать к себе'}</button>`
+ +`<div style="left:748px;top:680px;width:366px"><span class="nm">${f.n}</span><span class="q" style="margin-left:12px">${f.off?f.l:'в сети, '+f.l}</span></div><button class="bt" data-call="0" style="left:744px;top:726px;width:370px" ${f.off||c?'disabled':''}>${c&&!S.host?(c==2?'Садимся':'Звоню'):'Пойти в гости'}</button>`}
+const mm=s=>String(s/60|0).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+function game(){const f=F[S.f],me=S.pad=='me',h=S.host;$('p-game').innerHTML=`<div id="tm" style="left:44px;top:716px;font-size:50px;font-weight:600;letter-spacing:-.03em;line-height:1">${mm(S.t)}</div><div class="q" style="left:47px;top:774px">${f.ms} мс&ensp; 60 к/с&ensp; 19 Мбит/с</div>
+ <div style="left:470px;top:775px;width:230px;text-align:center;font-weight:600;color:${me?'#fff':'rgba(255,255,255,.55)'}">Вы</div><div style="left:740px;top:775px;width:230px;text-align:center;font-weight:600;color:${me?'rgba(255,255,255,.55)':'#fff'}">${f.n}</div>
+ <div id="pd" style="left:${S.pp||(me?610:882)}px;top:775px">${pad(f.ac,32)}</div>
+ <button class="bt pr" data-pass style="left:1106px;top:716px;width:188px;height:52px;font-size:17px">${h?(me?'Передать геймпад':'Забрать геймпад'):(me?'Вернуть геймпад':'Попросить')}</button><button class="bt" data-end style="left:1304px;top:716px;width:112px;height:52px;font-size:16px">${h?'Завершить':'Уйти'}</button>
+ <div class="q" style="left:1110px;top:778px;font-size:15px">${h?'Вы показываете игру другу':'Вы в гостях, играете на приставке друга'}</div>`;const n=me?610:882;S.pp=n;requestAnimationFrame(()=>requestAnimationFrame(()=>$('pd').style.left=n+'px'))}
+function friends(){$('p-friends').innerHTML=Object.entries(F).map(([k,v],i)=>{const x=44+i*342;return `<button class="tl" data-f="${k}" aria-label="${v.n}" style="left:${x}px"><img src="${I('tile-'+k+'.jpg')}" alt=""></button><div class="ft" style="left:${x+4}px${v.off?';color:rgba(255,255,255,.5)':''}"><b${v.off?' style="color:rgba(255,255,255,.7)"':''}>${v.n}</b>${v.off?v.l:v.ms+' мс, вместе '+v.h}</div>`+(v.off?`<button class="bt" data-new style="left:${x}px;top:722px;width:326px;height:54px;font-size:18px">+ Новый друг</button>`:`<button class="bt" data-f="${k}" data-call="1" style="left:${x}px;top:722px;width:326px;height:54px;font-size:18px;${i?'':`background:${v.ac};color:${v.on}`}">Позвать к себе</button>`)}).join('')}
+const seg=(k,o,x,y,w)=>`<div class="sg" style="left:${x}px;top:${y}px;width:${o.length*w+8}px">${o.map((t,i)=>`<button data-v="${k},${i}" class="${V[k]==i?'on':''}" style="left:${4+i*w}px;width:${w}px">${t}</button>`).join('')}</div>`;
+const rng=(k,a,b,x,y,w,u)=>`<input class="in" type="range" id="r-${k}" data-r="${k}" data-u="${u}" aria-label="${k}" min="${a}" max="${b}" value="${V[k]}" style="left:${x}px;top:${y+4}px;width:${w}px;--p:${(V[k]-a)/(b-a)*100}%"><div id="o-${k}" style="left:${x+w+20}px;top:${y+14}px;font-weight:600;font-size:19px">${V[k]} ${u}</div>`;
+const lb=(t,x,y)=>`<div class="q" style="left:${x}px;top:${y+15}px">${t}</div>`;
+const TABS=[['Картинка',()=>lb('Размер',290,650)+seg('size',['720p','1080p','1440p'],374,650,118)+lb('Кадры',290,722)+seg('fps',['30','60','120'],374,722,118)+lb('Сжатие',790,650)+seg('codec',['сам','H.264','H.265','AV1'],872,650,98)+lb('Битрейт',790,722)+rng('rate',5,60,872,722,290,'Мбит/с')],
+['Звук',()=>lb('Громкость',290,650)+rng('vol',0,100,400,650,290,'%')+lb('У меня',290,722)+seg('quiet',['слышно','тихо'],400,722,128)+lb('Откуда',790,650)+seg('snd',['карта захвата','этот ПК'],872,650,150),()=>`<div style="left:0;width:880px;top:86px;text-align:center;font-size:30px;font-weight:600">Звук идёт вместе с картинкой</div>`+Array.from({length:44},(_,i)=>{const h=(30+130*Math.abs(Math.sin(i*.55)*Math.cos(i*.21+.6))+(i*37%23))*V.vol/100+6;return `<div style="left:${84+i*16.4}px;top:${300-h/2}px;width:8px;height:${h}px;border-radius:4px;background:var(--li)"></div>`}).join('')],
+['Сеть',()=>lb('Защита',290,650)+seg('safe',['сама','сильнее','нет'],374,650,118)+lb('Дорога',290,722)+seg('way',['сама','напрямую','Tailscale'],374,722,118)+lb('Не больше',790,650)+rng('cap',5,80,892,650,270,'Мбит/с'),()=>{const f=F[S.f],m=f.ms||0,p=[['Вы',110],['ваш роутер',330],['роутер друга',550],[f.n,770]],d=[1,Math.max(0,m-6),5];return `<div style="left:0;width:880px;top:86px;text-align:center;font-size:30px;font-weight:600">${f.off?'Друг не в сети':'До друга '+m+' мс, обрывов нет'}</div>`+p.slice(1).map((q,i)=>`<div style="left:${p[i][1]}px;top:263px;width:${q[1]-p[i][1]}px;height:4px;background:var(--li);opacity:${f.off&&i?.25:1}"></div>${f.off&&i?'':`<div style="left:${p[i][1]}px;width:${q[1]-p[i][1]}px;top:222px;text-align:center;font-weight:600">${d[i]} мс</div>`}`).join('')+p.map(q=>`<div style="left:${q[1]-15}px;top:250px;width:30px;height:30px;border-radius:50%;background:var(--ac)"></div><div style="left:${q[1]-90}px;top:300px;width:180px;text-align:center;font-size:18px;font-weight:600">${q[0]}</div>`).join('')}],
+['Проверка',()=>`<button class="bt pr" data-chk style="left:290px;top:672px;width:300px">Проверить ещё раз</button><div class="q" style="left:620px;top:691px">Проверка идёт сама перед каждой игрой</div>`,()=>['Карта захвата, 1080p60','Видеокарта сжимает за 4 мс',F[S.f].off?'Сеть есть, друга пока нет':`Сеть до друга, ${F[S.f].ms} мс`,'Геймпад подключён, 82 %','Звук игры есть'].map((t,i)=>`<div class="ck" style="left:250px;top:${84+i*66}px;font-size:25px;font-weight:600"><svg width="26" height="26" viewBox="0 0 26 26" style="vertical-align:-5px;margin-right:18px"><circle cx="13" cy="13" r="13" fill="var(--li)"/><path d="M7 13.500L11.500 18L19 9" fill="none" stroke="#08070c" stroke-width="3"/></svg>${t}</div>`).join('')],
+['Вид',()=>`<div class="nm" style="left:330px;top:680px">Вы на диване</div>`+[1,2,3,4].map(i=>`<button class="bt ${S.me==i?'pr':''}" data-me="${i}" style="left:${326+i*92-92}px;top:722px;width:80px;height:66px;border-radius:20px;overflow:hidden"><span class="a" style="left:0;top:0;width:80px;height:66px;background:url(${I(`me${i}-${S.f}.webp`)}) -161px -140px/547px auto"></span></button>`).join('')+`<div class="q" style="left:748px;top:688px">Друг выберет себя сам, и вы это увидите</div>`],
+['Программа',()=>lb('Язык',290,650)+seg('lang',['Русский','English'],374,650,128)+lb('Тема',290,722)+seg('th',['ночь','день','как в Windows'],374,722,140)+lb('Звонки, когда закрыта',810,650)+seg('bell',['нет','да'],1010,650,90),()=>`<div style="left:0;width:880px;top:120px;text-align:center;font-size:120px;font-weight:600;letter-spacing:-.05em;line-height:1">18.0</div><div style="left:0;width:880px;top:268px;text-align:center;font-size:22px">Обновлений нет, проверено сегодня</div>`]];
+function sett(){$('p-set').innerHTML=`<div id="tabs" style="left:0;top:86px">${TABS.map((t,i)=>`<button data-tab="${i}" class="${i==S.tab?'on':''}" style="top:${i*52}px">${t[0]}</button>`).join('')}</div>`+TABS[S.tab][1]();if(TABS[S.tab][2])$('tinf').innerHTML=TABS[S.tab][2]();$('hq').textContent=['720p','1080p','1440p'][V.size]}
+const PB=[['ls',250,190,34],['du',318,266,15],['dd',318,318,15],['dl',292,292,15],['dr',344,292,15],['rs',562,292,34],['y',632,152,19],['x',594,190,19],['b',670,190,19],['a',632,228,19],['v',404,190,11],['m',476,190,11]];let hit={};
+function padp(o){$('tpad').innerHTML=`<svg width="880" height="495" viewBox="0 0 880 495" style="position:absolute;left:0;top:0"><path d="M262 92C200 92 172 120 150 204C124 304 108 384 126 428C140 460 178 460 208 424L268 366H612L672 424C702 460 740 460 754 428C772 384 756 304 730 204C708 120 680 92 618 92C580 92 574 112 548 112H332C306 112 300 92 262 92Z" fill="#0d0b12" stroke="var(--li)" stroke-width="3"/>${PB.map(([k,x,y,r])=>`<circle class="pb" data-b="${k}" cx="${x}" cy="${y}" r="${r}" fill="${hit[k]?'var(--ac)':'#1b1822'}" stroke="var(--li)" stroke-opacity="${hit[k]?1:.55}" stroke-width="2"/>${/^[abxy]$/.test(k)?`<text x="${x}" y="${y+6}" text-anchor="middle" font-size="17" font-weight="700" pointer-events="none" fill="${hit[k]?'var(--on)':'#fff'}">${k.toUpperCase()}</text>`:''}`).join('')}</svg><div style="left:0;width:880px;top:32px;text-align:center;font-size:20px;font-weight:600">Нажимайте кнопки, они загорятся</div>`;
+ if(!o)return;const P=[['сеть',24,'var(--ac)'],['приставка и игра',22,'var(--li)'],['сжатие',5,'#fff'],['показ',10,'#8d88a0']];let x=560;$('p-pad').innerHTML=`<div class="big" style="top:84px">82 %</div><div class="sm" style="top:126px">заряд</div><div class="big" style="top:166px">1 мс</div><div class="sm" style="top:208px">опрос</div>
+ <div style="left:290px;top:650px;font-size:68px;font-weight:600;letter-spacing:-.04em;line-height:1"><span id="ms">61</span> мс</div><div class="q" style="left:294px;top:726px">от нажатия до картинки</div>`+P.map(([n,v,c])=>{const w=v*8.4,h=`<div style="left:${x}px;top:672px;width:${w-4}px;height:22px;border-radius:5px;background:${c}"></div><div style="left:${x}px;top:706px;font-weight:600">${v}</div>`+`<div class="q" style="left:${x}px;top:728px;font-size:15px">${n}</div>`;x+=w+(v<6?18:v>20?0:0);return h}).join('')+`<button class="bt pr" data-ms style="left:1120px;top:668px;width:260px">Измерить</button>`}
+const draw={home,game,friends,set:sett,pad:()=>padp(1)};
+function show(p){if(p)S.page=p;light();(draw[S.page]||home)();scene()}
+function call(h){S.host=h;S.calling=1;S.pad=h?'fr':'me';S.pp=0;S.page='home';show();clearTimeout(timer);timer=setTimeout(()=>{S.calling=2;home();scene();timer=setTimeout(()=>{S.calling=0;S.t=0;show('game')},1000)},1300)}
+document.addEventListener('click',e=>{const b=e.target.closest('button,[data-b]');if(!b)return;const d=b.dataset;
+ if(d.go){clearTimeout(timer);S.calling=0;show(d.go)}
+ else if(d.call!==undefined){if(d.f)S.f=d.f;if(!F[S.f].off)call(+d.call)}
+ else if(d.f){clearTimeout(timer);S.calling=0;S.f=d.f;show('home')}
+ else if('pass'in d){S.pad=S.pad=='me'?'fr':'me';game();scene()}
+ else if('end'in d)show('home');
+ else if('new'in d){b.textContent='код для друга: K7M4';}
+ else if(d.tab!==undefined){S.tab=+d.tab;show()}
+ else if(d.me){S.me=+d.me;show()}
+ else if(d.v){const[k,i]=d.v.split(',');V[k]=+i;sett()}
+ else if('chk'in d){const c=[...document.querySelectorAll('.ck')];c.forEach((q,i)=>{q.style.opacity=.15;setTimeout(()=>q.style.opacity=1,350+i*330)})}
+ else if('ms'in d){let n=0;const t=setInterval(()=>{n++;$('ms')&&($('ms').textContent=n<14?40+(n*17%31):61);if(n>13)clearInterval(t)},90)}
+ else if(d.b){hit[d.b]=1;padp();setTimeout(()=>{delete hit[d.b];padp()},420)}});
+const cut=()=>{const v=$('cmp').value;$('low').style.clipPath=`inset(0 ${100-v}% 0 0)`;$('ln').style.left=`calc(${v}% - 2px)`};
+document.addEventListener('input',e=>{const t=e.target,k=t.dataset.r;if(t.id=='cmp')return cut();if(!k)return;V[k]=+t.value;t.style.setProperty('--p',(t.value-t.min)/(t.max-t.min)*100+'%');$('o-'+k).textContent=V[k]+' '+t.dataset.u;if(k=='vol')$('tinf').innerHTML=TABS[1][2]()});
+setInterval(()=>{if(S.page=='game'&&$('tm'))$('tm').textContent=mm(++S.t)},1000);
+const fit=()=>{const w=innerWidth,h=innerHeight,k=Math.min(w/1440,h/810),x=(w-1440*k)/2,y=w<h?24:(h-810*k)/2;$('st').style.transform=`translate(${x}px,${y}px) scale(${k})`;$('hint').style.display=w<h&&w<760?'block':'none';$('hint').style.top=y+810*k+20+'px'};
+addEventListener('resize',fit);fit();cut();show();
+for(const k in F){new Image().src=I(`bg-${k}.jpg`);for(const n of[`me1-${k}.webp`,`sofa-${k}.webp`,`fr-${k}.webp`])if(!(F[k].off&&n[0]=='f'))new Image().src=I(n)}
+}
+</script></body></html>

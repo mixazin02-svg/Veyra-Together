@@ -1,0 +1,7 @@
+<!DOCTYPE html><meta charset=utf-8><style>*{margin:0}body{background:transparent;width:1440px}.r{position:relative;width:1440px;height:810px;overflow:hidden}.t{position:relative;width:326px;height:530px;overflow:hidden}.w{position:absolute;left:0;top:0;width:100%;height:100%}</style><body></body><script>
+const F=[['petya','sands',1],['lena','sea',1],['sasha','north',1],['kostya','lake',.09]];let h='';
+for(const [n,a,l] of F){if(location.hash&&location.hash!='#'+n)continue;const b={art:a,lit:l,sx:290,sy:62,sw:880,floor:628,px:1318},s={x:210,y:630,w:1020};
+ h+=`<div class=r id=bg-${n} data-room='${JSON.stringify({...b,only:'bg'})}'></div>${[1,2,3,4].map(i=>`<div class=r id=me${i}-${n} data-room='${JSON.stringify({...b,only:'people',sofa:{...s,people:[{who:'me'+i,x:530,k:1.04}]}})}'></div>`).join('')}<div class=r id=sofa-${n} data-room='${JSON.stringify({...b,only:'sofa',sofa:s})}'></div>`;
+ if(l==1)h+=`<div class=r id=fr-${n} data-room='${JSON.stringify({...b,only:'people',sofa:{...s,people:[{who:n,x:910,k:1.04}]}})}'></div>`;
+ h+=`<div class=t id=tile-${n}><div class=w data-room='${JSON.stringify({art:a,lit:l,sx:440,sy:120,sw:560,floor:610,bare:1,sofa:{x:490,y:640,w:460,one:1,people:l==1?[{who:n,x:720,k:1.2}]:[]}})}'></div></div>`}
+document.body.innerHTML=h</script><script src=scene.js></script>
