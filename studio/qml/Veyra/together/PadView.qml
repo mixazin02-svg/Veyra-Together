@@ -14,7 +14,7 @@ Item {
     readonly property var art: hub.padArt[flat] || hub.padArt.series
     readonly property real k: width / art.w
     readonly property var roles: ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "view", "menu", "ls", "rs", "up", "down", "left", "right"]
-    function file(f) { return Qt.resolvedUrl("../pads/" + pv.flat + "/" + f + ".png") }
+    function file(f) { return Qt.resolvedUrl("../../Together/art/pads/" + pv.flat + "/" + f + ".png") }
     function shift(i) { return pv.st && pv.st.ax ? pv.st.ax[i] : 0 }
     implicitHeight: art.h * k
     Image { anchors.fill: parent; source: pv.file("base"); smooth: true; mipmap: true }

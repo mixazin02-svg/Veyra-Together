@@ -4,6 +4,7 @@ the Together screen from the dock action; nothing may create a browser."""
 from pathlib import Path
 import os,re,subprocess,sys
 from manifest import merge
+from bytecode import compiled
 root=Path(sys.argv[1]).resolve()
 main=root/'app/qml/Veyra/Main.qml'
 manifest=root/'app/package-manifest.json'
@@ -11,6 +12,8 @@ plugin=(root/'app/qml/Together/TogetherPlugin.dll').read_bytes()
 assert b'WebView2' not in plugin and b'CreateCoreWebView2' not in plugin, 'TogetherPlugin.dll still uses WebView2'
 assert not (root/'WebView2').exists(), 'WebView2 must not be bundled'
 source,inventory=main.read_bytes(),manifest.read_bytes()
+ready=main.with_name('Main.qmlc') # 17.1: what Veyra runs is the compiled screen
+shipped=ready.read_bytes()
 needle=b'    readonly property var studioAction:'
 assert source.count(needle)==1
 probe=b'''
@@ -109,7 +112,8 @@ probe=b'''
 modified=source.replace(needle,probe+needle)
 try:
     main.write_bytes(modified)
-    manifest.write_bytes(merge(inventory,{'app/qml/Veyra/Main.qml':modified}))
+    probed=compiled(main,root/'app/Qt6Qml.dll')[ready]
+    manifest.write_bytes(merge(inventory,{'app/qml/Veyra/Main.qml':modified,'app/qml/Veyra/Main.qmlc':probed}))
     qml=root/'logs/veyra-qml.log'
     offset=qml.stat().st_size if qml.exists() else 0
     env=dict(os.environ,QT_QUICK_BACKEND='software')
@@ -136,7 +140,7 @@ try:
     assert 'Together probe remote {"ageMs":-1' in text, 'owner-pad missing'
     for model in ['series','one','x360','ps5','ps4','switch']:
         for name in ['base','a','lt','up','ls-cap','icon']:
-            assert (root/'app/qml/Veyra/pads'/model/(name+'.png')).is_file(), (model,name)
+            assert (root/'app/qml/Together/art/pads'/model/(name+'.png')).is_file(), (model,name)
     assert 'pads/' not in text, 'a gamepad picture failed to load'
     # 12.2: the 3D gamepads are gone, with Qt Quick 3D
     assert not (root/'app/qml/Veyra/together/pad3d').exists() and not (root/'app/qml/Veyra/together/Pad3D.qml').exists(), '3D gamepads still packed'
@@ -145,4 +149,5 @@ try:
     print('Together runs without WebView2: guest and owner states over the Qt bridge',flush=True)
 finally:
     main.write_bytes(source)
+    ready.write_bytes(shipped)
     manifest.write_bytes(inventory)

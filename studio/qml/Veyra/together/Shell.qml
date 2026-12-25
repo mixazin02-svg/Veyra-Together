@@ -483,7 +483,7 @@ Rectangle {
         }
         return m
     }
-    function sceneOf(id) { return Qt.resolvedUrl("scenes/" + scenes[sceneMap[id] || 0]).toString() }
+    function sceneOf(id) { return Qt.resolvedUrl("../../Together/art/scenes/" + scenes[sceneMap[id] || 0]).toString() }
     function artOf(f) { return f && f.art ? f.art : sceneOf(f ? f.id : "") }
     readonly property string artNow: artOf(sessionUp ? friendNamed(partner) : summaryUp ? friendNamed(summary.friend) : friendById(lookingAt))
     function friendShow(id) {
@@ -614,12 +614,13 @@ Rectangle {
     readonly property color sheet: light ? "#ffffff" : "#1a1d2e"
     readonly property color pane: light ? "#e8ffffff" : "#dc1a1d2e"
     // one font of our own (fonts/, OFL), the same on every PC. Segoe until it loads.
-    FontLoader { id: manrope; source: "fonts/Manrope-Medium.ttf" }
-    FontLoader { source: "fonts/Manrope-SemiBold.ttf" }
-    FontLoader { source: "fonts/Manrope-Bold.ttf" }
-    FontLoader { source: "fonts/Manrope-ExtraBold.ttf" }
+    FontLoader { id: manrope; source: "../../Together/art/fonts/Manrope-Medium.ttf" }
+    FontLoader { source: "../../Together/art/fonts/Manrope-SemiBold.ttf" }
+    FontLoader { source: "../../Together/art/fonts/Manrope-Bold.ttf" }
+    FontLoader { source: "../../Together/art/fonts/Manrope-ExtraBold.ttf" }
     readonly property string face: manrope.status === FontLoader.Ready ? "Manrope" : "Segoe UI"
     property bool visiting: false // the last time you were at that friend's console
+    property string nearing: "" // the page whose name is under the mouse (Later.qml)
     property string lookingAt: "" // the chosen friend of the start page (FriendStage.qml), an id
     readonly property bool wrong: sessionUp && !!(owning ? ow.error : gs.error)
     // accent as text: darker on the light theme to stay readable
@@ -702,16 +703,16 @@ Rectangle {
             // 17.0: the start is one friend over the last game with them; or, while
             // there is nobody, the two ways in and your code
             FriendStage { id: friendStage; objectName: "friendStage"; visible: hub.choosesNow; tall: body.rest(friendStage) }
-            Later { Layout.maximumWidth: 1240; on: hub.nativeGuest && hub.section === "friends"; sourceComponent: Component { FriendsPage { } } }
+            Later { Layout.maximumWidth: 1240; on: hub.nativeGuest && hub.section === "friends"; soon: hub.nearing === "friends"; sourceComponent: Component { FriendsPage { } } }
             Later { Layout.maximumWidth: 1240; on: hub.section === "play" && hub.guesting && !hub.summaryUp; sourceComponent: Component { GuestPanel { } } }
             Later { Layout.maximumWidth: 1240; on: hub.section === "play" && hub.owning && !hub.summaryUp; sourceComponent: Component { OwnerPanel { } } }
-            Later { on: hub.section === "pad"; sourceComponent: Component { PadPage { } } }
-            Later { on: hub.section === "devices"; sourceComponent: Component { DevicesPage { } } }
-            Later { on: hub.section === "video"; sourceComponent: Component { VideoPage { } } }
-            Later { on: hub.section === "net"; sourceComponent: Component { NetPage { } } }
-            Later { on: hub.section === "diag"; sourceComponent: Component { DiagPage { } } }
-            Later { on: hub.section === "settings"; sourceComponent: Component { TogetherScreens.SettingsPage { } } }
-            Later { on: hub.section === "updates"; sourceComponent: Component { UpdatesPage { } } }
+            Later { on: hub.section === "pad"; soon: hub.nearing === "pad"; sourceComponent: Component { PadPage { } } }
+            Later { on: hub.section === "devices"; soon: hub.nearing === "devices"; sourceComponent: Component { DevicesPage { } } }
+            Later { on: hub.section === "video"; soon: hub.nearing === "video"; sourceComponent: Component { VideoPage { } } }
+            Later { on: hub.section === "net"; soon: hub.nearing === "net"; sourceComponent: Component { NetPage { } } }
+            Later { on: hub.section === "diag"; soon: hub.nearing === "diag"; sourceComponent: Component { DiagPage { } } }
+            Later { on: hub.section === "settings"; soon: hub.nearing === "settings"; sourceComponent: Component { TogetherScreens.SettingsPage { } } }
+            Later { on: hub.section === "updates"; soon: hub.nearing === "updates"; sourceComponent: Component { UpdatesPage { } } }
         }
     }
     // 17.0: what the check found (CheckPill.qml), over the start page

@@ -28,6 +28,8 @@ Item {
                 hoverEnabled: true
                 Accessible.name: hub.tr(modelData.t)
                 onClicked: hub.openMenu(modelData.k)
+                onHoveredChanged: if (hovered) hub.nearing = modelData.k
+                onActiveFocusChanged: if (activeFocus) hub.nearing = modelData.k
                 Keys.onRightPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
                 Keys.onLeftPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
                 Keys.onReturnPressed: clicked()

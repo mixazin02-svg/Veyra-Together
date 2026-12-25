@@ -512,6 +512,62 @@ func cleanupOld(root string) {
 		}
 		return nil
 	})
+	if n := pruneScreens(root); n > 0 {
+		logEvent("removed %d files of older versions", n)
+	}
+}
+
+// pruneScreens (17.1) removes what older versions left in Together's own two
+// folders: an update only adds and replaces. Veyra reads every file beside its
+// screens at every start (12 MB on one PC, most of them gamepads of version 12),
+// and a compiled screen without its source would be a trap for later versions.
+// The list of the package says what belongs there; without a sound one nothing goes.
+func pruneScreens(root string) (gone int) {
+	raw, err := os.ReadFile(filepath.Join(root, "app", "package-manifest.json"))
+	if err != nil {
+		return 0
+	}
+	var list struct {
+		Files []struct {
+			Path string `json:"path"`
+		} `json:"files"`
+	}
+	if json.Unmarshal(raw, &list) != nil {
+		return 0
+	}
+	known := map[string]bool{}
+	for _, f := range list.Files {
+		known[strings.ToLower(path.Clean(strings.ReplaceAll(f.Path, "\\", "/")))] = true
+	}
+	if !known["qml/veyra/together/shell.qml"] || !known["qml/veyra/main.qml"] {
+		return 0
+	}
+	app := filepath.Join(root, "app")
+	for _, dir := range []string{"together", "pads"} {
+		top := filepath.Join(app, "qml", "Veyra", dir)
+		if st, err := os.Lstat(top); err != nil || !st.IsDir() {
+			continue // missing, or a link to somewhere else
+		}
+		var dirs []string
+		filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				dirs = append(dirs, p)
+				return nil
+			}
+			rel, err := filepath.Rel(app, p)
+			if err == nil && d.Type().IsRegular() && !known[strings.ToLower(filepath.ToSlash(rel))] && os.Remove(p) == nil {
+				gone++
+			}
+			return nil
+		})
+		for i := len(dirs) - 1; i >= 0; i-- {
+			os.Remove(dirs[i]) // only an empty one goes
+		}
+	}
+	return gone
 }
 
 func startUpdate(tag string) error {

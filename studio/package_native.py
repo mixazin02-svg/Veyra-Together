@@ -25,21 +25,35 @@ subprocess.run([sys.executable,'studio/qml/sync_home.py','--check'],check=True)
 subprocess.run([sys.executable,'studio/qml/check_words.py','--check'],check=True) # 13.4: English texts
 for name in ['HomePage.qml','Main.qml','TopDock.qml']: # 10.5: the dock opens the Together screen
     updates['app/qml/Veyra/'+name]=Path('studio/qml/Veyra/'+name).read_bytes()
-# 10.6: pictures of the gamepad check (studio/pads/build_pads.js), next to HomePage.qml
-for path in sorted(Path('studio/qml/Veyra/pads').rglob('*')):
+# 17.1: pictures and fonts lie outside app/qml/Veyra. Veyra reads every file of that
+# folder at every start to choose the place for its compiled screens (QmlDiskCache.cpp).
+for path in sorted(Path('studio/qml/Together/art').rglob('*')):
     if path.is_file():
-        updates['app/qml/Veyra/'+path.relative_to('studio/qml/Veyra').as_posix()]=path.read_bytes()
-assert 'app/qml/Veyra/pads/series/base.png' in updates
+        assert path.suffix in ('.png','.jpg','.ttf','.txt'), path
+        updates['app/qml/Together/'+path.relative_to('studio/qml/Together').as_posix()]=path.read_bytes()
 # 11.0: the Together screens in their own files, loaded by URL from HomePage.qml
 # 12.2: the 3D gamepads and Qt Quick 3D are gone; the card shadow stays
 for path in sorted(Path('studio/qml/Veyra/together').rglob('*')):
-    if path.is_file() and path.suffix in ('.qml','.js','.png','.jpg','.ttf','.txt'):
+    if path.is_file():
+        assert path.suffix in ('.qml','.js'), path
         updates['app/qml/Veyra/'+path.relative_to('studio/qml/Veyra').as_posix()]=path.read_bytes()
-for name in ['Shell.qml','PadCheck.qml','Backdrop.qml','FriendTile.qml','fonts/Manrope-Medium.ttf','fonts/Manrope-SemiBold.ttf','fonts/Manrope-Bold.ttf','fonts/Manrope-ExtraBold.ttf','fonts/OFL-Manrope.txt']+['scenes/%s-%s.jpg'%(s,l) for s in ('lake','road','sea','north','sands') for l in ('dark','light','calmdark','calmlight','tile')]:
+for name in ['Shell.qml','PadCheck.qml','Backdrop.qml','FriendTile.qml','words.js']:
     assert 'app/qml/Veyra/together/'+name in updates, name
+for name in ['pads/series/base.png','fonts/Manrope-Medium.ttf','fonts/Manrope-SemiBold.ttf','fonts/Manrope-Bold.ttf','fonts/Manrope-ExtraBold.ttf','fonts/OFL-Manrope.txt']+['scenes/%s-%s.jpg'%(s,l) for s in ('lake','road','sea','north','sands') for l in ('dark','light','calmdark','calmlight','tile')]:
+    assert 'app/qml/Together/art/'+name in updates, name
 assert not any('/together/pad3d/' in k or k.endswith('/Pad3D.qml') for k in updates)
 if Path('out/TogetherPlugin.dll').is_file():
     updates['app/qml/Together/TogetherPlugin.dll']=Path('out/TogetherPlugin.dll').read_bytes()
+# 17.1: every screen, Veyra's own too, is compiled here and not on the first start (bytecode.py)
+from bytecode import compiled
+for name,data in updates.items():
+    if name.startswith('app/qml/Veyra/'):
+        (root/name).parent.mkdir(parents=True,exist_ok=True)
+        (root/name).write_bytes(data)
+ready={path.relative_to(root).as_posix():data for path,data in compiled(root/'app/qml/Veyra',root/'app/Qt6Qml.dll').items()}
+assert 'app/qml/Veyra/together/Shell.qmlc' in ready and 'app/qml/Veyra/Main.qmlc' in ready and 'app/qml/Veyra/together/words.jsc' in ready
+print('screens compiled:',len(ready),'files,',sum(map(len,ready.values()))//1024,'KB')
+updates.update(ready)
 updates['app/package-manifest.json']=merge(original,updates)
 with ZipFile('native-check.zip','w',ZIP_STORED) as out:
     for name,data in updates.items():

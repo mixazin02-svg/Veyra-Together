@@ -18,7 +18,7 @@ const { chromium } = require('playwright')
 const [packDir, fontDir] = process.argv.slice(2)
 if (!packDir || !fontDir) throw new Error('usage: build_pads.js <pack dir> <font dir>')
 const repo = path.resolve(__dirname, '../..')
-const out = path.join(repo, 'studio/qml/Veyra/pads')
+const out = path.join(repo, 'studio/qml/Together/art/pads')
 const qml = path.join(repo, 'studio/qml/Veyra/together/Shell.qml')
 const W = 960 // base width in px; the screen shows it at 420…640
 

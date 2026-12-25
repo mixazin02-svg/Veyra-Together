@@ -42,6 +42,8 @@ Item {
                     hoverEnabled: true
                     Accessible.name: hub.tr(modelData.t)
                     onClicked: hub.go(modelData.k)
+                    onHoveredChanged: if (hovered) hub.nearing = modelData.k
+                    onActiveFocusChanged: if (activeFocus) hub.nearing = modelData.k
                     background: Rectangle { x: st.upright ? 0 : -8; width: st.upright ? tab.width : tab.width - 12; radius: 12; color: "transparent"; border.width: tab.visualFocus ? 3 : 0; border.color: hub.ink }
                     contentItem: Item {
                         LabelText { id: name; x: st.upright ? 16 : 0; anchors.verticalCenter: parent.verticalCenter; width: st.upright ? parent.width - 40 : implicitWidth; text: hub.tr(modelData.t); font.weight: tab.on ? Font.Bold : Font.DemiBold; font.pixelSize: 17; font.letterSpacing: -0.2; color: tab.on || tab.hovered ? hub.ink : hub.sub }
