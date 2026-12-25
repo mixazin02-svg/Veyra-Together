@@ -1,0 +1,1 @@
+const {chromium}=require('playwright');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1800,height:900}});await p.goto('file://'+__dirname+'/board.html');await p.waitForTimeout(900);for(const [i,n] of [['a','8-pleer'],['b','9-panel']])await p.locator('#'+i).screenshot({path:`${__dirname}/${n}.jpg`,type:'jpeg',quality:90});await b.close()})()
