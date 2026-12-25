@@ -1,0 +1,57 @@
+name: Startup lab
+# 18.0: how long Veyra with Together takes to open, part by part, on a cold disk
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/optimistic-knuth-m14cu3']
+    paths: ['.github/workflows/startup-lab.yml','studio/lab/**']
+permissions:
+  contents: read
+concurrency:
+  group: startup-lab
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        defender: [off, on]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          persist-credentials: false
+      - name: Fetch both packages
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          curl.exe -fsSL --retry 3 https://github.com/Likely7/Veyra-NRVideo/releases/download/v2.2.6/Veyra-2.2.6-NVIDIA-win64-portable.zip -o base.zip
+          if ((Get-FileHash base.zip).Hash -ne 'c156812e48bbdd155b4da801c8dd465f14c44db457271d008be034ae6bfef971') { throw 'Veyra checksum' }
+          curl.exe -fsSL --retry 3 https://github.com/mixazin02-svg/Veyra-Together/releases/download/v17.0.0-alpha.1/Veyra-Together-17.0.0-Alpha-NVIDIA-win64-portable.zip -o full.zip
+          7z x -bso0 base.zip -obase -y
+          $root = (Get-ChildItem base -Filter Veyra.exe -Recurse | Select-Object -First 1).Directory.FullName
+          if ((Test-Path "$root/versions/2.2.6") -and !(Test-Path "$root/app")) { Move-Item "$root/versions/2.2.6" "$root/app" }
+          Move-Item $root plain
+          7z x -bso0 full.zip -ofull -y
+          Move-Item full/Veyra-Together together
+          Remove-Item base.zip,full.zip
+          foreach ($v in 'noshell','nodll') { cmd /c "robocopy together $v /E /NFL /NDL /NJH /NJS /NP >nul"; if ($LASTEXITCODE -ge 8) { throw 'copy' } }
+          $global:LASTEXITCODE=0
+          python studio/lab/variant.py noshell shell
+          python studio/lab/variant.py nodll dll
+      - name: Defender ${{ matrix.defender }}
+        run: |
+          if ('${{ matrix.defender }}' -eq 'on') {
+            $p=Get-MpPreference
+            foreach ($x in $p.ExclusionPath) { Remove-MpPreference -ExclusionPath $x -ErrorAction SilentlyContinue }
+            Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Continue
+            Start-Sleep 8
+          }
+          Get-MpComputerStatus | Select-Object AMServiceEnabled,RealTimeProtectionEnabled,OnAccessProtectionEnabled | Format-List
+      - name: Measure
+        run: |
+          $env:PYTHONIOENCODING='utf8'
+          python studio/lab/startup.py lab plain=plain together=together noshell=noshell nodll=nodll
