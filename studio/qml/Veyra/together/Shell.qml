@@ -20,7 +20,7 @@ Rectangle {
     // 11.0: the pages. "play" holds the role choice and the guest/owner
     // screens (choosing, guesting, owning); the others are pages of their own.
     property string section: "home"
-    onSectionChanged: { scroll.contentY = 0; enter(); if (section === "devices") guestCall({ op: "pads" }) }
+    onSectionChanged: { slide.stop(); scroll.contentY = 0; enter(); if (section === "devices") guestCall({ op: "pads" }); if (section === "settings") framesCall("") }
     // 14.0: four entries in the menu (m); the pages of one entry are tabs (SubTabs.qml).
     readonly property var sections: [
         { k: "home", t: "С кем играем?", m: "home" }, { k: "play", t: "Игра", m: "home" }, { k: "friends", t: "Друзья", m: "friends" },
@@ -32,7 +32,7 @@ Rectangle {
     readonly property var subPages: { const l = sections.filter(x => x.m === menuAt); return menuAt !== "home" && l.length > 1 ? l : [] }
     function go(k) { section = k }
     // an entry of the menu: a running game comes before the start page
-    function openMenu(k) { if (k === "home" && sessionUp) { section = "play"; return } if (k === "home") leaveRole(); if (menuAt !== k || k === "home") section = k }
+    function openMenu(k) { checkAsked = false; if (k === "home" && sessionUp) { section = "play"; return } if (k === "home") leaveRole(); if (menuAt !== k || k === "home") section = k }
     function leaveRole() { if (sessionUp) return; guesting = false; owning = false; choosing = true }
     function sectionTitle() {
         if (section === "play" && owning) return tr("Показать свою игру")
@@ -50,7 +50,7 @@ Rectangle {
     }
     function startOwner() { choosing = false; guesting = false; owning = true; section = "play" }
     function startGuest() { choosing = false; owning = false; guesting = true; section = "play" }
-    readonly property string versionText: "16.3.0 α"
+    readonly property string versionText: "17.0.0 α"
     // 11.2: motion. Transitions stay short (0.1-0.3 s). Loops (pulses, the
     // radar, spinners, the swaying gamepad) run only while this screen is shown
     // and no video plays: VTPlay renders then, and its frames come first.
@@ -89,8 +89,8 @@ Rectangle {
     onVyViewChanged: Qt.callLater(loadMotion, "")
     // a page or a role appears: fade in and rise a little
     function enter() { if (motion) pageIn.restart() }
-    // the session went live, or control changed hands: a short glow on the hero
-    function flash() { if (motion) hero.flash() }
+    // the session went live, or control changed hands: a short breath of light
+    function flash() { back.flash() }
     readonly property bool busy: owning ? ["connecting", "starting", "resuming"].indexOf(ow.phase) >= 0
         : guesting && ["connecting", "waiting", "resuming"].indexOf(gs.phase) >= 0
     readonly property bool calling: owning ? ["opening", "waiting", "invite"].indexOf(ow.phase) >= 0 : guesting && gs.phase === "reply"
@@ -103,9 +103,8 @@ Rectangle {
     onSessionUpChanged: if (!sessionUp) { liveSince = 0; liveSec = 0 }
     Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: hub.liveSince > 0 && hub.visible; onTriggered: hub.liveSec = Math.round((Date.now() - hub.liveSince) / 1000) }
     readonly property string liveTime: { const p = n => String(n).padStart(2, "0"), h = Math.floor(liveSec / 3600); return (h ? h + ":" + p(Math.floor(liveSec / 60) % 60) : String(Math.floor(liveSec / 60))) + ":" + p(liveSec % 60) }
-    // the colour of the state: it lights the stage, the ring and the line (Hero.qml)
+    // something is in the way of the game (the verdict, nethealth.go)
     readonly property bool trouble: { const v = owning ? ow.verdict : gs.verdict; return liveNow && !!v && verdictSide(v) !== "fine" }
-    readonly property color stateTone: !sessionUp ? "transparent" : trouble ? warnInk : liveNow ? mint : violet
     onArmedNowChanged: if (armedNow) flash()
     // 11.2: a colour for a number where less is better: up to good is "good",
     // up to warn is "warn", above that "bad" (negate both for more-is-better)
@@ -136,10 +135,12 @@ Rectangle {
     // a number for the screens: "—" when it is not known, never 0
     function num(x, unit, digits) {
         if (typeof x !== "number" || !isFinite(x)) return "—"
-        return (digits ? x.toFixed(digits) : Math.round(x)) + (unit ? tr(unit) : "")
+        return (digits ? dec(x, digits) : Math.round(x)) + (unit ? tr(unit) : "")
     }
+    // 19,4 in Russian, 19.4 in English
+    function dec(x, digits) { const t = x.toFixed(digits); return en ? t : t.replace(".", ",") }
     function ver(v) { return (v || "").replace(/^v/, "") || "—" }
-    function mb(n) { const x = (n || 0) / 1048576; return (en ? x.toFixed(x < 20 ? 1 : 0) : x.toFixed(x < 20 ? 1 : 0).replace(".", ",")) + tr(" МБ") }
+    function mb(n) { const x = (n || 0) / 1048576; return dec(x, x < 20 ? 1 : 0) + tr(" МБ") }
     readonly property string routeName: {
         if (!sessionUp) return "—"
         const st = owning ? ow : gs
@@ -150,8 +151,6 @@ Rectangle {
         if (st.route === "tailscale") return "Tailscale"
         return st.route === "lan" ? tr("Локальная сеть") : "P2P"
     }
-    // 15.0: the menu is a dock at the bottom; the pages scroll behind it
-    readonly property int dockH: watching ? 0 : 104
     // 10.0: the native guest (no WebView2) when VeyraLink offers it
     property bool guesting: false
     // 10.2: the native owner (owner.go), stage 2 without WebView2
@@ -335,12 +334,10 @@ Rectangle {
     // 11.3: a new call or friend request flashes the taskbar button
     property int frAlertSeen: -1
     Timer { id: pendingNotice; interval: 8000 }
-    Rectangle {
-        visible: pendingNotice.running && !hub.sessionUp && hub.section !== "friends"
-        z: 15; width: Math.min(hub.width - 30, 365); height: 66; radius: 18
-        anchors { right: parent.right; top: parent.top; margins: 18 }
-        color: hub.sheet
-        Btn { anchors.centerIn: parent; live: true; text: hub.en ? "New invitation · Open friends" : "Новое приглашение · К друзьям"; onClicked: { pendingNotice.stop(); hub.go("friends") } }
+    Btn {
+        visible: pendingNotice.running && !hub.sessionUp && hub.section !== "friends" && hub.section !== "home"
+        z: 15; anchors { right: parent.right; rightMargin: hub.side; top: parent.top; topMargin: topLine.height }
+        implicitHeight: 52; live: true; glyph: "phone"; text: hub.tr("Вас зовут · к друзьям"); onClicked: { pendingNotice.stop(); hub.go("friends") }
     }
     onFrChanged: {
         const a = fr.alert || 0
@@ -359,6 +356,15 @@ Rectangle {
         hist = { ping: add(hist.ping, nowPing), fps: add(hist.fps, nowFps), rate: add(hist.rate, nowRate), loss: add(hist.loss, nowLoss) }
     }
     Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: hub.liveNow && hub.visible; onTriggered: hub.histAdd() }
+    // 17.0: the four of them for the screens (LiveNumbers.qml), and the one the graph shows
+    property string liveShown: "fps"
+    readonly property var liveNumbers: [
+        { k: "ping", t: tr("пинг"), v: nowPing, u: tr("мс"), d: 0, g: grade(nowPing, 45, 90), least: 20 },
+        { k: "fps", t: owning && !ow.guestView ? tr("отправляем кадров") : tr("кадров в секунду"), v: nowFps, u: "", d: 0, g: grade(-(nowFps || 0), -50, -28), least: 20 },
+        { k: "rate", t: tr("скорость"), v: nowRate, u: tr("Мбит/с"), d: 1, g: "", least: 4 },
+        { k: "loss", t: tr("потери"), v: nowLoss, u: "%", d: 1, g: grade(nowLoss, 1.5, 5), least: 2 }
+    ]
+    function liveSaid(m) { return typeof m.v === "number" && isFinite(m.v) ? dec(m.v, m.d) : "—" }
     // 13.4: the check before a game (precheck.go)
     property var chk: ({ running: false, role: "", items: [] })
     function chkCall(cmd) {
@@ -387,6 +393,7 @@ Rectangle {
         return s && !sessionUp && s.id > summarySeen ? s : null
     }
     readonly property bool sessionUp: (guesting && guestLive) || (owning && ownLive)
+    readonly property bool summaryUp: !!summary && (section === "home" || section === "play")
     readonly property string partner: owning ? (ow.friend || "") : (gs.friend || "")
     Timer {
         interval: hub.sessionUp ? 700 : 3000; repeat: true; triggeredOnStart: true
@@ -407,6 +414,13 @@ Rectangle {
         running: hub.visible && hub.nativeGuest && (hub.section === "settings" || hub.section === "friends")
         onTriggered: hub.bellCall({ op: "bell" })
     }
+    // 17.0: whether frames of your games may lie behind the pages (cover.go)
+    property var frames
+    function framesCall(code) {
+        if (!nativeGuest) return
+        try { const v = JSON.parse(vyView.guest(JSON.stringify({ op: "frames", code: code }))); if (typeof v.on === "boolean") frames = v.on } catch (e) {}
+        if (code) frCall({ op: "friends", lang: en ? "en" : "ru" })
+    }
     // Veyra was opened by a click on its notification: go on from there
     function bellGo() {
         if (!nativeGuest || sessionUp || !frLoaded) return
@@ -420,16 +434,58 @@ Rectangle {
     // 14.1: who has Together open now (pairs.go): "here", "play" or nothing;
     // 14.2: "bell": Veyra is closed there, but a call is heard
     function friendHere(f) { return f && !f.blocked && fr.here ? fr.here[f.id] || "" : "" }
-    function friendDot(f) { const h = friendHere(f); return !h ? "transparent" : h === "play" ? "#ffb21a" : h === "bell" ? "#c9c5d2" : "#2fd57e" }
-    // 11.0: "играли вчера · сеансов: 5" under a friend's name
-    function friendSeen(f) {
-        const h = friendHere(f)
-        if (h) return h === "play" ? tr("сейчас играет") : h === "bell" ? tr("услышит звонок") : tr("в сети")
-        if (!f.last) return tr("ещё не играли")
-        const days = Math.floor((Date.now() / 1000 - f.last) / 86400)
-        const when = days <= 0 ? tr("сегодня") : days === 1 ? tr("вчера") : days < 60 ? days + tr(" дн. назад") : tr("давно")
-        return tr("играли ") + when + (f.count > 1 ? " · " + tr("сеансов: ") + f.count : "")
+    function friendById(id) { return id ? (fr.list || []).find(f => f.id === id) || null : null }
+    function friendNamed(name) { return name ? (fr.list || []).find(f => f.name === name) || null : null }
+    // 17.0: "вчера", "в субботу": the day of the last game, as people say it
+    function dayOf(at) {
+        const d = new Date(at * 1000), now = new Date()
+        const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000)
+        if (days <= 0) return tr("сегодня")
+        if (days === 1) return tr("вчера")
+        if (days < 7) return [tr("в воскресенье"), tr("в понедельник"), tr("во вторник"), tr("в среду"), tr("в четверг"), tr("в пятницу"), tr("в субботу")][d.getDay()]
+        return days < 14 ? tr("на прошлой неделе") : days < 60 ? days + tr(" дн. назад") : tr("давно")
     }
+    function plays(name) { return !name ? tr("Играет друг") : en ? name + " is playing" : "Играет " + name }
+    function spanOf(sec) {
+        const m = Math.round((sec || 0) / 60), h = Math.floor(m / 60)
+        return m < 1 ? "" : (h ? h + tr(" ч") + (m % 60 ? " " : "") : "") + (m % 60 || !h ? m % 60 + tr(" мин") : "")
+    }
+    function lastGame(f) { const h = f && f.history || []; return h.length ? h[h.length - 1] : f && f.last ? { at: f.last, sec: 0 } : null }
+    function friendWhen(f) {
+        const h = friendHere(f)
+        if (h) return h === "play" ? tr("уже играет") : h === "bell" ? tr("услышит звонок") : tr("в сети")
+        const g = lastGame(f)
+        return g ? dayOf(g.at) : tr("ещё не играли")
+    }
+    function friendLast(f) {
+        const g = lastGame(f)
+        if (!g) return tr("Вместе ещё не играли.")
+        const when = dayOf(g.at), long = spanOf(g.sec)
+        if (en) return "You played " + when + (long ? " for " + long : "")
+        return when.charAt(0).toUpperCase() + when.slice(1) + " играли " + (long || "вместе")
+    }
+    function friendSeen(f) {
+        const g = lastGame(f), h = friendHere(f)
+        return (h ? friendWhen(f) + " · " : "") + (g ? tr("играли ") + dayOf(g.at) : tr("ещё не играли")) + (f.count > 1 ? " · " + tr("сеансов: ") + f.count : "")
+    }
+    // 17.0: the picture of a friend: a frame of your last game (cover.go), or one
+    // of our drawings, each friend their own while there are enough of them
+    readonly property var scenes: ["lake", "road", "sea", "north", "sands"]
+    readonly property var sceneMap: {
+        const m = {}, used = []
+        for (const id of (fr.list || []).map(f => f.id).sort()) {
+            let h = 7
+            for (let i = 0; i < id.length; i++) h = (h * 33 + id.charCodeAt(i)) % 1000003
+            let k = h % scenes.length
+            if (used.length < scenes.length) while (used.indexOf(k) >= 0) k = (k + 1) % scenes.length
+            if (used.indexOf(k) < 0) used.push(k)
+            m[id] = k
+        }
+        return m
+    }
+    function sceneOf(id) { return Qt.resolvedUrl("scenes/" + scenes[sceneMap[id] || 0]).toString() }
+    function artOf(f) { return f && f.art ? f.art : sceneOf(f ? f.id : "") }
+    readonly property string artNow: artOf(sessionUp ? friendNamed(partner) : summaryUp ? friendNamed(summary.friend) : friendById(lookingAt))
     function friendShow(id) {
         startOwner()
         ownCall({ op: "owner-friend", code: id, route: ownRoute, height: ownHeight, fps: ownFps, rate: ownRate, source: ownSource, auto: ownAuto })
@@ -536,92 +592,102 @@ Rectangle {
     readonly property color accent: vyView && /^#[0-9a-f]{6}$/i.test(vyView.accent || "") ? vyView.accent : "#9af4c0"
     // the text on the accent
     readonly property color onAccent: 0.3 * accent.r + 0.59 * accent.g + 0.11 * accent.b > 0.5 ? "#07130d" : "#ffffff"
-    readonly property color violet: "#7a4bff"
-    readonly property color violetInk: light ? "#5a33e0" : "#bda9ff"
-    readonly property color warnInk: light ? "#985800" : "#ffc24d"
-    readonly property color badInk: light ? "#c8261f" : "#ff8a7a"
-    // 16.0: a sheet of paper and one ink; the colour belongs to the wire
-    readonly property color bg: light ? "#f1efe8" : "#15141a"
-    readonly property color ink: light ? "#14131a" : "#f6f3ea"
-    readonly property color sub: light ? "#45424e" : "#d2cfc8"
-    readonly property color dim: light ? "#6a6673" : "#a09da6"
-    readonly property color line: light ? "#3314131a" : "#40f6f3ea"
+    readonly property color warnInk: light ? "#8a4f00" : "#ffc24d"
+    readonly property color badInk: light ? "#b8201a" : "#ff9184"
+    // 17.0 "Консоль": everything lies on a picture (Backdrop.qml), so the colours
+    // are one ink and glass of it. Night: white; day: nearly black.
+    readonly property color bg: light ? "#f5f5f7" : "#0b0d1a"
+    readonly property color ink: light ? "#10131f" : "#ffffff"
+    readonly property color sub: light ? "#434857" : "#c9cddb"
+    readonly property color dim: light ? "#5a6071" : "#a6acbf"
     readonly property color mint: accent
-    // the outline of what can be pressed or plugged, the outline of the wire
-    readonly property color edge: ink
-    readonly property color wireEdge: light ? "#14131a" : "#08070b"
-    readonly property color well: light ? "#0f14131a" : "#3d000000"
-    readonly property color paper: light ? "#fbfaf6" : "#1d1c24"
-    readonly property color raised: light ? "#1214131a" : "#1af6f3ea"
-    readonly property color lift: light ? "#2214131a" : "#2ef6f3ea"
-    readonly property color hair: light ? "#2414131a" : "#29f6f3ea"
-    readonly property color sheet: light ? "#fbfaf6" : "#24222c"
-    // 15.0: two fonts of our own (fonts/, OFL), the same on every PC: Onest for
-    // the text, Unbounded for names, titles and numbers. Segoe until they load.
-    FontLoader { id: onest; source: "fonts/Onest-Regular.ttf" }
-    FontLoader { source: "fonts/Onest-Medium.ttf" }
-    FontLoader { source: "fonts/Onest-SemiBold.ttf" }
-    FontLoader { source: "fonts/Onest-Bold.ttf" }
-    FontLoader { id: unbounded; source: "fonts/Unbounded-SemiBold.ttf" }
-    readonly property string face: onest.status === FontLoader.Ready ? "Onest" : "Segoe UI"
-    readonly property string display: unbounded.status === FontLoader.Ready ? unbounded.name : "Segoe UI"
-    // a person (Socket.qml): a colour and a kind of connector from the name
-    readonly property var kins: [["#ffd9cc", "#ff5a36"], ["#fff0bf", "#ffb21a"], ["#efffc4", "#8fcf1f"], ["#d2ffe3", "#1fc07a"], ["#d0fff9", "#12b5bd"], ["#d8efff", "#2f8cff"], ["#dfe3ff", "#5a5cff"], ["#ecdcff", "#9a4dff"], ["#ffdcf1", "#f23fa5"], ["#ffdce0", "#f0385c"]]
-    function kinOf(name) {
-        if (!name) return { a: Qt.color("#e6deff"), b: violet, kind: 0 }
-        let h = 7
-        for (let i = 0; i < name.length; i++) h = (h * 33 + name.charCodeAt(i)) % 1000003
-        const c = kins[h % kins.length]
-        return { a: Qt.color(c[0]), b: Qt.color(c[1]), kind: Math.floor(h / 10) % 7 }
-    }
-    // the wire from you to the friend you look at or play with; amber and red say that something is wrong
+    // the main button, the chosen option, and the words on them
+    readonly property color solid: ink
+    readonly property color solidInk: light ? "#ffffff" : "#0b0d1a"
+    readonly property color solidOver: light ? "#2c3142" : "#dfe3ee"
+    // glass: a field, a button, the same under the pointer, a hairline
+    readonly property color paper: light ? "#0d10131f" : "#17ffffff"
+    readonly property color raised: light ? "#1410131f" : "#24ffffff"
+    readonly property color lift: light ? "#2410131f" : "#38ffffff"
+    readonly property color hair: light ? "#2410131f" : "#24ffffff"
+    // a sheet over the page; a pane that lies on the picture itself
+    readonly property color sheet: light ? "#ffffff" : "#1a1d2e"
+    readonly property color pane: light ? "#e8ffffff" : "#dc1a1d2e"
+    // one font of our own (fonts/, OFL), the same on every PC. Segoe until it loads.
+    FontLoader { id: manrope; source: "fonts/Manrope-Medium.ttf" }
+    FontLoader { source: "fonts/Manrope-SemiBold.ttf" }
+    FontLoader { source: "fonts/Manrope-Bold.ttf" }
+    FontLoader { source: "fonts/Manrope-ExtraBold.ttf" }
+    readonly property string face: manrope.status === FontLoader.Ready ? "Manrope" : "Segoe UI"
     property bool visiting: false // the last time you were at that friend's console
-    property string lookingAt: "" // the chosen friend of the start page (FriendStage.qml)
+    property string lookingAt: "" // the chosen friend of the start page (FriendStage.qml), an id
     readonly property bool wrong: sessionUp && !!(owning ? ow.error : gs.error)
-    readonly property color wireA: wrong ? "#d8323c" : trouble ? "#ffd24a" : kinOf(fr.me || "").b
-    readonly property color wireB: wrong ? "#ff5a4a" : trouble ? "#f08a12" : kinOf(sessionUp ? partner : lookingAt).b
     // accent as text: darker on the light theme to stay readable
     readonly property color mintInk: light ? Qt.hsla(Math.max(0, accent.hslHue), 0.72, accent.hslHue > 0.5 && accent.hslHue < 0.95 ? 0.42 : 0.27, 1) : accent
-    function tone(c) { return light ? Qt.darker(c, 1.9) : c }
     readonly property bool slim: width < 860
     readonly property bool narrow: width < 640
-    Paper { anchors.fill: parent }
+    readonly property int side: narrow ? 20 : slim ? 34 : Math.round(Math.min(104, width * 0.047)) // from the edge of the window to the words
+    readonly property int titleSize: Math.round(Math.max(narrow ? 36 : 44, Math.min(96, height * 0.098)))
+    // a page that is a picture: the start, the game, its end; the others are for reading
+    readonly property bool scene: section === "home" || section === "play" && (sessionUp || summaryUp || !guesting && !owning)
+    readonly property bool railed: subPages.length > 0 && width >= 1020 // the list of pages stands beside the page
+    readonly property int railW: 230
+    readonly property bool choosesNow: !summaryUp && (section === "home" || section === "play" && !guesting && !owning)
+    // from the game down to its graph and settings
+    function showMore() {
+        const to = Math.max(0, Math.min(scroll.contentHeight - scroll.height, body.y + hero.y + hero.height + 6))
+        if (!motion) { scroll.contentY = to; return }
+        slide.to = to; slide.restart()
+    }
+    NumberAnimation { id: slide; target: scroll; property: "contentY"; duration: 420; easing.type: Easing.OutCubic }
+    Backdrop { id: back; anchors.fill: parent; visible: !hub.watching; art: hub.artNow; calm: !hub.scene || scroll.contentY > 110 }
+    TopLine { id: topLine; width: parent.width; visible: !hub.watching; ruled: scroll.contentY > 4 }
+    // the name of the menu entry and its pages: they stay while the page scrolls
+    Column {
+        visible: hub.railed && !hub.watching
+        z: 1 // over the page: a Flickable takes every press in its place
+        x: hub.side; y: topLine.height + 20; width: hub.railW; spacing: 22
+        HeadText { objectName: visible ? "sectionTitle" : ""; width: parent.width + 40; text: hub.sectionTitle(); size: 40 }
+        SubTabs { x: -16; width: parent.width; upright: true; pages: hub.railed ? hub.subPages : [] }
+    }
+    LabelText { objectName: "version"; visible: hub.railed && !hub.watching; x: hub.side; anchors { bottom: parent.bottom; bottomMargin: 24 } text: "Veyra Together " + hub.versionText; font.pixelSize: 13; color: hub.dim }
     Flickable {
         id: scroll
         visible: !hub.watching // 16.3: the video covers all of it
-        anchors.fill: parent
+        anchors { fill: parent; topMargin: topLine.height }
         contentWidth: width
-        contentHeight: Math.max(height, body.y + body.implicitHeight + hub.dockH + 12)
+        contentHeight: Math.max(height, body.y + body.implicitHeight + (hub.scene ? 18 : 56))
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
-        TopLine { id: topLine; width: parent.width }
+        onMovementStarted: slide.stop()
         ColumnLayout {
             id: body
             transform: Translate { id: bodyShift }
             ParallelAnimation {
                 id: pageIn
                 NumberAnimation { target: body; property: "opacity"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
-                NumberAnimation { target: bodyShift; property: "y"; from: 18; to: 0; duration: 340; easing.type: Easing.OutCubic }
+                NumberAnimation { target: bodyShift; property: "y"; from: 14; to: 0; duration: 320; easing.type: Easing.OutCubic }
             }
-            readonly property bool scene: hub.section === "home" && grid.known || hub.section === "play" && hub.sessionUp
+            readonly property real room: scroll.width - 2 * hub.side - (hub.railed ? hub.railW + 60 : 0)
             // settings are read line by line: a narrower column
-            width: Math.min(scroll.width - (hub.slim ? 36 : 80), scene ? (hub.sessionUp ? 1240 : 1480) : hub.menuAt === "settings" || hub.menuAt === "pad" ? 820 : 1040)
-            x: Math.round((scroll.width - width) / 2)
-            y: topLine.height + (scene ? 0 : hub.slim ? 6 : 18)
+            width: Math.min(room, hub.scene ? 1800 : hub.subPages.length ? 840 : hub.section === "friends" ? 1040 : 1240)
+            x: hub.side + (hub.railed ? hub.railW + 60 : 0)
+            y: hub.scene ? 8 : hub.railed ? 28 : 16
             spacing: 18
-            LabelText {
-                objectName: "sectionTitle"
-                visible: !body.scene
-                Layout.fillWidth: true; Layout.bottomMargin: 6
-                wrapMode: Text.Wrap; maximumLineCount: 2
-                text: hub.sectionTitle(); font.pixelSize: hub.narrow ? 28 : 40; font.family: hub.display; font.weight: Font.DemiBold; font.letterSpacing: -1.2; lineHeight: 1.05
+            // what is left of the window for a picture page
+            function rest(item) { return scroll.height - body.y - item.y - 18 }
+            Row {
+                visible: !hub.scene && !hub.railed
+                Layout.fillWidth: true; Layout.bottomMargin: 8
+                spacing: 16
+                IconBtn { id: backTo; objectName: "backRoles"; visible: hub.section === "play" && (hub.guesting || hub.owning) && !hub.sessionUp; anchors.verticalCenter: parent.verticalCenter; implicitWidth: 48; implicitHeight: 48; glyph: "left"; solid: true; tip: hub.tr("Назад"); onClicked: { hub.leaveRole(); hub.go("home") } }
+                HeadText { objectName: visible ? "sectionTitle" : ""; width: body.width - (backTo.visible ? 64 : 0); wrapMode: Text.Wrap; maximumLineCount: 2; text: hub.sectionTitle(); size: hub.narrow ? 32 : 44 }
             }
-            SubTabs { visible: pages.length > 0; pages: hub.subPages; Layout.fillWidth: true; Layout.bottomMargin: 8 }
+            SubTabs { visible: pages.length > 0; pages: hub.railed ? [] : hub.subPages; Layout.fillWidth: true; Layout.bottomMargin: 8 }
             // 11.3: a friend calls, or asks to be added by code
             CallBanner { Layout.fillWidth: true }
             UpdateBar { }
-            SummaryCard { visible: !!hub.summary && (hub.section === "home" || hub.section === "play") }
             // what went wrong the last time, until the next try
             Note {
                 objectName: "idleNote"
@@ -630,40 +696,15 @@ Rectangle {
                 Layout.fillWidth: true; Layout.preferredHeight: visible ? implicitHeight : 0
                 kind: "bad"; title: hub.trGo(st.error || "")
             }
-            Hero { id: hero; visible: hub.section === "play" && hub.sessionUp; tall: scroll.height - topLine.height - hub.dockH - 6 }
-            LiveChart { objectName: "liveTiles"; visible: hub.section === "play" && hub.liveNow }
-            // 15.0: the start is one scene: the friend and the wire to them; the
-            // other ways in stand quietly under it, or large while there are no friends
-            GridLayout {
-                id: grid
-                objectName: "chooseGrid"
-                readonly property bool known: hub.nativeGuest && (hub.fr.list || []).some(f => !f.blocked)
-                readonly property bool calm: known && hub.section === "home"
-                visible: hub.section === "home" || (hub.section === "play" && !hub.guesting && !hub.owning)
-                Layout.fillWidth: true
-                columns: calm ? 1 : body.width < 760 ? 1 : 2
-                columnSpacing: 36; rowSpacing: calm ? 16 : 14
-                FriendStage { id: friendStage; objectName: "friendStage"; visible: parent.calm; tall: scroll.height - topLine.height - hub.dockH - 76 - (hub.summary || hub.up.latest ? 90 : 0) }
-                Flow {
-                    id: ways
-                    visible: parent.calm
-                    Layout.alignment: Qt.AlignHCenter
-                    readonly property real natural: { let n = -8; for (let i = 0; i < children.length; i++) if (children[i].visible) n += children[i].width + 8; return n }
-                    Layout.preferredWidth: Math.min(body.width, Math.ceil(natural) + 1)
-                    spacing: 8
-                    Btn { objectName: visible ? "chooseHost" : ""; glyph: "cast"; text: hub.tr("Позвать по коду"); onClicked: hub.startOwner() }
-                    Btn { objectName: visible ? "chooseGuest" : ""; glyph: "keys"; text: hub.tr("У меня есть код"); onClicked: hub.startGuest() }
-                    CheckPill { }
-                }
-                LooseWire { visible: !parent.calm; Layout.columnSpan: parent.columns; Layout.fillWidth: true; Layout.preferredHeight: hub.narrow ? 110 : 150; Layout.topMargin: hub.narrow ? 0 : -6; lively: hostWay.hovered || guestWay.hovered; z: -1 }
-                RoleTile { id: hostWay; Layout.columnSpan: parent.columns; objectName: visible ? "chooseHost" : ""; visible: !parent.calm; host: true; text: hub.tr("Позвать по коду"); hint: hub.tr("Консоль у вас: друг увидит игру и сможет взять геймпад."); enabled: hub.nativeGuest; onClicked: hub.startOwner() }
-                RoleTile { id: guestWay; Layout.columnSpan: parent.columns; objectName: visible ? "chooseGuest" : ""; visible: !parent.calm; host: false; text: hub.tr("У меня есть код"); hint: hub.tr("Консоль у друга: играйте на ней со своего ПК."); enabled: hub.nativeGuest; onClicked: hub.startGuest() }
-                AddFriend { visible: hub.nativeGuest && !parent.known; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop }
-                CheckCard { brief: true; Layout.columnSpan: parent.known ? parent.columns : 1; visible: !parent.calm || hub.chk.running || hub.checkAsked; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; Layout.maximumWidth: parent.calm ? 620 : 10000 }
-            }
-            Later { on: hub.nativeGuest && hub.section === "friends"; sourceComponent: Component { FriendsPage { } } }
-            Later { on: hub.section === "play" && hub.guesting; sourceComponent: Component { GuestPanel { } } }
-            Later { on: hub.section === "play" && hub.owning; sourceComponent: Component { OwnerPanel { } } }
+            SummaryCard { id: over; visible: hub.summaryUp; tall: body.rest(over) }
+            Hero { id: hero; visible: hub.section === "play" && hub.sessionUp; tall: body.rest(hero) }
+            LiveChart { objectName: "liveTiles"; visible: hub.section === "play" && hub.liveNow; Layout.topMargin: 16; Layout.bottomMargin: 14; Layout.maximumWidth: 1240 }
+            // 17.0: the start is one friend over the last game with them; or, while
+            // there is nobody, the two ways in and your code
+            FriendStage { id: friendStage; objectName: "friendStage"; visible: hub.choosesNow; tall: body.rest(friendStage) }
+            Later { Layout.maximumWidth: 1240; on: hub.nativeGuest && hub.section === "friends"; sourceComponent: Component { FriendsPage { } } }
+            Later { Layout.maximumWidth: 1240; on: hub.section === "play" && hub.guesting && !hub.summaryUp; sourceComponent: Component { GuestPanel { } } }
+            Later { Layout.maximumWidth: 1240; on: hub.section === "play" && hub.owning && !hub.summaryUp; sourceComponent: Component { OwnerPanel { } } }
             Later { on: hub.section === "pad"; sourceComponent: Component { PadPage { } } }
             Later { on: hub.section === "devices"; sourceComponent: Component { DevicesPage { } } }
             Later { on: hub.section === "video"; sourceComponent: Component { VideoPage { } } }
@@ -673,6 +714,28 @@ Rectangle {
             Later { on: hub.section === "updates"; sourceComponent: Component { UpdatesPage { } } }
         }
     }
-    MenuDock { id: side; visible: hub.dockH > 0; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } }
+    // 17.0: what the check found (CheckPill.qml), over the start page
+    Item {
+        id: sheet
+        anchors.fill: parent
+        readonly property bool up: hub.checkAsked && hub.choosesNow
+        opacity: up ? 1 : 0; visible: opacity > 0
+        Behavior on opacity { enabled: hub.motion; NumberAnimation { duration: 180 } }
+        MouseArea { anchors.fill: parent; onClicked: hub.checkAsked = false }
+        Shortcut { sequence: "Esc"; enabled: sheet.up && hub.visible; onActivated: hub.checkAsked = false }
+        Rectangle {
+            anchors { right: parent.right; bottom: parent.bottom; rightMargin: Math.max(14, hub.side - 24); bottomMargin: 24 }
+            width: Math.min(460, parent.width - 28); height: Math.min(found.implicitHeight + 52, parent.height - topLine.height - 32)
+            radius: 20; color: hub.sheet
+            MouseArea { anchors.fill: parent }
+            Flickable {
+                anchors { fill: parent; margins: 26 }
+                contentWidth: width; contentHeight: found.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { }
+                CheckCard { id: found; width: parent.width }
+            }
+            IconBtn { objectName: "checkClose"; anchors { right: parent.right; top: parent.top; margins: 16 } glyph: "x"; tip: hub.tr("Закрыть"); onClicked: hub.checkAsked = false }
+        }
+    }
     Stage { id: stage }
 }

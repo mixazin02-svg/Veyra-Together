@@ -33,9 +33,9 @@ assert 'app/qml/Veyra/pads/series/base.png' in updates
 # 11.0: the Together screens in their own files, loaded by URL from HomePage.qml
 # 12.2: the 3D gamepads and Qt Quick 3D are gone; the card shadow stays
 for path in sorted(Path('studio/qml/Veyra/together').rglob('*')):
-    if path.is_file() and path.suffix in ('.qml','.js','.png','.ttf','.txt'):
+    if path.is_file() and path.suffix in ('.qml','.js','.png','.jpg','.ttf','.txt'):
         updates['app/qml/Veyra/'+path.relative_to('studio/qml/Veyra').as_posix()]=path.read_bytes()
-for name in ['Shell.qml','PadCheck.qml','Cable.qml','Socket.qml','fonts/Onest-Regular.ttf','fonts/Onest-SemiBold.ttf','fonts/Unbounded-SemiBold.ttf','fonts/OFL-Onest.txt','fonts/OFL-Unbounded.txt']:
+for name in ['Shell.qml','PadCheck.qml','Backdrop.qml','FriendTile.qml','fonts/Manrope-Medium.ttf','fonts/Manrope-SemiBold.ttf','fonts/Manrope-Bold.ttf','fonts/Manrope-ExtraBold.ttf','fonts/OFL-Manrope.txt']+['scenes/%s-%s.jpg'%(s,l) for s in ('lake','road','sea','north','sands') for l in ('dark','light','calmdark','calmlight','tile')]:
     assert 'app/qml/Veyra/together/'+name in updates, name
 assert not any('/together/pad3d/' in k or k.endswith('/Pad3D.qml') for k in updates)
 if Path('out/TogetherPlugin.dll').is_file():

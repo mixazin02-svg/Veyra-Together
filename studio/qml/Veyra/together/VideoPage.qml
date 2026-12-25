@@ -7,7 +7,7 @@ import QtQuick.Window
 import ".."
 // 11.0: "Видео и звук": what the owner sends, what the guest hears, the Veyra picture
 ColumnLayout {
-    spacing: 36
+    spacing: 40
     SetGroup {
         title: hub.tr("Когда вы в гостях")
         note: hub.tr("Как этот ПК показывает игру друга.") + " "

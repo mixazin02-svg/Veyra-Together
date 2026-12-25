@@ -2,7 +2,7 @@
 asks VeyraLink for the guest and owner states through the Qt bridge and opens
 the Together screen from the dock action; nothing may create a browser."""
 from pathlib import Path
-import os,subprocess,sys
+import os,re,subprocess,sys
 from manifest import merge
 root=Path(sys.argv[1]).resolve()
 main=root/'app/qml/Veyra/Main.qml'
@@ -35,7 +35,7 @@ probe=b'''
         interval: 230
         property int step: -1
         readonly property var checks: [
-            ["home","chooseHost","chooseGuest","checkCard"], ["play","chooseHost"],
+            ["home","chooseHost","chooseGuest","checkPill","addFriend"], ["play","chooseHost"],
             ["owner","ownStart","?ownSlot","ownQuality"], ["guest","guestConnect","guestCode"],
             ["friends","friendsCard"], ["devices","devPads"], ["pad","padCheckCard"],
             ["video","videoOwner","videoGuest"], ["net","netRoute","backupServer"],
@@ -92,13 +92,16 @@ probe=b'''
             shell.go("home")
             root.studioAction.trigger()
             // 15.0: the fonts come with the package: what Windows really draws with
-            for (const f of [[shell.face, Font.Normal], [shell.face, Font.DemiBold], [shell.face, Font.Bold], [shell.display, Font.DemiBold]]) {
+            for (const f of [[shell.face, Font.Medium], [shell.face, Font.DemiBold], [shell.face, Font.Bold], [shell.face, Font.ExtraBold]]) {
                 const t = Qt.createQmlObject("import QtQuick; Text { text: 'Ag' }", shell)
                 t.font.family = f[0]
                 t.font.weight = f[1]
                 console.warn("Together probe font " + f[0] + " " + f[1] + ": " + t.fontInfo.family + ", " + t.fontInfo.styleName + ", " + t.fontInfo.weight)
                 t.destroy()
             }
+            // 17.0: the picture behind the pages: this Windows reads the JPEG
+            const back = findItem(shell, "backdrop")
+            console.warn("Together probe picture " + back.art.split("/").pop() + " " + back.ready + " " + back.px)
             console.warn("Together probe done")
         }
     }
@@ -122,8 +125,9 @@ try:
         assert 'Together probe '+tab+' ready' in text, 'Empty or invisible screen: '+tab
     assert 'Together probe backend d3d11' in text
     assert 'Together probe done' in text
-    for font, drawn in (('Onest 400','Onest'),('Onest 600','Onest'),('Unbounded','Unbounded')):
-        assert any('Together probe font '+font in line and ': '+drawn in line.split('probe font')[1] for line in text.splitlines()), 'font not used: '+font
+    for weight in ('500','600','700','800'):
+        assert any('Together probe font Manrope '+weight+': Manrope' in line and line.rstrip().endswith(', '+weight) for line in text.splitlines()), 'font not used: Manrope '+weight
+    assert re.search(r'Together probe picture \w+ true \d{3,}', text), 'no picture behind the pages'
     # 11.0: the screen is together/Shell.qml and one file per part, loaded by URL
     assert 'Together shell failed' not in text, 'together/Shell.qml did not load'
     assert not [l for l in text.splitlines() if 'together/' in l and '.qml:' in l], 'a together/ QML file reported an error'

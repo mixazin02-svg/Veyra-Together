@@ -33,8 +33,8 @@ Column {
         if (res.ok) hub.padLocal = hub.padRead("pad-view") || hub.padLocal
     }
     function opts(values) { return values.map(n => ({v:n,t:n+"%"})) }
-    LabelText {
-        width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 20; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.4
+    HeadText {
+        width: parent.width; wrapMode: Text.Wrap; size: 22
         text: box.txt("Профиль геймпада","Controller profile") + "   ·   " + (box.pad && box.pad.battery >= 0 ? box.pad.battery + "%" : box.pad && box.pad.power === 2 ? "USB" : box.txt("Заряд неизвестен","Battery unknown")) + (box.cfg && !box.cfg.vibration ? box.txt("   ·   Вибрация выключена","   ·   Rumble off") : hub.gs.rumbleState > 0 ? box.txt("   ·   Вибрация принята","   ·   Rumble accepted") : hub.gs.rumbleState < 0 ? box.txt("   ·   Сбой вибрации","   ·   Rumble failed") : "")
     }
     LabelText { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 15; color: hub.sub; lineHeight: 1.15; text: box.txt("Выше показаны исходные нажатия. Мёртвые зоны и раскладка применяются при передаче другу.","The tester shows raw input. Dead zones and mapping apply to outgoing input.") }

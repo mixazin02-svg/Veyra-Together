@@ -415,6 +415,7 @@ func (o *nativeOwner) startRun(cfg ownerConfig, previous *uint64) {
 	if previous == nil {
 		o.game.reset()
 		o.game.own = true
+		covers.begin(friendKey(cfg.Friend, cfg.Secret))
 		if warmEncoder != nil {
 			go warmEncoder() // 14.1
 		}
@@ -490,6 +491,7 @@ func (o *nativeOwner) finish(run uint64, reason string, failed bool) {
 func (o *nativeOwner) over() {
 	if o.st.Phase != "ended" {
 		o.st.Summary = o.game.summary("owner", o.st.Friend, time.Now())
+		covers.end("owner", o.game.length())
 	}
 }
 

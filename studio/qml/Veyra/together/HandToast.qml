@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// 14.2: "Дай поиграть" over the game (ask.go). The friend's socket
+// 14.2: "Дай поиграть" over the game (ask.go). The picture of the friend
 // comes in from the top edge and opens into a line: who asks, and the
 // two answers. The same line tells both sides when the gamepad changes hands.
 // A window of its own: the video of a guest is one, and the owner may be in
@@ -74,7 +74,7 @@ Window {
     onWordsChanged: if (mode) shownWords = words
     onMoreChanged: if (mode) shownMore = more
     readonly property bool wanted: mode !== "" && !onPage
-    property real open: 0 // 0 a circle, 1 the whole line
+    property real open: 0 // 0 the picture alone, 1 the whole line
     property real drop: 0 // 0 above the edge, 1 in place
     onWantedChanged: {
         come.stop(); go.stop()
@@ -96,34 +96,31 @@ Window {
     color: "transparent"
     visible: drop > 0 && !!transientParent && transientParent.visible
     readonly property int tall: Math.max(80, texts.implicitHeight + 32)
-    readonly property int full: 82 + texts.width + (acts.visible ? acts.implicitWidth + 38 : 34)
-    width: Math.max(80, full); height: tall + 14
+    readonly property int full: 126 + texts.width + (acts.visible ? acts.implicitWidth + 38 : 34)
+    width: Math.max(small, full); height: tall + 14
+    readonly property int small: 122
     x: transientParent ? transientParent.x + Math.round((transientParent.width - width) / 2) : 0
     y: transientParent ? transientParent.y + 26 : 0
     readonly property color ink: "#ffffff"
-    readonly property color dim: "#c9c7d6"
+    readonly property color dim: "#c9cddb"
     Rectangle {
         id: pill
         anchors.horizontalCenter: parent.horizontalCenter
         y: -(height + 4) * (1 - toast.drop)
-        width: 80 + (toast.width - 80) * toast.open
+        width: toast.small + (toast.width - toast.small) * toast.open
         height: 80 + (toast.tall - 80) * toast.open
-        radius: Math.min(height / 2, 40)
-        color: "#f714131a"; border.width: 3; border.color: toast.bad ? "#ff8f8a" : "#f6f3ea"
+        radius: 18
+        color: "#f60b0d1a"; border.width: toast.bad ? 2 : 1; border.color: toast.bad ? "#ff9184" : "#33ffffff"
         clip: true
-        Socket {
-            id: face
-            x: 13; y: 13; size: 54; name: toast.who; unknown: !toast.who; edge: "#f6f3ea"; back: "#14131a"
-            ring: toast.asks || toast.mode === "wait"
-        }
+        FriendTile { id: face; x: 13; y: 13; width: 96; height: 54; round: 9; f: hub.friendNamed(toast.who) }
         Column {
             id: texts
-            x: 84; anchors.verticalCenter: parent.verticalCenter
+            x: 126; anchors.verticalCenter: parent.verticalCenter
             opacity: Math.max(0, toast.open * 2 - 1); spacing: 2
-            readonly property real most: Math.max(150, (toast.transientParent ? toast.transientParent.width : 900) - 430)
+            readonly property real most: Math.max(150, (toast.transientParent ? toast.transientParent.width : 900) - 480)
             width: Math.min(most, Math.max(head.implicitWidth, foot.visible ? Math.min(360, foot.implicitWidth) : 0))
-            Text { id: head; objectName: "handWords"; width: Math.min(implicitWidth, texts.most); elide: Text.ElideRight; text: toast.shownWords; font.family: hub.face; font.pixelSize: 19; font.weight: Font.DemiBold; color: toast.ink }
-            Text { id: foot; visible: text !== ""; width: Math.min(implicitWidth, texts.width); wrapMode: Text.Wrap; text: toast.shownMore; font.family: hub.face; font.pixelSize: 15; color: toast.bad ? "#ffa19c" : toast.dim }
+            Text { id: head; objectName: "handWords"; width: Math.min(implicitWidth, texts.most); elide: Text.ElideRight; text: toast.shownWords; font.family: hub.face; font.pixelSize: 20; font.weight: Font.ExtraBold; font.letterSpacing: -0.4; color: toast.ink }
+            Text { id: foot; visible: text !== ""; width: Math.min(implicitWidth, texts.width); wrapMode: Text.Wrap; text: toast.shownMore; font.family: hub.face; font.pixelSize: 15; font.weight: Font.Medium; color: toast.bad ? "#ff9184" : toast.dim }
         }
         Row {
             id: acts

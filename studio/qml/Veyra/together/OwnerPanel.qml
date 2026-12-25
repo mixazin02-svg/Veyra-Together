@@ -10,11 +10,11 @@ import ".."
 GridLayout {
     id: op
     columns: hub.slim ? 1 : 2
-    columnSpacing: 44; rowSpacing: 18
+    columnSpacing: 56; rowSpacing: 26
     readonly property bool running: ["starting", "live", "resuming"].indexOf(hub.ow.phase) >= 0
     ColumnLayout {
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-        spacing: 18
+        spacing: 22
         SectionCard {
             visible: !hub.ownLive
             title: hub.tr("Кого зовём?")
@@ -22,7 +22,7 @@ GridLayout {
             Or { visible: (hub.fr.list || []).length > 0; text: hub.tr("или нового друга") }
             Btn {
                 objectName: "ownStart"
-                width: parent.width; implicitHeight: 56; highlight: true; glyph: "cast"; text: hub.tr("Получить код для друга")
+                width: parent.width; implicitHeight: 56; highlight: true; glyph: "keys"; text: hub.tr("Получить код для друга")
                 enabled: hub.ownRoute !== "turn" || !!hub.ow.turn
                 onClicked: hub.ownCall({ op: "owner-start", route: hub.ownRoute, height: hub.ownHeight, fps: hub.ownFps, rate: hub.ownRate, source: hub.ownSource, auto: hub.ownAuto, invite: true })
             }
@@ -127,14 +127,14 @@ GridLayout {
     }
     ColumnLayout {
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-        spacing: 18
+        spacing: 26
         CheckCard { role: "owner"; visible: !hub.ownLive }
         SectionCard {
             objectName: "ownResponse"
             visible: hub.ow.phase === "live" && !!hub.ow.resp // 16.1: the friend measured it (response.go)
             title: hub.tr("Отклик у друга")
             hint: hub.tr("Сколько проходит у друга от нажатия до ответа на экране. Последнюю часть чувствуете и вы: её уменьшают режим 60 или 120 к/с в игре и выключенная генерация кадров в Veyra.")
-            ResponseWire { width: parent.width; own: true; r: hub.ow.resp || null }
+            ResponseBar { width: parent.width; own: true; r: hub.ow.resp || null }
         }
         // 10.5: quality, also during the stream
         SectionCard {

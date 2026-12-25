@@ -11,11 +11,11 @@ Column {
     Row {
         spacing: 8
         NavIcon { width: 18; height: 18; name: glyph; color: hub.dim; anchors.verticalCenter: parent.verticalCenter }
-        LabelText { text: title; font.pixelSize: 16; font.weight: Font.DemiBold }
+        LabelText { text: title; font.pixelSize: 17; font.weight: Font.Bold }
     }
     Rectangle {
         width: parent.width; height: g.implicitHeight + 32; color: "transparent"
-        Rectangle { width: parent.width; height: 1.5; color: hub.hair }
+        Rectangle { width: parent.width; height: 1; color: hub.hair }
         // equal columns, so the numbers of all groups stand under each other
         Flow {
             id: g; y: 18; width: parent.width; spacing: 20

@@ -663,6 +663,7 @@ func pumpRTP(ctx context.Context, track *rtc.TrackRemote, w io.Writer, pli func(
 			if data == nil {
 				continue
 			}
+			covers.offer(sink.codec, data) // 17.0 (cover.go)
 			select {
 			case frames <- data:
 			default:

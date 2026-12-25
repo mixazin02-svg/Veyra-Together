@@ -47,7 +47,8 @@ type friendEntry struct {
 // friendVisit is one session with a friend: when and who shared.
 type friendVisit struct {
 	At   int64  `json:"at"`
-	Role string `json:"role"` // owner: we shared; guest: we watched
+	Role string `json:"role"`          // owner: we shared; guest: we watched
+	Sec  int    `json:"sec,omitempty"` // 17.0: how long the game was
 }
 
 const friendHistory = 10
@@ -68,6 +69,7 @@ type friendView struct {
 	History []friendVisit `json:"history"`
 	Ver     string        `json:"ver"` // 13.4
 	Old     bool          `json:"old"` // 13.4: older than this PC's
+	Art     string        `json:"art"` // 17.0: a frame of the last game: file:///…, without "-dark.jpg" (cover.go)
 }
 
 type friendOffer struct {
@@ -233,6 +235,45 @@ func touchFriend(key, role string) {
 	}
 }
 
+// playedWith (17.0) writes down how long the game was that has just ended. Two
+// who became friends during it have no visit yet: that game is their first.
+func playedWith(key, role string, since time.Time, seconds int) {
+	friendFileLock.Lock()
+	defer friendFileLock.Unlock()
+	f := loadFriends()
+	for i := range f.Friends {
+		x := &f.Friends[i]
+		if x.Key != key {
+			continue
+		}
+		if n := len(x.History); n > 0 && x.History[n-1].At >= since.Unix()-1 {
+			x.History[n-1].Sec = seconds
+		} else {
+			x.Count++
+			x.History = append(x.History, friendVisit{At: since.Unix(), Role: role, Sec: seconds})
+			x.History = x.History[max(0, len(x.History)-friendHistory):]
+		}
+		x.Last = time.Now().Unix()
+		saveFriends(f)
+		return
+	}
+}
+
+// friendIDOf finds the friend of a key, "" when there is none.
+func friendIDOf(key string) string {
+	if key == "" {
+		return ""
+	}
+	friendFileLock.Lock()
+	defer friendFileLock.Unlock()
+	for _, x := range loadFriends().Friends {
+		if x.Key == key {
+			return x.ID
+		}
+	}
+	return ""
+}
+
 func addFriend(key, name string) error {
 	friendFileLock.Lock()
 	defer friendFileLock.Unlock()
@@ -296,6 +337,7 @@ func (h *friendHub) message(raw json.RawMessage) {
 			h.outgoing = ""
 			h.mu.Unlock()
 			err := addFriend(m.Key, name)
+			go covers.known(m.Key)
 			h.mu.Lock()
 			h.note = "«" + name + "» теперь в друзьях."
 			if err != nil {
@@ -368,6 +410,7 @@ func (h *friendHub) command(raw []byte) []byte {
 		f.Friends = out
 		saveFriends(f)
 		friendFileLock.Unlock()
+		dropCover(c.ID)
 	case "friend-offer":
 		friendFileLock.Lock()
 		me := myName(loadFriends())
@@ -400,6 +443,7 @@ func (h *friendHub) command(raw []byte) []byte {
 				break
 			}
 			err := addFriend(in.Key, in.Name)
+			go covers.known(in.Key)
 			send(map[string]any{"friend": map[string]string{"op": "accept", "key": in.Key, "name": me}})
 			h.mu.Lock()
 			h.note = "«" + in.Name + "» теперь в друзьях."
@@ -421,12 +465,13 @@ func (h *friendHub) state() []byte {
 	}
 	friendFileLock.Unlock()
 	list := make([]friendView, 0, len(f.Friends))
+	art := coverList()
 	for _, x := range f.Friends {
 		h := x.History
 		if h == nil {
 			h = []friendVisit{}
 		}
-		list = append(list, friendView{ID: x.ID, Name: x.Name, Last: x.Last, Fav: x.Fav, Blocked: x.Blocked, Count: x.Count, History: h, Ver: x.Ver, Old: x.Ver != "" && newerVersion(togetherVersion, x.Ver)})
+		list = append(list, friendView{ID: x.ID, Name: x.Name, Last: x.Last, Fav: x.Fav, Blocked: x.Blocked, Count: x.Count, History: h, Ver: x.Ver, Old: x.Ver != "" && newerVersion(togetherVersion, x.Ver), Art: art[x.ID]})
 	}
 	// favourites, then the friends seen most recently; blocked ones last
 	sort.SliceStable(list, func(i, j int) bool {
@@ -450,4 +495,13 @@ func (h *friendHub) state() []byte {
 	}
 	out, _ := json.Marshal(st)
 	return out
+}
+
+// friendKey is the key two PCs start with when they are friends, "" for a game
+// by a code: its secret belongs to that session only.
+func friendKey(name, secret string) string {
+	if name == "" {
+		return ""
+	}
+	return secret
 }

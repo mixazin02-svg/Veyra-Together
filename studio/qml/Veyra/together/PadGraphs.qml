@@ -44,7 +44,7 @@ Column {
         const v = range[j].filter(x => x !== undefined)
         return { n: v.length, avg: v.length ? v.reduce((p, q) => p + q, 0) / v.length : 0 }
     }
-    LabelText { text: hub.tr("Оси за 4 секунды"); font.pixelSize: 20; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.4 }
+    HeadText { text: hub.tr("Оси за 4 секунды"); size: 22 }
     Flow {
         width: parent.width; spacing: 20
         Repeater {
@@ -69,7 +69,7 @@ Column {
                         c.reset()
                         const y = v => (1 - (Math.max(lo, Math.min(1, v)) - lo) / (1 - lo)) * (h - 8) + 4
                         // recessive grid: the limits and the centre
-                        c.strokeStyle = hub.line; c.lineWidth = 1
+                        c.strokeStyle = hub.hair; c.lineWidth = 1
                         for (const g of lo < 0 ? [-1, 0, 1] : [0, 1]) { c.beginPath(); c.moveTo(0, y(g)); c.lineTo(w, y(g)); c.stroke() }
                         const hs = pg.hist
                         const cols = [pg.c1, pg.c2]
@@ -115,7 +115,7 @@ Column {
     }
     RowLayout {
         width: parent.width; spacing: 10
-        LabelText { text: hub.tr("Диапазон стиков"); font.pixelSize: 20; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.4 }
+        HeadText { text: hub.tr("Диапазон стиков"); size: 22 }
         Item { Layout.fillWidth: true }
         Btn { objectName: "rangeReset"; flat: true; implicitHeight: 44; text: hub.tr("Сбросить"); onClicked: { pg.range = [[], []]; pg.tick++ } }
     }
@@ -137,7 +137,7 @@ Column {
                     onPaint: {
                         const c = getContext("2d"), r = 68, cx = 80, cy = 80
                         c.reset()
-                        c.strokeStyle = hub.line; c.lineWidth = 1
+                        c.strokeStyle = hub.hair; c.lineWidth = 1
                         c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke()
                         c.beginPath(); c.moveTo(cx - r, cy); c.lineTo(cx + r, cy); c.moveTo(cx, cy - r); c.lineTo(cx, cy + r); c.stroke()
                         // the reach found so far, sector by sector
@@ -157,7 +157,7 @@ Column {
                         const p = pg.pad
                         if (p && p.ax) {
                             const x = p.ax[index * 2], y = p.ax[index * 2 + 1]
-                            c.fillStyle = hub.ink; c.strokeStyle = hub.light ? "#ffffff" : "#15141d"; c.lineWidth = 2
+                            c.fillStyle = hub.ink; c.strokeStyle = hub.bg; c.lineWidth = 2
                             c.beginPath(); c.arc(cx + x * r, cy + y * r, 7, 0, Math.PI * 2); c.fill(); c.stroke()
                         }
                     }
@@ -166,7 +166,7 @@ Column {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
                     readonly property var info: { pg.tick; return pg.reach(index) }
-                    LabelText { text: index ? hub.tr("Правый стик") : hub.tr("Левый стик"); font.pixelSize: 17; font.weight: Font.DemiBold }
+                    LabelText { text: index ? hub.tr("Правый стик") : hub.tr("Левый стик"); font.pixelSize: 17; font.weight: Font.Bold }
                     LabelText { font.pixelSize: 14; color: hub.sub; text: hub.tr("Пройдено секторов: ") + parent.info.n + " / 32" }
                     LabelText { font.pixelSize: 14; color: hub.sub; text: hub.tr("Средний охват: ") + (parent.info.n ? Math.round(parent.info.avg * 100) + " %" : "—") }
                     LabelText {

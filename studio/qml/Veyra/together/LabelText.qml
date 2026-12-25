@@ -6,5 +6,6 @@ Text {
     color: hub.ink
     font.family: hub.face
     font.pixelSize: 15
+    font.weight: Font.Medium
     elide: Text.ElideRight
 }

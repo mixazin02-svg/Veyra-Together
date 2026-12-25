@@ -7,7 +7,7 @@ import QtQuick.Window
 import ".."
 // 11.0: "Настройки": language, theme and the Veyra settings
 ColumnLayout {
-    spacing: 36
+    spacing: 40
     SetGroup {
         objectName: "setLook"
         title: hub.tr("Язык и вид")
@@ -40,6 +40,12 @@ ColumnLayout {
             }
         }
         // 11.2: "Меньше" keeps every screen still: no transitions, pulses or radar
+        // 17.0: cover.go
+        SetRow {
+            visible: hub.frames !== undefined
+            label: hub.tr("Кадры из игр на фоне"); hint: hub.frames ? hub.tr("Последний кадр каждой игры остаётся только на этом ПК.") : hub.tr("Вместо кадров — рисунки. Сохранённые кадры удалены.")
+            Choice { objectName: "setFrames"; width: implicitWidth; options: [{ v: true, t: hub.tr("Да") }, { v: false, t: hub.tr("Нет") }]; current: hub.frames; onPicked: v => hub.framesCall(v ? "on" : "off") }
+        }
         Choice { objectName: "setMotion"; label: hub.tr("Анимации"); options: [{ v: "full", t: hub.tr("Обычные") }, { v: "less", t: hub.tr("Меньше") }]; current: hub.lessMotion ? "less" : "full"; onPicked: v => hub.loadMotion(v) }
     }
     // 14.2: the icon near the clock (bell.go)

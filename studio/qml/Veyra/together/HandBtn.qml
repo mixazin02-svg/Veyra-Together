@@ -11,7 +11,7 @@ AbstractButton {
     focusPolicy: Qt.NoFocus
     scale: hb.down && hub.motion ? 0.96 : 1
     Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 110 } }
-    background: Rectangle { radius: 23; color: hb.strong ? (hb.hovered ? Qt.lighter(hub.accent, 1.08) : hub.accent) : hb.hovered ? "#40ffffff" : "#26ffffff" }
-    contentItem: Item { Text { id: t; anchors.centerIn: parent; text: hb.text; font.family: hub.face; font.pixelSize: 15; font.weight: Font.DemiBold; color: hb.strong ? hub.onAccent : "#ffffff" } }
+    background: Rectangle { radius: 12; color: hb.strong ? (hb.hovered ? Qt.lighter(hub.accent, 1.08) : hub.accent) : hb.hovered ? "#40ffffff" : "#26ffffff" }
+    contentItem: Item { Text { id: t; anchors.centerIn: parent; text: hb.text; font.family: hub.face; font.pixelSize: 15; font.weight: Font.Bold; color: hb.strong ? hub.onAccent : "#ffffff" } }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 }

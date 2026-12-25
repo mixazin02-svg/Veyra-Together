@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// 13.4: five ready qualities as tiles; the chosen one is lit.
+// 13.4: five ready qualities as tiles; the chosen one is solid.
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 import ".."
 Grid {
     id: ps
@@ -17,28 +16,27 @@ Grid {
     ]
     width: parent ? parent.width : 0
     columns: width >= 620 ? 5 : width >= 300 ? 3 : 2
-    spacing: 10
+    spacing: 8
     Repeater {
         model: ps.list
         AbstractButton {
             id: one
             readonly property bool on: hub.ownHeight === modelData.h && hub.ownRate === modelData.r && hub.ownFps === (modelData.f || 60) && hub.ownAuto
-            width: (ps.width - (ps.columns - 1) * ps.spacing) / ps.columns; height: 78
+            width: (ps.width - (ps.columns - 1) * ps.spacing) / ps.columns; height: 74
             hoverEnabled: true
             Accessible.name: modelData.t + " " + modelData.n
             onClicked: { ps.chosen(); hub.ownHeight = modelData.h; hub.ownRate = modelData.r; hub.ownFps = modelData.f || 60; hub.ownAuto = true; hub.ownSet() }
             background: Rectangle {
-                radius: 20
-                color: one.on ? hub.ink : one.hovered ? Qt.tint(hub.paper, hub.raised) : hub.paper
-                border.width: one.visualFocus ? 4 : 2.5
-                border.color: one.visualFocus ? hub.mintInk : hub.edge
+                radius: 12
+                color: one.on ? hub.solid : one.hovered ? hub.lift : hub.paper
+                border.width: one.visualFocus ? 3 : 0; border.color: one.on ? hub.accent : hub.ink
                 Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } }
             }
             contentItem: Item {
                 Column {
-                    anchors.centerIn: parent; spacing: 3
-                    LabelText { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, one.width - 6); text: modelData.t; font.weight: Font.DemiBold; font.pixelSize: 16; color: one.on ? hub.bg : hub.ink }
-                    LabelText { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, one.width - 8); text: modelData.n; font.pixelSize: 13; color: one.on ? hub.bg : hub.dim; opacity: one.on ? 0.7 : 1 }
+                    anchors.centerIn: parent; spacing: 2
+                    LabelText { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, one.width - 6); text: modelData.t; font.weight: Font.Bold; font.pixelSize: 16; color: one.on ? hub.solidInk : hub.ink }
+                    LabelText { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, one.width - 8); text: modelData.n; font.pixelSize: 13; color: one.on ? hub.solidInk : hub.dim; opacity: one.on ? 0.75 : 1 }
                 }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }

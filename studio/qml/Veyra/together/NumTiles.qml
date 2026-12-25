@@ -6,26 +6,25 @@ import ".."
 Row {
     id: nt
     property string code
-    property color tint: hub.ink
     property real tile: 84
-    spacing: tile * 0.12
+    spacing: tile * 0.11
     Repeater {
         model: nt.code.length
         Item {
-            width: nt.tile + (index === Math.floor(nt.code.length / 2) - 1 ? nt.tile * 0.24 : 0); height: nt.tile * 1.28
+            width: nt.tile + (index === Math.floor(nt.code.length / 2) - 1 ? nt.tile * 0.22 : 0); height: nt.tile * 1.26
             Rectangle {
                 id: box
-                width: nt.tile; height: parent.height; radius: nt.tile * 0.24
-                color: hub.ink
-                LabelText { anchors.centerIn: parent; text: nt.code.charAt(index); font.pixelSize: nt.tile * 0.6; font.weight: Font.DemiBold; font.family: hub.display; color: hub.bg }
+                width: nt.tile; height: parent.height; radius: nt.tile * 0.17
+                color: hub.lift
+                LabelText { anchors.centerIn: parent; text: nt.code.charAt(index); font.pixelSize: nt.tile * 0.68; font.weight: Font.ExtraBold }
                 transform: Translate { id: up }
                 SequentialAnimation {
                     running: hub.motion && nt.visible
                     PropertyAction { target: box; property: "opacity"; value: 0 }
-                    PauseAnimation { duration: 80 * index }
+                    PauseAnimation { duration: 60 * index }
                     ParallelAnimation {
-                        NumberAnimation { target: box; property: "opacity"; to: 1; duration: 180 }
-                        NumberAnimation { target: up; property: "y"; from: 26; to: 0; duration: 460; easing.type: Easing.OutBack }
+                        NumberAnimation { target: box; property: "opacity"; to: 1; duration: 200 }
+                        NumberAnimation { target: up; property: "y"; from: 20; to: 0; duration: 380; easing.type: Easing.OutCubic }
                     }
                 }
             }

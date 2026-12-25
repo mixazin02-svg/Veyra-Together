@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // 11.0: the friends: call one or go to one; the rest (favourite, block,
-// delete) is behind "···". 16.0: a patch panel: a line for a friend with their
-// socket; the wire comes from the edge of the window to the line you point at
-// and to those who call. Under them how to add one and the name they see.
+// delete) is behind "···". 17.0: a line for a friend with the picture of your
+// last game. Under them how to add one and the name they see.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -39,95 +38,78 @@ ColumnLayout {
     Column {
         id: tiles
         visible: fl.list.length > 0
-        Layout.fillWidth: true
-        readonly property real edge: Math.max(0, (hub.width - fl.width) / 2)
+        Layout.fillWidth: true; Layout.leftMargin: -14; Layout.rightMargin: -14
+        spacing: 4
         Repeater {
             model: fl.list
             Item {
                 id: row
                 readonly property string st: (hub.fr.status || {})[modelData.id] || ""
                 readonly property bool more: fl.opened === modelData.id
-                readonly property bool slim: fl.width < 700 // the buttons go under the name
-                readonly property bool lit: st !== "" || over.hovered && !modelData.blocked
-                width: tiles.width; height: slim ? 146 : 104
-                Rectangle { width: parent.width; height: index ? 1.5 : 3; color: index ? hub.hair : hub.edge }
+                readonly property bool slim: fl.width < 760 // the buttons go under the name
+                width: tiles.width; height: slim ? 148 : 112
                 HoverHandler { id: over }
+                Rectangle { anchors.fill: parent; radius: 16; color: hub.raised; opacity: row.st !== "" || over.hovered ? 1 : 0; Behavior on opacity { enabled: hub.motion; NumberAnimation { duration: 140 } } }
                 transform: Translate { id: slide }
                 Component.onCompleted: if (hub.motion && fl.isNew(modelData.id)) arrive.start()
                 ParallelAnimation {
                     id: arrive
                     NumberAnimation { target: row; property: "opacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: slide; property: "x"; from: -60; to: 0; duration: 420; easing.type: Easing.OutBack }
+                    NumberAnimation { target: slide; property: "x"; from: -40; to: 0; duration: 360; easing.type: Easing.OutCubic }
                 }
-                Loader {
-                    // the wire: painted only for the line that needs it
-                    property real reach: row.lit ? 1 : 0
-                    Behavior on reach { enabled: hub.motion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-                    active: reach > 0
-                    x: -tiles.edge; y: 0; width: tiles.edge + face.x + 12; height: 104
-                    sourceComponent: Cable {
-                        thick: 13; a: hub.wireA; b: face.tone; kind: face.kind; shaded: false
-                        readonly property real e: -50 + (width + 46) * parent.reach
-                        way: [e - 420, 66, e - 260, 66, e - 180, 52, e, 52]
-                        flow: row.st === "host" ? -1 : row.st === "want" ? 1 : 0; pace: 160
-                    }
-                }
-                Socket {
-                    id: face
-                    x: row.slim ? 6 : 34; y: 16
-                    size: 72; name: modelData.name; quiet: !!modelData.blocked; ring: row.st !== ""; asleep: !ring && !hub.friendHere(modelData); dot: hub.friendDot(modelData)
-                }
+                FriendTile { id: face; x: 14; y: 14; width: row.slim ? 128 : 149; height: row.slim ? 72 : 84; f: modelData; quiet: !!modelData.blocked; calling: row.st !== "" }
                 Column {
-                    x: face.x + face.width + 22; width: row.slim ? row.width - x - 56 : acts.x - x - 18
+                    x: face.x + face.width + 22; width: row.slim ? row.width - x - 70 : acts.x - x - 18
                     y: face.y + (face.height - height) / 2
-                    spacing: 3
+                    spacing: 2
                     Row {
                         spacing: 8
-                        LabelText { width: Math.min(implicitWidth, row.width * 0.5); text: modelData.name; font.weight: Font.DemiBold; font.pixelSize: row.slim ? 21 : 26; font.family: hub.display; font.letterSpacing: -0.7; color: modelData.blocked ? hub.dim : hub.ink }
+                        HeadText { width: Math.min(implicitWidth, row.width * 0.5); text: modelData.name; size: row.slim ? 21 : 24; color: modelData.blocked ? hub.dim : hub.ink }
                         NavIcon { visible: !!modelData.fav; name: "starred"; width: 17; height: 17; color: hub.warnInk; anchors.verticalCenter: parent.verticalCenter }
                     }
                     // 11.0: how many sessions and when the last one was; 13.4: the version when it is old
                     LabelText {
                         width: parent.width; font.pixelSize: 15
-                        color: row.st || hub.friendHere(modelData) === "here" && !modelData.old ? hub.mintInk : modelData.old ? hub.warnInk : hub.dim
-                        font.weight: row.st ? Font.DemiBold : Font.Normal
-                        text: modelData.blocked ? hub.tr("заблокирован") : row.st === "host" ? hub.tr("зовёт играть") : row.st === "want" ? hub.tr("хочет поиграть") : modelData.old ? hub.tr("старая версия") + (modelData.ver ? " · " + modelData.ver : "") : hub.friendSeen(modelData)
+                        color: row.st || hub.friendHere(modelData) === "here" && !modelData.old ? hub.mintInk : modelData.old ? hub.warnInk : hub.sub
+                        font.weight: row.st ? Font.Bold : Font.Medium
+                        text: modelData.blocked ? hub.tr("заблокирован") : row.st === "host" ? hub.tr("зовёт играть") : row.st === "want" ? hub.tr("хочет играть") : modelData.old ? hub.tr("старая версия") + (modelData.ver ? " · " + modelData.ver : "") : hub.friendSeen(modelData)
                     }
                 }
-                IconBtn { id: dots; objectName: "friendMore"; anchors.right: parent.right; y: 30; glyph: row.more ? "x" : "more"; tip: row.more ? hub.tr("Закрыть") : hub.tr("Ещё"); onClicked: { fl.sure = ""; fl.opened = row.more ? "" : modelData.id } }
+                IconBtn { objectName: "friendMore"; anchors { right: parent.right; rightMargin: 14 } y: face.y + (face.height - height) / 2; glyph: row.more ? "x" : "more"; tip: row.more ? hub.tr("Закрыть") : hub.tr("Ещё"); onClicked: { fl.sure = ""; fl.opened = row.more ? "" : modelData.id } }
                 Row {
                     id: acts
-                    x: row.slim ? face.x + face.width + 22 : row.width - 56 - width; y: row.slim ? 88 : 28
-                    height: 48; spacing: 8
+                    readonly property int tall: row.slim ? 42 : 48
+                    x: row.slim ? face.x : row.width - 72 - width; y: row.slim ? 96 : (row.height - height) / 2
+                    height: tall; spacing: 8
                     Btn {
-                        objectName: "friendShow"; visible: !row.more && !modelData.blocked && row.st !== "host"; implicitHeight: row.slim ? 44 : 48
-                        live: row.st === "want"
+                        id: callIt; objectName: "friendShow"; visible: !row.more && !modelData.blocked && row.st !== "host"; implicitHeight: acts.tall
+                        live: row.st === "want"; glyph: "phone"
                         text: hub.tr("Позвать")
-                        ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: hub.tr("Показать свою Veyra: у друга появится кнопка «Подключиться»")
+                        Tip { on: callIt.hovered; wait: 700; text: hub.tr("Показать свою Veyra: у друга появится кнопка «Подключиться»") }
                         onClicked: hub.friendShow(modelData.id)
                     }
                     Btn {
-                        objectName: "friendJoin"; visible: !row.more && !modelData.blocked && row.st !== "want"; implicitHeight: row.slim ? 44 : 48
-                        live: row.st === "host"
+                        id: goThere; objectName: "friendJoin"; visible: !row.more && !modelData.blocked && row.st !== "want"; implicitHeight: acts.tall
+                        live: row.st === "host"; glyph: "pad"
                         text: hub.tr("Подключиться")
-                        ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: hub.tr("Смотреть Veyra друга: если он ещё не показывает, у него появится «хочет поиграть»")
+                        Tip { on: goThere.hovered; wait: 700; text: hub.tr("Смотреть Veyra друга: если он ещё не показывает, у него появится «хочет играть»") }
                         onClicked: hub.friendJoin(modelData.id)
                     }
-                    Btn { visible: !row.more && !!modelData.blocked; implicitHeight: row.slim ? 44 : 48; text: hub.tr("Разблокировать"); onClicked: hub.frCall({ op: "friend-block", id: modelData.id, on: false }) }
+                    Btn { visible: !row.more && !!modelData.blocked; implicitHeight: acts.tall; text: hub.tr("Разблокировать"); onClicked: hub.frCall({ op: "friend-block", id: modelData.id, on: false }) }
                     IconBtn {
-                        objectName: "friendFav"; visible: row.more; solid: true; implicitWidth: 48; implicitHeight: 48
+                        objectName: "friendFav"; visible: row.more; solid: true; implicitWidth: acts.tall; implicitHeight: acts.tall
                         glyph: modelData.fav ? "starred" : "star"; tint: modelData.fav ? hub.warnInk : hub.ink
                         tip: modelData.fav ? hub.tr("Убрать из избранного") : hub.tr("В избранное")
                         onClicked: hub.frCall({ op: "friend-fav", id: modelData.id, on: !modelData.fav })
                     }
                     IconBtn {
-                        objectName: "friendBlock"; visible: row.more; solid: true; implicitWidth: 48; implicitHeight: 48
+                        objectName: "friendBlock"; visible: row.more; solid: true; implicitWidth: acts.tall; implicitHeight: acts.tall
                         glyph: "block"; tint: modelData.blocked ? hub.badInk : hub.ink
                         tip: modelData.blocked ? hub.tr("Разблокировать") : hub.tr("Заблокировать: друг не сможет подключиться, и вы к нему тоже")
                         onClicked: hub.frCall({ op: "friend-block", id: modelData.id, on: !modelData.blocked })
                     }
                     Btn {
-                        objectName: "friendDelete"; visible: row.more; danger: true; implicitHeight: 48; glyph: "trash"
+                        objectName: "friendDelete"; visible: row.more; danger: true; implicitHeight: acts.tall; glyph: "trash"
                         text: fl.sure === modelData.id ? hub.tr("Удалить?") : ""
                         Accessible.name: hub.tr("Удалить")
                         onClicked: if (fl.sure === modelData.id) { fl.opened = ""; hub.frCall({ op: "friend-remove", id: modelData.id }) } else { fl.sure = modelData.id; sureTimer.restart() }
@@ -136,38 +118,25 @@ ColumnLayout {
             }
         }
     }
-    // nobody yet: the wire has nowhere to go
-    Column {
+    LabelText {
         visible: !fl.list.length
-        Layout.fillWidth: true; Layout.bottomMargin: 18; spacing: 10
-        LooseWire { width: parent.width; height: hub.narrow ? 110 : 160 }
-        LabelText { width: parent.width; text: hub.tr("Пока никого"); font.pixelSize: 34; font.weight: Font.DemiBold; font.family: hub.display; font.letterSpacing: -0.9 }
-        LabelText { width: Math.min(parent.width, 620); wrapMode: Text.Wrap; color: hub.sub; font.pixelSize: 16; lineHeight: 1.2; text: hub.tr("Введите код друга или отправьте ему свой. Это нужно один раз: дальше вы зовёте друг друга одной кнопкой.") }
+        Layout.fillWidth: true; Layout.maximumWidth: 640; Layout.bottomMargin: 10
+        wrapMode: Text.Wrap; color: hub.sub; font.pixelSize: 19; lineHeight: 1.25
+        text: hub.tr("Пока никого. Введите код друга или отправьте ему свой: это нужно один раз, дальше вы зовёте друг друга одной кнопкой.")
     }
-    GridLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 10
-        columns: fl.width < 760 ? 1 : 2; columnSpacing: 40; rowSpacing: 18
-        AddFriend { Layout.preferredWidth: 1.45; Layout.alignment: Qt.AlignTop }
-        SectionCard {
-            Layout.preferredWidth: 1; Layout.fillHeight: parent.columns > 1; Layout.alignment: Qt.AlignTop
-            title: hub.tr("Вас видят так")
-            Item {
-                width: parent.width; height: 118
-                // your end of the wire
-                Cable { readonly property real w: width; x: 0; width: hub.width; height: 150; thick: 18; a: hub.kinOf(nameField.text.trim() || hub.fr.me || "").b; b: hub.kinOf("").b; plug: false; way: [90, 59, 220, 59, 170, 112, 300, 104, 440, 96, 420, 40, w + 60, 62] }
-                Socket { y: 4; size: 110; name: nameField.text.trim() || hub.fr.me || "V" }
-            }
-            Field {
-                id: nameField
-                objectName: "friendMe"
-                width: parent.width; implicitHeight: 56
-                font.pixelSize: 18; font.weight: Font.DemiBold
-                placeholderText: hub.tr("Ваше имя")
-                text: hub.fr.me || ""
-                maximumLength: 32
-                onEditingFinished: if (text.trim() && text.trim() !== hub.fr.me) hub.frCall({ op: "friend-name", name: text.trim() })
-            }
+    AddFriend { Layout.topMargin: fl.list.length ? 14 : 0; title: fl.list.length ? hub.tr("Добавить друга") : ""; hint: "" }
+    SectionCard {
+        Layout.topMargin: 6
+        title: hub.tr("Вас видят так")
+        Field {
+            id: nameField
+            objectName: "friendMe"
+            width: Math.min(parent.width, 420); implicitHeight: 56
+            font.pixelSize: 19; font.weight: Font.Bold
+            placeholderText: hub.tr("Ваше имя")
+            text: hub.fr.me || ""
+            maximumLength: 32
+            onEditingFinished: if (text.trim() && text.trim() !== hub.fr.me) hub.frCall({ op: "friend-name", name: text.trim() })
         }
     }
 }

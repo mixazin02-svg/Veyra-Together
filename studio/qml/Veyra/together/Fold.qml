@@ -13,17 +13,17 @@ Column {
     spacing: 0
     AbstractButton {
         id: head
-        width: parent.width; implicitHeight: 50
+        width: parent.width; implicitHeight: 54
         hoverEnabled: true
         Accessible.name: fold.title
         onClicked: fold.open = !fold.open
-        background: Rectangle { radius: 25; color: head.hovered ? hub.raised : "transparent"; border.width: head.visualFocus ? 2 : 0; border.color: hub.mintInk; anchors.leftMargin: -16; anchors.rightMargin: -16; anchors.fill: parent }
+        background: Rectangle { radius: 12; color: head.hovered ? hub.lift : hub.paper; border.width: head.visualFocus ? 3 : 0; border.color: hub.ink; anchors.fill: parent }
         contentItem: Item {
-            LabelText { id: t; anchors.verticalCenter: parent.verticalCenter; text: fold.title; font.weight: Font.DemiBold; font.pixelSize: 16 }
+            LabelText { id: t; x: 18; anchors.verticalCenter: parent.verticalCenter; text: fold.title; font.weight: Font.Bold; font.pixelSize: 16 }
             LabelText { anchors { left: t.right; leftMargin: 12; right: chev.left; rightMargin: 10; verticalCenter: parent.verticalCenter } horizontalAlignment: Text.AlignRight; text: fold.open ? "" : fold.note; color: hub.dim; font.pixelSize: 14 }
             NavIcon {
-                id: chev; name: "down"; color: hub.dim; width: 20; height: 20
-                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                id: chev; name: "down"; color: hub.sub; width: 20; height: 20
+                anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
                 rotation: fold.open ? 180 : 0
                 Behavior on rotation { enabled: hub.motion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             }
@@ -32,9 +32,9 @@ Column {
     }
     Item {
         width: parent.width; clip: true
-        height: fold.open ? inner.implicitHeight + 16 : 0
+        height: fold.open ? inner.implicitHeight + 24 : 0
         visible: height > 0
         Behavior on height { enabled: hub.motion; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-        Column { id: inner; y: 12; width: parent.width; spacing: fold.gap; opacity: fold.open ? 1 : 0; Behavior on opacity { enabled: hub.motion; NumberAnimation { duration: 220 } } }
+        Column { id: inner; y: 18; width: parent.width; spacing: fold.gap; opacity: fold.open ? 1 : 0; Behavior on opacity { enabled: hub.motion; NumberAnimation { duration: 220 } } }
     }
 }

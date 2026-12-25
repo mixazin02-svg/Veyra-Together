@@ -6,17 +6,17 @@ import QtQuick.Layouts
 import QtQuick.Window
 import ".."
 // 11.0: "Сеть": the route of the next session and TURN. 14.0: one line per way
-// with what it is for, instead of a paragraph about all four. 16.0: the chosen line is ink.
+// with what it is for, instead of a paragraph about all four. 17.0: the chosen line is solid.
 ColumnLayout {
     id: np
-    spacing: 36
+    spacing: 40
     readonly property string route: hub.owning ? hub.ownRoute : hub.guestRoute
     SetGroup {
         objectName: "netRoute"
         title: hub.tr("Как соединяться")
         Column {
             id: ways
-            width: parent.width; spacing: 4
+            width: parent.width; spacing: 8
             Repeater {
                 model: [
                     { v: "auto", i: "net", t: hub.tr("Интернет"), n: hub.tr("Напрямую между ПК. Подходит почти всегда; Tailscale выбирается сам, если он включён у обоих.") },
@@ -27,7 +27,7 @@ ColumnLayout {
                 AbstractButton {
                     id: way
                     readonly property bool on: np.route === modelData.v
-                    readonly property color said: on ? hub.bg : hub.ink
+                    readonly property color said: on ? hub.solidInk : hub.ink
                     objectName: "route-" + modelData.v
                     width: ways.width; height: words.implicitHeight + 32
                     hoverEnabled: true
@@ -35,17 +35,16 @@ ColumnLayout {
                     Accessible.name: modelData.t
                     Accessible.checked: on
                     onClicked: { hub.ownRoute = modelData.v; hub.guestRoute = modelData.v }
-                    background: Rectangle { x: -18; width: way.width + 36; radius: 22; color: way.on ? hub.ink : way.hovered ? hub.raised : "transparent"; border.width: way.visualFocus ? 3 : 0; border.color: hub.mintInk; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
+                    background: Rectangle { radius: 14; color: way.on ? hub.solid : way.hovered ? hub.lift : hub.paper; border.width: way.visualFocus ? 3 : 0; border.color: way.on ? hub.accent : hub.ink; Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } } }
                     contentItem: Item {
-                        NavIcon { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 28; height: 28; name: modelData.i; color: way.said }
+                        NavIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; width: 28; height: 28; name: modelData.i; color: way.said }
                         Column {
                             id: words
-                            x: 50; width: parent.width - 50 - 66; spacing: 3; anchors.verticalCenter: parent.verticalCenter
-                            LabelText { width: parent.width; text: modelData.t; font.pixelSize: 19; font.weight: Font.DemiBold; color: way.said }
-                            LabelText { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 4; text: modelData.n; color: way.said; opacity: 0.74; font.pixelSize: 15; lineHeight: 1.12 }
+                            x: 68; width: parent.width - 68 - 60; spacing: 3; anchors.verticalCenter: parent.verticalCenter
+                            LabelText { width: parent.width; text: modelData.t; font.pixelSize: 18; font.weight: Font.Bold; color: way.said }
+                            LabelText { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 4; text: modelData.n; color: way.said; opacity: 0.78; font.pixelSize: 15; lineHeight: 1.15 }
                         }
-                        // the socket the wire goes into
-                        Socket { anchors { right: parent.right; verticalCenter: parent.verticalCenter } size: 40; kind: 0; tone: hub.kinOf("").b; asleep: !way.on; edge: way.on ? hub.bg : hub.edge }
+                        NavIcon { visible: way.on; anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter } width: 24; height: 24; name: "check"; color: way.said }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                 }
@@ -57,9 +56,9 @@ ColumnLayout {
         objectName: "netNow"
         visible: hub.sessionUp
         title: hub.tr("Сейчас")
-        SetRow { label: hub.tr("Маршрут"); LabelText { text: hub.routeName; font.weight: Font.DemiBold; font.pixelSize: 17 } }
-        SetRow { label: hub.tr("Пинг"); LabelText { text: hub.num(hub.sessionUp ? (hub.owning ? hub.ow.rtt : hub.gs.rtt) : undefined, " мс"); font.weight: Font.DemiBold; font.pixelSize: 17 } }
-        SetRow { label: hub.tr("Где встретились"); LabelText { font.weight: Font.DemiBold; font.pixelSize: 17; text: { const s = hub.owning ? hub.ow : hub.gs; return !hub.sessionUp ? "—" : s.meeting === "offline" ? hub.tr("без сервера") : hub.trGo(s.ways || "—") } } }
+        SetRow { label: hub.tr("Маршрут"); LabelText { text: hub.routeName; font.weight: Font.Bold; font.pixelSize: 17 } }
+        SetRow { label: hub.tr("Пинг"); LabelText { text: hub.num(hub.sessionUp ? (hub.owning ? hub.ow.rtt : hub.gs.rtt) : undefined, " мс"); font.weight: Font.Bold; font.pixelSize: 17 } }
+        SetRow { label: hub.tr("Где встретились"); LabelText { font.weight: Font.Bold; font.pixelSize: 17; text: { const s = hub.owning ? hub.ow : hub.gs; return !hub.sessionUp ? "—" : s.meeting === "offline" ? hub.tr("без сервера") : hub.trGo(s.ways || "—") } } }
     }
     SetGroup {
         objectName: "backupServer"

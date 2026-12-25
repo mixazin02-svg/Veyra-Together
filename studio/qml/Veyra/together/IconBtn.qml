@@ -8,21 +8,21 @@ AbstractButton {
     property string glyph
     property string tip
     property bool on: false
+    property bool pops: true // no: the tip is said elsewhere (Stage.qml)
     property bool solid: false // stands on a surface of its own
-    property color tint: ib.on ? hub.bg : ib.hovered || ib.solid ? hub.ink : hub.sub
-    implicitWidth: 40; implicitHeight: 40
+    property color tint: ib.on ? hub.solidInk : ib.hovered || ib.solid ? hub.ink : hub.sub
+    implicitWidth: 44; implicitHeight: 44
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
     Accessible.name: ib.tip
-    ToolTip.visible: hovered && tip !== ""; ToolTip.text: tip; ToolTip.delay: 400
-    scale: ib.down && hub.motion ? 0.92 : 1
+    Tip { on: ib.hovered && ib.pops; text: ib.tip }
+    scale: ib.down && hub.motion ? 0.94 : 1
     Behavior on scale { enabled: hub.motion; NumberAnimation { duration: 110 } }
     background: Rectangle {
-        radius: height / 2
+        radius: 12
         opacity: ib.enabled ? 1 : 0.5
-        color: ib.on ? hub.ink : ib.solid ? (ib.hovered ? Qt.tint(hub.paper, hub.raised) : hub.paper) : ib.hovered ? hub.raised : Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0)
-        border.color: ib.visualFocus ? hub.mintInk : hub.edge
-        border.width: ib.visualFocus ? 3 : ib.solid ? 2.5 : 0
+        color: ib.on ? hub.solid : ib.solid ? (ib.hovered ? hub.lift : hub.raised) : ib.hovered ? hub.raised : Qt.rgba(hub.raised.r, hub.raised.g, hub.raised.b, 0)
+        border.color: hub.ink; border.width: ib.visualFocus ? 3 : 0
         Behavior on color { enabled: hub.motion; ColorAnimation { duration: 140 } }
     }
     contentItem: Item {

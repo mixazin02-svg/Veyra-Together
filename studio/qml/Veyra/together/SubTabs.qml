@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// 14.0: the pages of one menu entry, side by side under its title. 16.0: a
-// piece of the wire lies under the open one.
+// 14.0: the pages of one menu entry. 17.0: a list beside the page on a wide
+// window (upright), a line of words over it on a narrow one.
 import QtQuick
 import QtQuick.Controls
 import ".."
@@ -8,24 +8,28 @@ Item {
     id: st
     objectName: "subTabs"
     property var pages: []
-    implicitHeight: 50
+    property bool upright: false
+    implicitHeight: upright ? line.height : 50
     Flickable {
         id: view
-        anchors.fill: parent; contentWidth: line.width; clip: contentWidth > width; boundsBehavior: Flickable.StopAtBounds; interactive: contentWidth > width
+        anchors.fill: parent; contentWidth: line.width; clip: !st.upright && contentWidth > width; boundsBehavior: Flickable.StopAtBounds; interactive: !st.upright && contentWidth > width
         Rectangle {
             id: pill
             readonly property int at: st.pages.findIndex(p => p.k === hub.section)
             readonly property Item target: at >= 0 && rep.count > at ? rep.itemAt(at) : null
             visible: !!target
             onTargetChanged: if (target && view.interactive) view.contentX = Math.max(0, Math.min(target.x - 30, view.contentWidth - view.width))
-            x: target ? target.x : 0; width: target ? target.width - 26 : 0; y: 38; height: 9; radius: 4.5
-            color: hub.wireA; border.width: 2; border.color: hub.edge
-            Behavior on x { enabled: hub.motion && pill.visible; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-            Behavior on width { enabled: hub.motion && pill.visible; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+            x: target ? target.x : 0; width: target ? (st.upright ? target.width : target.width - 28) : 0
+            y: st.upright ? (target ? target.y : 0) : 41; height: st.upright ? 46 : 3; radius: st.upright ? 12 : 1.5
+            color: st.upright ? hub.raised : hub.ink
+            Behavior on x { enabled: hub.motion && pill.visible; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+            Behavior on y { enabled: hub.motion && pill.visible && st.upright; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+            Behavior on width { enabled: hub.motion && pill.visible && !st.upright; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         }
-        Row {
+        Grid {
             id: line
-            spacing: 4
+            columns: st.upright ? 1 : Math.max(1, st.pages.length)
+            spacing: st.upright ? 4 : 0
             Repeater {
                 id: rep
                 model: st.pages
@@ -34,14 +38,14 @@ Item {
                     objectName: "nav-" + modelData.k
                     readonly property bool on: hub.section === modelData.k
                     readonly property bool marked: hub.sectionMark(modelData.k)
-                    height: 46; width: name.implicitWidth + (marked ? 40 : 26)
+                    height: 46; width: st.upright ? st.width : name.implicitWidth + 28
                     hoverEnabled: true
                     Accessible.name: hub.tr(modelData.t)
                     onClicked: hub.go(modelData.k)
-                    background: Rectangle { x: -8; width: tab.width - 10; radius: 14; color: "transparent"; border.width: tab.visualFocus ? 2 : 0; border.color: hub.mintInk }
+                    background: Rectangle { x: st.upright ? 0 : -8; width: st.upright ? tab.width : tab.width - 12; radius: 12; color: "transparent"; border.width: tab.visualFocus ? 3 : 0; border.color: hub.ink }
                     contentItem: Item {
-                        LabelText { id: name; y: 8; text: hub.tr(modelData.t); font.weight: Font.DemiBold; font.pixelSize: 17; color: tab.on || tab.hovered ? hub.ink : hub.dim }
-                        Rectangle { visible: tab.marked; x: name.width + 5; y: 8; width: 10; height: 10; radius: 5; color: hub.wireB; border.width: 2; border.color: hub.edge }
+                        LabelText { id: name; x: st.upright ? 16 : 0; anchors.verticalCenter: parent.verticalCenter; width: st.upright ? parent.width - 40 : implicitWidth; text: hub.tr(modelData.t); font.weight: tab.on ? Font.Bold : Font.DemiBold; font.pixelSize: 17; font.letterSpacing: -0.2; color: tab.on || tab.hovered ? hub.ink : hub.sub }
+                        Rectangle { visible: tab.marked; x: st.upright ? parent.width - 24 : name.width + 4; y: st.upright ? 19 : 11; width: 8; height: 8; radius: 4; color: hub.mintInk }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                 }

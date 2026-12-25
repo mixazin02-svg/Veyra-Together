@@ -299,6 +299,8 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		setViewAccent(c.Code)
 	case "motion":
 		return viewMotion(c.Code)
+	case "frames":
+		return viewFrames(c.Code) // 17.0 (cover.go)
 	case "engine-stream":
 		// 11.0 Zero Copy: this Veyra encodes the frame for Together itself, so
 		// "Кадр Veyra" does not need its virtual camera (engine_windows.go).
@@ -511,6 +513,7 @@ func (g *nativeGuest) startRun(cfg guestConfig, previous *uint64) {
 	g.st = guestState{Phase: "connecting", Text: "Ищем друга…", Room: cfg.Code, Input: "off", Slot: g.slot, Volume: int(g.volume.Load()), Muted: g.muted.Load(), Route: cfg.Route, Version: togetherVersion, Keyboard: g.keys.Load(), Relay: cfg.Route == "turn", InRate: int(g.rate.Load()), Resp: lastResponses()}
 	if previous == nil {
 		g.game.reset()
+		covers.begin(friendKey(cfg.Friend, cfg.Secret))
 	} else {
 		g.game.again()
 	}
@@ -623,6 +626,7 @@ func (g *nativeGuest) finish(run uint64, reason string, failed bool) {
 func (g *nativeGuest) over() {
 	if g.st.Phase != "ended" {
 		g.st.Summary = g.game.summary("guest", g.st.Friend, time.Now())
+		covers.end("guest", g.game.length())
 	}
 }
 

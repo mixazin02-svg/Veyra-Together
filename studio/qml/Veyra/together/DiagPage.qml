@@ -8,7 +8,7 @@ import QtQuick.Layouts
 import ".."
 ColumnLayout {
     id: diag
-    spacing: 18
+    spacing: 30
     readonly property bool asGuest: hub.guesting && hub.guestLive
     readonly property bool asOwner: hub.owning && hub.ownLive
     readonly property var g: asGuest ? hub.gs : ({})

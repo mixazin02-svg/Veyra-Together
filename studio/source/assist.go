@@ -158,6 +158,7 @@ type viewFile struct {
 	Lang    string `json:"lang"`
 	Motion  string `json:"motion,omitempty"`  // 11.2: "less" = fewer animations on the Qt screens
 	PadMenu string `json:"padMenu,omitempty"` // 14.2: "off" = View+Menu do not open the menu over the game
+	Frames  string `json:"frames,omitempty"`  // 17.0: "off" = no frames of the games are kept (cover.go)
 	Hear    string `json:"hear,omitempty"`    // 11.4: "off" = the owner does not hear the game while sharing
 }
 

@@ -21,8 +21,8 @@ Column {
     // A value "12.5 мс" counts from the old number to the new one; anything
     // that is not a single number ("—", "123 456", "720p60") is shown as is.
     readonly property var parts: {
-        const m = /^(-?\d+(?:\.(\d+))?)(\D*)$/.exec(value)
-        return m ? { n: parseFloat(m[1]), d: m[2] ? m[2].length : 0, rest: m[3] } : null
+        const m = /^(-?\d+(?:[.,](\d+))?)(\D*)$/.exec(value)
+        return m ? { n: parseFloat(m[1].replace(",", ".")), d: m[2] ? m[2].length : 0, rest: m[3] } : null
     }
     property real shown: 0
     property int chars: 0
@@ -35,9 +35,9 @@ Column {
     LabelText { width: st.cell > 0 ? st.cell : implicitWidth; text: st.label; color: hub.dim; font.pixelSize: 13 }
     LabelText {
         width: st.cell > 0 ? st.cell : implicitWidth
-        text: st.reveal ? st.value.slice(0, st.chars) : st.parts ? st.shown.toFixed(st.parts.d) + st.parts.rest : st.value
+        text: st.reveal ? st.value.slice(0, st.chars) : st.parts ? hub.dec(st.shown, st.parts.d) + st.parts.rest : st.value
         color: st.grade === "good" ? hub.mintInk : st.grade === "warn" ? hub.warnInk : st.grade === "bad" ? hub.badInk : st.tint
-        font.pixelSize: 17; font.weight: Font.DemiBold
+        font.pixelSize: 18; font.weight: Font.Bold
         font.family: st.reveal ? "Consolas" : hub.face
         Behavior on color { enabled: hub.motion; ColorAnimation { duration: 300 } }
     }

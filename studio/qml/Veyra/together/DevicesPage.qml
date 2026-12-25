@@ -7,7 +7,7 @@ import QtQuick.Window
 import ".."
 // 11.0: "Устройства": gamepads of this PC and how often the guest sends them
 ColumnLayout {
-    spacing: 36
+    spacing: 40
     SetGroup {
         objectName: "devPads"
         title: hub.tr("Геймпады")

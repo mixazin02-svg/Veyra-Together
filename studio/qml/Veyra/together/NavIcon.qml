@@ -40,9 +40,13 @@ Canvas {
         case "devices":
             box(2.5, 3.5, 15, 9); line([7, 16.5, 13, 16.5]); line([10, 12.5, 10, 16.5]); break
         case "pad":
-            c.beginPath(); c.moveTo(6, 6); c.lineTo(14, 6); c.bezierCurveTo(18, 6, 19, 15, 16.5, 15.5); c.bezierCurveTo(14.8, 15.8, 14, 12.5, 12.5, 12.5)
-            c.lineTo(7.5, 12.5); c.bezierCurveTo(6, 12.5, 5.2, 15.8, 3.5, 15.5); c.bezierCurveTo(1, 15, 2, 6, 6, 6); c.stroke()
-            line([5.5, 9.2, 8.5, 9.2]); line([7, 7.7, 7, 10.7]); ring(13.5, 9.2, 0.6); break
+            c.beginPath(); c.moveTo(6.2, 5); c.lineTo(13.8, 5); c.bezierCurveTo(16.6, 5, 17.4, 7, 18, 10.4); c.bezierCurveTo(18.6, 13.8, 18.2, 15.6, 16.6, 15.8); c.bezierCurveTo(14.8, 16, 14.2, 12.8, 12.6, 12.8)
+            c.lineTo(7.4, 12.8); c.bezierCurveTo(5.8, 12.8, 5.2, 16, 3.4, 15.8); c.bezierCurveTo(1.8, 15.6, 1.4, 13.8, 2, 10.4); c.bezierCurveTo(2.6, 7, 3.4, 5, 6.2, 5); c.closePath(); c.stroke()
+            line([5.4, 8.9, 8.6, 8.9]); line([7, 7.3, 7, 10.5])
+            for (const p of [[12.2, 9.8], [14.2, 8]]) { c.beginPath(); c.arc(p[0], p[1], 0.95, 0, Math.PI * 2); c.fill() } break
+        case "phone": // 17.0: "Позвать": a handset
+            c.beginPath(); c.moveTo(6.6, 3); c.lineTo(8.1, 6.5); c.lineTo(6.3, 8.1); c.bezierCurveTo(7.4, 10.4, 9.6, 12.6, 11.9, 13.7); c.lineTo(13.5, 11.9); c.lineTo(17, 13.4)
+            c.bezierCurveTo(17.3, 15.6, 16.1, 17, 14.2, 17); c.bezierCurveTo(8.2, 16.6, 3.4, 11.8, 3, 5.8); c.bezierCurveTo(3, 3.9, 4.4, 2.7, 6.6, 3); c.closePath(); c.stroke(); break
         case "video":
             box(2.5, 5, 11, 10); line([13.5, 8.5, 17.5, 6, 17.5, 14, 13.5, 11.5]); break
         case "net":

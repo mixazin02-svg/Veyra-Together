@@ -5,8 +5,6 @@
 // 14.0: the label stands on the left, the options at the right edge.
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
-import QtQuick.Window
 import ".."
 Item {
     id: ch
@@ -26,7 +24,7 @@ Item {
     LabelText {
         id: name
         visible: ch.label !== ""
-        text: ch.label; font.pixelSize: 16; font.weight: Font.Medium
+        text: ch.label; font.pixelSize: 16; font.weight: Font.DemiBold
         width: ch.stacked ? ch.width : ch.width - box.width - 12
         y: ch.stacked ? 0 : (box.height - height) / 2
     }
@@ -35,21 +33,18 @@ Item {
         x: ch.label === "" || ch.stacked ? 0 : ch.width - width
         y: ch.stacked ? name.height + 12 : 0
         width: Math.min(ch.natural, ch.width); height: 46
-        radius: 23
+        radius: 12
         color: hub.paper
-        border.width: 2.5; border.color: hub.edge
         // 11.2: the chosen option's background slides to the new choice
         Rectangle {
             id: pill
             readonly property int at: ch.options.findIndex(o => o.v === ch.current)
             readonly property Item target: at >= 0 && rep.count > at ? rep.itemAt(at) : null
             visible: !!target
-            readonly property real from: !target || at === 0 ? 0 : target.x + 1
-            x: from; y: 0; width: !target ? 0 : (at === rep.count - 1 ? box.width : target.x + target.width + 5) - from
-            height: 46; radius: 23
-            color: hub.ink
-            Behavior on x { enabled: hub.motion && pill.visible; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-            Behavior on width { enabled: hub.motion && pill.visible; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+            x: target ? target.x + 3 : 3; y: 3; width: target ? target.width : 0; height: 40; radius: 9
+            color: hub.solid
+            Behavior on x { enabled: hub.motion && pill.visible; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            Behavior on width { enabled: hub.motion && pill.visible; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         }
         Row {
             id: opts
@@ -62,20 +57,22 @@ Item {
                     id: opt
                     readonly property bool on: modelData.v === ch.current
                     text: modelData.t
-                    implicitWidth: optText.implicitWidth + 32; implicitHeight: 40
+                    implicitWidth: optText.implicitWidth + 30; implicitHeight: 40
                     width: ch.shared ? (ch.width - 6 - (ch.options.length - 1) * 2) / ch.options.length : implicitWidth
                     hoverEnabled: true
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.checked: on
                     onClicked: ch.picked(modelData.v)
                     background: Rectangle {
-                        radius: 20; color: !opt.on && opt.hovered ? Qt.rgba(hub.ink.r, hub.ink.g, hub.ink.b, 0.05) : "transparent"
-                        border.width: opt.visualFocus ? 2 : 0; border.color: hub.mintInk
+                        radius: 9; color: !opt.on && opt.hovered ? hub.raised : "transparent"
+                        border.width: opt.visualFocus ? 3 : 0; border.color: opt.on ? hub.accent : hub.ink
                     }
                     contentItem: Item {
                         LabelText {
                             id: optText
                             anchors.centerIn: parent; width: Math.min(implicitWidth, opt.width - 8)
-                            text: opt.text; font.pixelSize: 14; font.weight: opt.on ? Font.DemiBold : Font.Medium
-                            color: opt.on ? hub.bg : opt.hovered ? hub.ink : hub.sub
+                            text: opt.text; font.pixelSize: 15; font.weight: opt.on ? Font.Bold : Font.DemiBold
+                            color: opt.on ? hub.solidInk : opt.hovered ? hub.ink : hub.sub
                         }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }

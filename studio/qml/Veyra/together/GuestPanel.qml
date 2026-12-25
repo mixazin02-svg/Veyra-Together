@@ -7,13 +7,13 @@ import ".."
 GridLayout {
     id: gp
     columns: hub.slim ? 1 : 2
-    columnSpacing: 44; rowSpacing: 18
+    columnSpacing: 56; rowSpacing: 26
     readonly property var pad: hub.guestPad
     ColumnLayout {
         // while the line is being made there is nothing to choose here
         visible: !hub.guestLive || hub.gs.phase === "reply" || hub.gs.phase === "playing" || !!hub.gs.audio
         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-        spacing: 18
+        spacing: 22
         // before the session: a friend, or a code
         SectionCard {
             visible: !hub.guestLive
@@ -103,7 +103,7 @@ GridLayout {
             visible: hub.guestLive && hub.gs.phase === "playing"
             title: hub.tr("Отклик")
             hint: hub.tr("Сколько проходит от нажатия до ответа на экране. Откройте в игре меню, где стрелки двигают выбор: программа сама нажмёт вниз и вверх десять раз.")
-            ResponseWire { visible: !!resp.s.now && !resp.runs; width: parent.width; r: resp.s.now || null; prev: resp.s.prev || null }
+            ResponseBar { visible: !!resp.s.now && !resp.runs; width: parent.width; r: resp.s.now || null; prev: resp.s.prev || null }
             Note { visible: resp.s.state === "fail"; width: parent.width; kind: "warn"; title: hub.trGo(resp.s.why || "") }
             Btn {
                 objectName: "responseGo"

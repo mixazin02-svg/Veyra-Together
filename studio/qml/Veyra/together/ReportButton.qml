@@ -4,11 +4,11 @@ import QtQuick
 import QtQuick.Controls
 import ".."
 Btn {
+    id: rb
     objectName: "problemReport"
     glyph: hub.rep.file ? "check" : hub.rep.error ? "warn" : "report"
     enabled: !hub.rep.busy
     text: hub.rep.busy ? hub.tr("Собираю отчёт…") : hub.rep.file ? hub.tr("Отчёт готов · показать файл") : hub.rep.error ? hub.trGo(hub.rep.error) : hub.tr("Отчёт о проблеме")
-    ToolTip.visible: hovered; ToolTip.delay: 400
-    ToolTip.text: hub.rep.file ? hub.rep.file : hub.tr("Соберёт файл с цифрами и событиями этого ПК. Кодов, ключей и паролей в нём нет.")
+    Tip { on: rb.hovered; text: hub.rep.file ? hub.rep.file : hub.tr("Соберёт файл с цифрами и событиями этого ПК. Кодов, ключей и паролей в нём нет.") }
     onClicked: hub.repCall(hub.rep.file ? "report-show" : "report")
 }

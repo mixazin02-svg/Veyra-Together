@@ -129,6 +129,17 @@ func (g *gameLog) second(verdict string, r *netReport, rttMs int, loss, rate, fp
 	g.verdicts[verdict]++
 }
 
+// length is how long the game was, in seconds of its picture; 0 while it is too
+// short to be one.
+func (g *gameLog) length() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.seconds < summaryLeast {
+		return 0
+	}
+	return g.seconds
+}
+
 // side says whose trouble a verdict names, seen from this PC.
 func verdictSide(v string) string {
 	switch v {
