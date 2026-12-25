@@ -1,5 +1,5 @@
 name: Startup lab
-# 17.1: what the start window of Veyra.exe looks like on Windows. Temporary.
+# 17.1: what the start window of Veyra.exe looks like on Windows. Temporary, second look.
 on:
   workflow_dispatch:
   push:

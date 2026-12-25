@@ -91,12 +91,13 @@ void show(HANDLE launcher,const std::filesystem::path& root) {
     const int cx=int(W*scale), cy=int(H*scale);
     WNDCLASSW wc{}; wc.lpfnWndProc=proc; wc.hInstance=GetModuleHandleW(nullptr); wc.lpszClassName=L"VeyraTogetherStart"; wc.hCursor=LoadCursorW(nullptr,IDC_APPSTARTING); wc.hIcon=LoadIconW(wc.hInstance,MAKEINTRESOURCEW(1));
     if(!RegisterClassW(&wc)) return;
-    HWND w=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,wc.lpszClassName,L"Veyra Together",WS_POPUP,mi.rcWork.left+(mi.rcWork.right-mi.rcWork.left-cx)/2,mi.rcWork.top+(mi.rcWork.bottom-mi.rcWork.top-cy)/2,cx,cy,nullptr,nullptr,wc.hInstance,nullptr);
+    HWND w=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,wc.lpszClassName,L"Veyra Together",WS_POPUP,mi.rcWork.left+(mi.rcWork.right-mi.rcWork.left-cx)/2,mi.rcWork.top+(mi.rcWork.bottom-mi.rcWork.top-cy)/2,cx,cy,nullptr,nullptr,wc.hInstance,nullptr);
     if(!w) return;
     if(const auto dwm=reinterpret_cast<HRESULT(WINAPI*)(HWND,DWORD,const void*,DWORD)>(GetProcAddress(LoadLibraryW(L"dwmapi.dll"),"DwmSetWindowAttribute"))) { const int round=2; dwm(w,33,&round,sizeof round); }
     ShowWindow(w,SW_SHOWNOACTIVATE); UpdateWindow(w);
     SetTimer(w,1,STEP,nullptr);
     const ULONGLONG begun=GetTickCount64(); ULONGLONG looked=0;
+    bool above=true; // over the folder it was started from; but not over what the person turns to next
     // it goes when Veyra is up, when the start has failed, and after a minute at the latest
     while(GetTickCount64()-begun<60000) {
         if(WaitForSingleObject(launcher,0)==WAIT_OBJECT_0) break;
@@ -104,6 +105,7 @@ void show(HANDLE launcher,const std::filesystem::path& root) {
         MSG m; while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
         if(GetTickCount64()-looked<80) continue;
         looked=GetTickCount64();
+        if(above && looked-begun>3000) { above=false; SetWindowPos(w,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE); }
         EnumWindows(window,reinterpret_cast<LPARAM>(&exe));
         if(found) break;
     }
