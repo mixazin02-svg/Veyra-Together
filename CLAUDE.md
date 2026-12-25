@@ -155,7 +155,7 @@ cd ../.. && python3 studio/qml/check_words.py --check && python3 studio/qml/sync
 * Предупреждения vet про `unsafe.Pointer` в файлах Windows ожидаемы.
 * `-race` в одном процессе иногда ругается на переменные-настройки тестов (`mqtt…`, `dht…`), которые меняет
   следующий тест, пока дочитывает закончившийся. Запускать группы отдельными процессами.
-* Экраны без Windows: PySide6 в venv, `QT_QPA_PLATFORM=offscreen`, `TogetherHome.qml` в QQuickView, вместо
+* Экраны без Windows: `PySide6-Essentials==6.8.3` в venv (ровно та версия Qt, что в Veyra: новый Qt прощает то, на чём она падает), `QT_QPA_PLATFORM=offscreen`, `TogetherHome.qml` в QQuickView, вместо
   `veyra` и `vyView` — заглушки (`vyView.guest(json)` возвращает JSON). Нужна заглушка `VIcon.qml`. Снимать
   при 1280×800, 900×620 и 620×760, обе темы, оба языка.
 * Новый тест Go добавить в список `-run` в `portable9.yml`, иначе на Windows он не запустится.
@@ -176,6 +176,7 @@ cd ../.. && python3 studio/qml/check_words.py --check && python3 studio/qml/sync
   закрывает всё, что нарисовано на странице.
 * «Анимации: меньше» отключает движение: `hub.motion`, `hub.ambient`.
 * Canvas рисует процессор, большой — около 9 мс. Перерисовывать только при смене содержимого и размера.
+* Слова `long`, `short`, `char`, `byte`, `int`, `float`, `double`, `boolean`, `final`, `native`, `goto` в JS внутри QML заняты: Qt 6.8 не загрузит файл.
 * `Behavior` нельзя повесить на `readonly` свойство; имя свойства в экземпляре не должно повторять свойство компонента.
 
 ## Выпуск

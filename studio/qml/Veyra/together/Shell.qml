@@ -460,9 +460,9 @@ Rectangle {
     function friendLast(f) {
         const g = lastGame(f)
         if (!g) return tr("Вместе ещё не играли.")
-        const when = dayOf(g.at), long = spanOf(g.sec)
-        if (en) return "You played " + when + (long ? " for " + long : "")
-        return when.charAt(0).toUpperCase() + when.slice(1) + " играли " + (long || "вместе")
+        const when = dayOf(g.at), span = spanOf(g.sec)
+        if (en) return "You played " + when + (span ? " for " + span : "")
+        return when.charAt(0).toUpperCase() + when.slice(1) + " играли " + (span || "вместе")
     }
     function friendSeen(f) {
         const g = lastGame(f), h = friendHere(f)
