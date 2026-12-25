@@ -294,7 +294,7 @@ func ease(from, to, x float64) float64 {
 // wordsAt is how much of the ground the words need at a place of the window, 0
 // to 1: all of it on the left, along the bottom and under the menu on top.
 func wordsAt(x, y float64, day bool) float64 {
-	left := 1 - ease(0.38, 0.82, x)
+	left := 1 - ease(0.38, 0.78, x)
 	if day {
 		left = 1 - ease(0.28, 0.96, x) // white fog shows its edge sooner than a shadow
 	}
@@ -363,7 +363,7 @@ func lookOf(src *image.RGBA, look string) *image.RGBA {
 			case day:
 				mix = 0.14 + 0.76*k
 			default:
-				mix = 0.10 + 0.62*k
+				mix = 0.04 + 0.68*k
 			}
 			for j := range c {
 				c[j] += (base[j] - c[j]) * mix
@@ -396,7 +396,7 @@ func lookOf(src *image.RGBA, look string) *image.RGBA {
 				if calm {
 					most = 0.045
 				}
-				if knee := most * 0.6; lum > knee {
+				if knee := most * (0.95 - 0.35*k); lum > knee { // where there are no words a sun stays a sun
 					// softly: a bright sky keeps its shape
 					to := knee + (most-knee)*(1-math.Exp(-(lum-knee)/(most-knee)))
 					s := math.Pow(to/lum, 1/2.2)

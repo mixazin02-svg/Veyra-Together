@@ -207,7 +207,7 @@ const scenes = {
   // dunes, a caravan and what is left of a tower
   sands(g, w, h, t) {
     g.fillStyle = t.down(0, h * .66, [[0, '#3f2b57'], [.35, '#a1506a'], [.68, '#f08a5a'], [1, '#ffd58c']]); g.fillRect(0, 0, w, h)
-    t.glow(w * .60, h * .50, h * .9, '255,214,140', .6); g.fillStyle = '#ffdf9e'; g.beginPath(); g.arc(w * .60, h * .44, h * .115, 0, 7); g.fill(); t.glow(w * .60, h * .44, h * .3, '255,222,160', .5)
+    t.glow(w * .655, h * .50, h * .9, '255,214,140', .6); g.fillStyle = '#ffdf9e'; g.beginPath(); g.arc(w * .655, h * .44, h * .115, 0, 7); g.fill(); t.glow(w * .655, h * .44, h * .3, '255,222,160', .5)
     t.streaks(23, 26, .1, 1.1, .08, .42, '255,190,150', .28)
     t.hill(41, h * .64, h * .12, .5, '#c9705c', x => .5 + 1.6 * Math.exp(-Math.pow((x - .22) * 4, 2)))
     // the tower of the old city

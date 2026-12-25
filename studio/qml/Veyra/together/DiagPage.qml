@@ -138,7 +138,7 @@ ColumnLayout {
         }
         StatGroup {
             title: hub.tr("Геймпад"); glyph: "pad"
-            Stat { label: "Xbox"; value: o.xbox || "—" }
+            Stat { label: "Xbox"; value: o.xbox === "ready" ? hub.tr("готов") : o.xbox === "loading" ? hub.tr("подключается") : hub.tr("не подключён") }
             Stat { label: hub.tr("Ввод"); value: o.armed ? hub.tr("у друга") : hub.tr("у вас") }
             Stat { label: hub.tr("Отклик у друга"); value: hub.num(o.resp ? o.resp.ms : undefined, " мс") }
             Stat { label: hub.tr("Последний ввод"); value: o.armed && o.inputAgeMs >= 0 ? hub.num(o.inputAgeMs, hub.tr(" мс назад")) : "—" }

@@ -262,7 +262,7 @@ Rectangle {
     function tr(s) { return !en ? s : Words.en[s] !== undefined ? Words.en[s] : s }
     // Messages from VeyraLink: whole texts, then the few with a room code or a number.
     function trGo(s) {
-        if (!en || !s) return s
+        if (!en || !s) return s ? s.replace(/ ГГц/g, "\u00a0ГГц") : s
         if (Words.en[s] !== undefined) return Words.en[s]
         let m
         if ((m = /^Восстанавливаем сеанс (\d+)…$/.exec(s))) return "Restoring session " + m[1] + "…"

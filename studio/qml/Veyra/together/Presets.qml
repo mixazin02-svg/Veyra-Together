@@ -3,7 +3,7 @@
 import QtQuick
 import QtQuick.Controls
 import ".."
-Grid {
+Flow {
     id: ps
     objectName: "qualityPresets"
     signal chosen()
@@ -15,14 +15,16 @@ Grid {
         { t: hub.tr("120 к/с"), n: "1080p · 40", h: 1080, r: 40, f: 120 }
     ]
     width: parent ? parent.width : 0
-    columns: width >= 620 ? 5 : width >= 300 ? 3 : 2
+    readonly property int across: width >= 620 ? 5 : width >= 300 ? 3 : 2
     spacing: 8
     Repeater {
         model: ps.list
         AbstractButton {
             id: one
             readonly property bool on: hub.ownHeight === modelData.h && hub.ownRate === modelData.r && hub.ownFps === (modelData.f || 60) && hub.ownAuto
-            width: (ps.width - (ps.columns - 1) * ps.spacing) / ps.columns; height: 74
+            // the last row is filled: 3 + 2, not 3 + 2 and a hole
+            readonly property int inRow: Math.floor(index / ps.across) < Math.floor(ps.list.length / ps.across) ? ps.across : ps.list.length % ps.across || ps.across
+            width: (ps.width - (inRow - 1) * ps.spacing) / inRow - 0.01; height: 74
             hoverEnabled: true
             Accessible.name: modelData.t + " " + modelData.n
             onClicked: { ps.chosen(); hub.ownHeight = modelData.h; hub.ownRate = modelData.r; hub.ownFps = modelData.f || 60; hub.ownAuto = true; hub.ownSet() }
