@@ -23,7 +23,7 @@ const (
 
 type screenWatch struct {
 	mu     sync.Mutex
-	draw   string // software, d3d11, d3d12
+	draw   string // software, d3d11, d3d12; "software/d3d11": drawn by the one, chosen the other
 	view   string // "1536x816 at 1.25, 165 Hz"
 	stalls int
 	worst  int // ms

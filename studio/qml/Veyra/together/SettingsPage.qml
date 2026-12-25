@@ -99,7 +99,7 @@ ColumnLayout {
             onPicked: v => {
                 if (v === current) return
                 drawing.failed = !hub.vyView || typeof hub.vyView.saveUiBackend !== "function" || !hub.vyView.saveUiBackend(v)
-                if (!drawing.failed) drawing.nextMode = v
+                if (!drawing.failed) { drawing.nextMode = v; hub.drawCall(v === "software" ? "keep" : "ask") } // 17.1: a choice made here is not asked about
             }
         }
     }

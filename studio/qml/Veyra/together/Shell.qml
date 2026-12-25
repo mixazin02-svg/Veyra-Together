@@ -58,11 +58,14 @@ Rectangle {
     // processor by default, and the game, the encoder and the decoder need it.
     // "Меньше анимаций" (view.json, assist.go viewMotion) turns all of it off.
     property bool lessMotion: false
-    readonly property bool motion: !lessMotion
+    // 17.1: and where one step of a transition costs a picture of the whole window
+    // (wholeWindow) there are none: a page that is there at once beats ten jerks
+    readonly property bool motion: !lessMotion && !wholeWindow
     readonly property bool ambient: motion && visible && !watching && !liveNow && !wholeWindow
     // At a Windows scale of 125 or 150 % Qt's software renderer paints the whole
     // window for any change, however small: a dot that moves costs a full picture
-    readonly property bool wholeWindow: GraphicsInfo.api === GraphicsInfo.Software && Math.abs(Screen.devicePixelRatio - Math.round(Screen.devicePixelRatio)) > 0.01
+    readonly property bool softDraw: GraphicsInfo.api === GraphicsInfo.Software
+    readonly property bool wholeWindow: softDraw && Math.abs(Screen.devicePixelRatio - Math.round(Screen.devicePixelRatio)) > 0.01
     // how smooth it is on this PC, for the report (screenwatch.go): what draws
     // the window, and every time this timer came late
     readonly property string drawnBy: GraphicsInfo.api === GraphicsInfo.Software ? "software" : GraphicsInfo.api === GraphicsInfo.Direct3D11 ? "d3d11" : GraphicsInfo.api === GraphicsInfo.Direct3D12 ? "d3d12" : "other"
@@ -74,7 +77,7 @@ Rectangle {
         onTriggered: {
             const now = Date.now(), late = last ? now - last - interval : 0, view = Math.round(hub.width) + "x" + Math.round(hub.height) + " at " + Screen.devicePixelRatio.toFixed(2)
             last = now
-            if (late >= 120 || told !== view) try { vyView.guest(JSON.stringify({ op: "ui", draw: drawnBy, window: view, stall: Math.round(late) })) } catch (e) {}
+            if (late >= 120 || told !== view) try { vyView.guest(JSON.stringify({ op: "ui", draw: drawnBy + (typeof vyView.uiBackend === "function" && vyView.uiBackend() !== drawnBy ? "/" + vyView.uiBackend() : ""), window: view, stall: Math.round(late) })) } catch (e) {}
             told = view
         }
     }
@@ -86,7 +89,7 @@ Rectangle {
     }
     // 14.0: later, once nativeGuest knows the new view too: before, the choice
     // was read too early after a start and "Меньше" was forgotten
-    onVyViewChanged: Qt.callLater(loadMotion, "")
+    onVyViewChanged: { Qt.callLater(loadMotion, ""); Qt.callLater(drawCall, "") }
     // a page or a role appears: fade in and rise a little
     function enter() { if (motion) pageIn.restart() }
     // the session went live, or control changed hands: a short breath of light
@@ -421,6 +424,12 @@ Rectangle {
         try { const v = JSON.parse(vyView.guest(JSON.stringify({ op: "frames", code: code }))); if (typeof v.on === "boolean") frames = v.on } catch (e) {}
         if (code) frCall({ op: "friends", lang: en ? "en" : "ru" })
     }
+    // 17.1: whether "the processor draws" was answered with "leave it" (DrawOffer.qml)
+    property var drawKept
+    function drawCall(code) {
+        if (!nativeGuest) return
+        try { const v = JSON.parse(vyView.guest(JSON.stringify({ op: "draw", code: code }))); if (typeof v.keep === "boolean") drawKept = v.keep } catch (e) {}
+    }
     // Veyra was opened by a click on its notification: go on from there
     function bellGo() {
         if (!nativeGuest || sessionUp || !frLoaded) return
@@ -689,6 +698,7 @@ Rectangle {
             // 11.3: a friend calls, or asks to be added by code
             CallBanner { Layout.fillWidth: true }
             UpdateBar { }
+            DrawOffer { }
             // what went wrong the last time, until the next try
             Note {
                 objectName: "idleNote"

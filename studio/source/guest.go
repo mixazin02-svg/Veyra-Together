@@ -301,6 +301,8 @@ func (g *nativeGuest) command(raw []byte) []byte {
 		return viewMotion(c.Code)
 	case "frames":
 		return viewFrames(c.Code) // 17.0 (cover.go)
+	case "draw":
+		return viewDraw(c.Code) // 17.1 (DrawOffer.qml)
 	case "engine-stream":
 		// 11.0 Zero Copy: this Veyra encodes the frame for Together itself, so
 		// "Кадр Veyra" does not need its virtual camera (engine_windows.go).

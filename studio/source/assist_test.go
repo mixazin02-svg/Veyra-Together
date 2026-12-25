@@ -140,6 +140,15 @@ func TestViewAccent(t *testing.T) {
 	}
 }
 
+func TestViewDraw(t *testing.T) {
+	testHome(t)
+	for _, c := range []struct{ code, want string }{{"", `{"keep":false}`}, {"keep", `{"keep":true}`}, {"", `{"keep":true}`}, {"other", `{"keep":true}`}, {"ask", `{"keep":false}`}} {
+		if got := string(viewDraw(c.code)); got != c.want {
+			t.Fatalf("%q: %s, not %s", c.code, got, c.want)
+		}
+	}
+}
+
 func TestViewMotion(t *testing.T) {
 	testHome(t)
 	if string(viewMotion("")) != `{"less":false}` {

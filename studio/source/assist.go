@@ -159,6 +159,7 @@ type viewFile struct {
 	Motion  string `json:"motion,omitempty"`  // 11.2: "less" = fewer animations on the Qt screens
 	PadMenu string `json:"padMenu,omitempty"` // 14.2: "off" = View+Menu do not open the menu over the game
 	Frames  string `json:"frames,omitempty"`  // 17.0: "off" = no frames of the games are kept (cover.go)
+	Draw    string `json:"draw,omitempty"`    // 17.1: "keep" = the processor may go on drawing the screens (DrawOffer.qml)
 	Hear    string `json:"hear,omitempty"`    // 11.4: "off" = the owner does not hear the game while sharing
 }
 
@@ -213,6 +214,18 @@ func viewMotion(code string) []byte {
 		writeView(v)
 	}
 	out, _ := json.Marshal(map[string]bool{"less": v.Motion == "less"})
+	return out
+}
+
+// viewDraw (17.1) reads and, with code "keep" or "ask", sets whether the offer
+// to draw the screens with the video card has been declined.
+func viewDraw(code string) []byte {
+	v := readView()
+	if code == "keep" || code == "ask" {
+		v.Draw = map[string]string{"keep": "keep"}[code]
+		writeView(v)
+	}
+	out, _ := json.Marshal(map[string]bool{"keep": v.Draw == "keep"})
 	return out
 }
 
