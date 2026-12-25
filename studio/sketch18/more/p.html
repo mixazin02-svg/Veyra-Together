@@ -1,0 +1,151 @@
+<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@1,600;1,800;1,900&family=Rubik:wght@400;500;600;800&family=Onest:wght@400;500;600&family=Wix+Madefor+Display:wght@400;500;600;700&display=block">
+<style>
+*{box-sizing:border-box;margin:0}body{background:#888;width:1440px}.s{width:1440px;height:810px;position:relative;overflow:hidden;margin-bottom:30px}.s div,.s span,.s i,.s canvas{position:absolute;font-style:normal;display:block}.s em{font-style:normal}.s div,.s span{white-space:nowrap}
+/* 4 match */
+.M{background:#0c0e13;color:#fff;font-family:"Exo 2";font-style:italic;font-weight:600;font-size:18px;line-height:1.2}.M div,.M span{font-style:italic}.M .h{font-weight:900;text-transform:uppercase;line-height:.8;letter-spacing:-.025em}.M .k{transform:skewX(-12deg)}.M .x{transform:skewX(12deg)}
+.M .hz{background-image:radial-gradient(circle,rgba(0,0,0,.30) 34%,transparent 36%);background-size:16px 16px}.M .ln{background:repeating-linear-gradient(102deg,rgba(0,0,0,0) 0 46px,rgba(0,0,0,.07) 46px 92px)}
+.M .mn .k{top:0;height:46px}.lm{background:#c6ff2b;color:#0c0e13}.rd{background:#ff2e54}.dk{background:#0c0e13}.gg{background:#1c2029}
+/* 5 dots */
+.D{background:#060607;color:#fff;font-family:Onest;font-size:18px;line-height:1.3}.D .m{top:30px;color:#8b8b94}.D .su{color:#9b9ba6}.D .bt{height:70px;line-height:70px;border-radius:35px;text-align:center;font-size:21px;font-weight:600}
+/* 6 wave */
+.W{background:#07070d;color:#fff;font-family:"Wix Madefor Display";font-size:18px;line-height:1.3;font-weight:500}.W .m{top:30px;color:#a3a3b8}.W .su{color:#b4b4c8}.W .bt{height:70px;line-height:70px;border-radius:18px;text-align:center;font-size:21px;font-weight:600}
+</style></head><body>
+
+<!-- 4 -->
+<div class="s M" id="m1">
+ <div class="k" style="left:-120px;top:0;width:820px;height:640px;overflow:hidden;background:#c6ff2b"><div class="ln" style="inset:0"></div><div class="hz" style="left:0;right:0;bottom:0;height:300px;-webkit-mask:linear-gradient(transparent,#000)"></div></div>
+ <div class="k" style="left:714px;top:0;width:920px;height:640px;overflow:hidden;background:#ff2e54"><div class="ln" style="inset:0"></div><div class="hz" style="left:0;right:0;bottom:0;height:300px;-webkit-mask:linear-gradient(transparent,#000)"></div></div>
+ <div class="mn" style="left:44px;top:24px"><div class="k dk" style="left:0;width:96px"><span class="x" style="left:24px;top:12px">Игра</span></div></div>
+ <div style="left:164px;top:36px;color:#0c0e13">Друзья</div><div style="left:262px;top:36px;color:#0c0e13">Геймпад</div><div style="left:372px;top:36px;color:#0c0e13">Настройки</div>
+ <div class="h" style="left:52px;top:196px;font-size:270px;color:#0c0e13">Вы</div><div style="left:58px;top:440px;color:#0c0e13;font-size:20px;line-height:1.5">карта захвата видна, 1080p60<br>геймпад готов</div>
+ <div class="h" style="right:52px;top:196px;font-size:220px;line-height:.98">Петя</div><div style="right:58px;top:440px;font-size:20px;line-height:1.5;text-align:right">в сети, 24 мс<br>геймпад готов</div>
+ <div class="k dk" style="left:616px;top:262px;width:180px;height:118px"><div class="h x" style="left:0;width:180px;text-align:center;top:22px;font-size:92px;color:#fff">×</div></div>
+ <div class="k dk" style="left:36px;top:534px;width:560px;height:106px"><div class="h x" style="left:36px;top:36px;font-size:44px;color:#c6ff2b">Играем у меня</div><svg class="x" viewBox="0 0 40 40" style="position:absolute;right:32px;top:32px;width:42px;transform:skewX(12deg)"><path d="M8 4l16 16L8 36M22 4l16 16L22 36" fill="none" stroke="#c6ff2b" stroke-width="6"/></svg></div>
+ <div class="k" style="left:826px;top:534px;width:560px;height:106px;background:#fff"><div class="h x" style="left:36px;top:36px;font-size:44px;color:#ff2e54">Играем у друга</div><svg viewBox="0 0 40 40" style="position:absolute;right:32px;top:32px;width:42px;transform:skewX(12deg)"><path d="M8 4l16 16L8 36M22 4l16 16L22 36" fill="none" stroke="#ff2e54" stroke-width="6"/></svg></div>
+ <div class="k rd" style="left:52px;top:694px;width:230px;height:76px"><div class="h x" style="left:24px;top:24px;font-size:36px">Петя</div></div>
+ <div class="k gg" style="left:292px;top:694px;width:230px;height:76px;border-left:12px solid #29c5ff"><div class="h x" style="left:20px;top:24px;font-size:36px">Лена</div></div>
+ <div class="k gg" style="left:532px;top:694px;width:230px;height:76px;border-left:12px solid #ffb11f"><div class="h x" style="left:20px;top:24px;font-size:36px">Саша</div></div>
+ <div class="k gg" style="left:772px;top:694px;width:230px;height:76px;border-left:12px solid #434956"><div class="h x" style="left:20px;top:24px;font-size:36px;color:#6d7484">Костя</div></div>
+ <div class="k gg" style="left:1012px;top:694px;width:96px;height:76px"><div class="h x" style="left:0;width:96px;text-align:center;top:14px;font-size:56px">+</div></div>
+ <div style="right:52px;top:700px;text-align:right;color:#aab0be;line-height:1.55">вместе 12 игр<br>19 часов 20 минут</div>
+</div>
+
+<div class="s M" id="m2">
+ <div style="left:0;top:0;width:1136px;height:639px"><img src="road.png" style="width:100%;height:100%;object-fit:cover"></div>
+ <div class="dk" style="left:1136px;top:0;width:304px;height:640px"></div><div style="left:1168px;top:28px;color:#aab0be">связь</div>
+ <div class="tw" data-t="24,мс,.24,#c6ff2b" style="top:64px"></div><div class="tw" data-t="60,к/с,1,#c6ff2b" style="top:204px"></div><div class="tw" data-t="19,Мбит/с,.62,#c6ff2b" style="top:344px"></div><div class="tw" data-t="0.4,% потерь,.12,#ffb11f" style="top:484px"></div>
+ <div class="k" style="left:-60px;top:660px;width:430px;height:120px;background:#c6ff2b"><div class="h x" style="left:104px;top:26px;font-size:62px;color:#0c0e13">Вы</div><div class="x" style="left:102px;top:82px;color:#0c0e13;font-size:17px">забрать геймпад</div></div>
+ <div class="k" style="left:380px;top:660px;width:236px;height:120px;background:#fff"><div class="h x" style="left:0;width:236px;text-align:center;top:34px;font-size:66px;color:#0c0e13">42:10</div></div>
+ <div class="k rd" style="left:626px;top:660px;width:560px;height:120px;overflow:hidden"><div class="ln" style="inset:0"></div><div class="h x" style="left:34px;top:37px;font-size:56px">Петя играет</div><div class="x" data-pad="#fff,#ff2e54" style="right:28px;top:26px;width:102px;height:68px"></div></div>
+ <div class="k gg" style="left:1196px;top:660px;width:300px;height:120px"><div class="h x" style="left:30px;top:48px;font-size:29px">Завершить</div></div>
+</div>
+<style>.M .tw{left:1168px;width:240px;height:130px}.M .tw b{position:absolute;left:0;top:12px;font-weight:900;font-size:76px;line-height:.9;letter-spacing:-.03em}.M .tw s{position:absolute;text-decoration:none;right:0;top:50px;color:#aab0be;font-size:18px}.M .tw u{position:absolute;left:0;top:96px;height:10px;width:240px;background:#1c2029;transform:skewX(-12deg)}.M .tw u i{left:0;top:0;height:10px}</style>
+
+<div class="s M" id="m3">
+ <div style="left:68px;top:36px;color:#aab0be">Игра</div><div class="mn" style="left:138px;top:24px"><div class="k lm" style="left:0;width:118px"><span class="x" style="left:24px;top:12px">Друзья</span></div></div><div style="left:282px;top:36px;color:#aab0be">Геймпад</div><div style="left:392px;top:36px;color:#aab0be">Настройки</div>
+ <div class="k rd" style="left:812px;top:-10px;width:900px;height:830px;overflow:hidden"><div class="ln" style="inset:0"></div><div class="hz" style="left:0;right:0;bottom:0;height:420px;-webkit-mask:linear-gradient(transparent,#000)"></div></div>
+ <div class="h" style="left:884px;top:150px;font-size:190px;line-height:.98">Петя</div><div style="left:872px;top:352px;font-size:22px;line-height:1.6">в сети, 24 мс<br>вместе 12 игр, 19 часов<br>последняя вчера, 1 ч 40 мин</div>
+ <div class="k dk" style="left:826px;top:536px;width:530px;height:98px"><div class="h x" style="left:34px;top:33px;font-size:40px;color:#c6ff2b">Играем у меня</div></div><div class="k" style="left:802px;top:650px;width:530px;height:98px;background:#fff"><div class="h x" style="left:34px;top:33px;font-size:40px;color:#ff2e54">Играем у друга</div></div>
+ <div class="h" style="left:62px;top:122px;font-size:58px">Таблица</div><div style="left:64px;top:182px;color:#aab0be">кто сколько с вами играл</div>
+ <div class="rw k rd" style="top:236px"><div class="h x" style="left:26px;top:30px;font-size:44px">1</div><div class="h x" style="left:94px;top:32px;font-size:40px">Петя</div><div class="x" style="right:140px;top:34px">24 мс</div><div class="h x" style="right:30px;top:32px;font-size:40px">19 ч</div></div>
+ <div class="rw k gg" style="top:338px;left:42px"><div class="h x" style="left:26px;top:30px;font-size:44px;color:#29c5ff">2</div><div class="h x" style="left:94px;top:32px;font-size:40px">Лена</div><div class="x" style="right:140px;top:34px;color:#aab0be">41 мс</div><div class="h x" style="right:30px;top:32px;font-size:40px">8 ч</div></div>
+ <div class="rw k gg" style="top:440px;left:22px"><div class="h x" style="left:26px;top:30px;font-size:44px;color:#ffb11f">3</div><div class="h x" style="left:94px;top:32px;font-size:40px">Саша</div><div class="x" style="right:140px;top:34px;color:#aab0be">33 мс</div><div class="h x" style="right:30px;top:32px;font-size:40px">4 ч</div></div>
+ <div class="rw k gg" style="top:542px;left:2px;opacity:.6"><div class="h x" style="left:46px;top:30px;font-size:44px;color:#6d7484">4</div><div class="h x" style="left:114px;top:32px;font-size:40px;color:#8b92a2">Костя</div><div class="x" style="right:140px;top:34px;color:#8b92a2">не в сети</div><div class="h x" style="right:30px;top:32px;font-size:40px;color:#8b92a2">1 ч</div></div>
+ <div class="rw k lm" style="top:660px;left:-20px"><div class="h x" style="left:66px;top:32px;font-size:36px">+ Новый игрок</div><div class="x" style="right:30px;top:34px">код или ссылка</div></div>
+</div>
+<style>.M .rw{left:62px;width:700px;height:92px}</style>
+
+<div class="s M" id="m4">
+ <div style="left:68px;top:36px;color:#aab0be">Игра</div><div style="left:142px;top:36px;color:#aab0be">Друзья</div><div style="left:242px;top:36px;color:#aab0be">Геймпад</div><div class="mn" style="left:346px;top:24px"><div class="k lm" style="left:0;width:146px"><span class="x" style="left:24px;top:12px">Настройки</span></div></div>
+ <div class="h" style="left:64px;top:136px;font-size:46px;line-height:1.72;color:#6d7484"><em style="color:#c6ff2b;font-style:italic">Картинка</em><br>Звук<br>Сеть<br>Проверка<br>Вид<br>Программа</div>
+ <div class="k" style="left:470px;top:110px;width:1100px;height:236px;background:#1c2029;overflow:hidden"><div class="ln" style="left:0;top:0;height:236px;width:560px;background-color:#c6ff2b"></div></div><div class="h" style="left:520px;top:158px;font-size:170px;color:#0c0e13">20</div><div style="left:756px;top:262px;color:#0c0e13;font-size:22px">Мбит/с</div><div style="left:1090px;top:210px;color:#aab0be;font-size:20px;line-height:1.5">тяните край<br>запаса сети хватает до 38</div>
+ <div class="sg" data-q="Размер|720|1080|1440;1" style="top:392px;left:430px"></div><div class="sg" data-q="Кадры|30|60|120;1" style="top:488px;left:410px"></div><div class="sg" data-q="Сжатие|авто|H.264|H.265|AV1;2" style="top:584px;left:390px"></div><div class="sg" data-q="HDR|нет|да;1" style="top:680px;left:370px"></div>
+</div>
+
+<!-- 5 -->
+<div class="s D" id="d1">
+ <canvas style="left:0;top:0;width:1440px;height:810px" data-d='{"s":14,"rip":[366,392,26,760],"rc":"#7a5cff","base":0.07}'></canvas>
+ <div style="left:0;top:0;width:1440px;height:96px;background:linear-gradient(#060607 60%,transparent)"></div>
+ <div class="m" style="left:48px;color:#fff">Игра</div><div class="m" style="left:122px">Друзья</div><div class="m" style="left:216px">Геймпад</div><div class="m" style="left:324px">Настройки</div>
+ <div style="left:146px;top:172px;width:440px;height:440px;border-radius:50%;background:radial-gradient(closest-side,#060607 86%,transparent)"></div><canvas data-g="731,#9a83ff" style="left:166px;top:192px;width:400px;height:400px"></canvas>
+ <div style="left:660px;top:150px;width:760px;height:330px;background:radial-gradient(closest-side,rgba(6,6,7,.9),transparent)"></div>
+ <canvas style="left:664px;top:168px;width:740px;height:260px" data-d='{"s":10,"text":"Петя","size":262,"y":212,"x":0,"base":0,"font":"Rubik","wt":800}'></canvas>
+ <div style="left:640px;top:420px;width:640px;height:210px;background:#060607;-webkit-mask:radial-gradient(closest-side,#000 70%,transparent)"></div><div style="left:668px;top:436px;font-size:23px">в сети, 24 мс до вас</div><div class="su" style="left:668px;top:474px">вчера играли 1 ч 40 мин</div>
+ <div class="bt" style="left:666px;top:540px;width:262px;background:#fff;color:#0a0a0c">Позвать к себе</div><div class="bt" style="left:944px;top:540px;width:244px;background:#202026">Пойти в гости</div>
+ <canvas data-g="88,#ff5f9e" style="left:668px;top:680px;width:66px;height:66px"></canvas><div style="left:748px;top:700px">Лена</div><canvas data-g="4100,#35dfa4" style="left:836px;top:680px;width:66px;height:66px"></canvas><div style="left:916px;top:700px">Саша</div><canvas data-g="52,#6b6b76,1" style="left:1006px;top:680px;width:66px;height:66px"></canvas><div class="su" style="left:1086px;top:700px">Костя</div><div style="left:1184px;top:680px;width:66px;height:66px;border-radius:50%;border:3px dotted #6b6b76"></div><div class="su" style="left:1264px;top:700px">по коду</div>
+</div>
+
+<div class="s D" id="d2">
+ <div style="left:192px;top:24px;width:1056px;height:594px;border-radius:12px;overflow:hidden"><img src="north.png" style="width:100%;height:100%;object-fit:cover"></div>
+ <canvas style="left:0;top:624px;width:1440px;height:186px" data-d='{"s":8,"base":0.10}'></canvas><div style="left:180px;top:640px;width:330px;height:150px;background:#060607"></div><div style="left:920px;top:640px;width:340px;height:150px;background:#060607"></div>
+ <canvas style="left:192px;top:650px;width:304px;height:80px" data-d='{"s":5,"text":"42:10","size":100,"y":76,"x":0,"base":0.1,"c":"#9a83ff"}'></canvas><div class="su" style="left:194px;top:744px">играет Петя</div>
+ <canvas id="dg" style="left:528px;top:640px;width:360px;height:96px"></canvas><div style="left:520px;top:742px;width:384px;height:40px;background:#060607"></div><div style="left:528px;top:744px">24 мс<em class="su">&nbsp;&nbsp;&nbsp;60 к/с&nbsp;&nbsp;&nbsp;19 Мбит/с&nbsp;&nbsp;&nbsp;0,4 %</em></div>
+ <div class="bt" style="left:930px;top:668px;width:184px;background:#fff;color:#0a0a0c;font-size:18px">Забрать геймпад</div><div class="bt" style="left:1126px;top:668px;width:122px;background:#202026;font-size:18px">Завершить</div>
+</div>
+
+<div class="s D" id="d3">
+ <div class="m" style="left:48px">Игра</div><div class="m" style="left:122px;color:#fff">Друзья</div><div class="m" style="left:216px">Геймпад</div><div class="m" style="left:324px">Настройки</div>
+ <div style="left:28px;top:96px;width:330px;height:674px;border-radius:32px;background:#121216"></div>
+ <canvas data-g="731,#9a83ff" style="left:68px;top:132px;width:250px;height:250px"></canvas><canvas data-g="88,#ff5f9e" style="left:414px;top:132px;width:250px;height:250px"></canvas><canvas data-g="4100,#35dfa4" style="left:760px;top:132px;width:250px;height:250px"></canvas><canvas data-g="52,#6b6b76,1" style="left:1106px;top:132px;width:250px;height:250px"></canvas>
+ <div class="fr" style="left:68px"><b>Петя</b>в сети, 24 мс</div><div class="fr" style="left:414px"><b>Лена</b>в сети, 41 мс</div><div class="fr" style="left:760px"><b>Саша</b>в сети, 33 мс</div><div class="fr" style="left:1106px;color:#7b7b86"><b style="color:#9b9ba6">Костя</b>не в сети</div>
+ <div data-n="19,40,10,25,#9a83ff" style="left:68px;top:524px"></div><div data-n="8,40,10,25,#ff5f9e" style="left:414px;top:524px"></div><div data-n="4,40,10,25,#35dfa4" style="left:760px;top:524px"></div><div data-n="1,40,10,25,#6b6b76" style="left:1106px;top:524px"></div>
+ <div class="su" style="left:68px;top:636px;font-size:16px">19 часов вместе</div><div class="su" style="left:414px;top:636px;font-size:16px">8 часов вместе</div><div class="su" style="left:760px;top:636px;font-size:16px">4 часа вместе</div><div class="su" style="left:1106px;top:636px;font-size:16px">час вместе</div>
+ <div class="bt" style="left:56px;top:680px;width:274px;height:62px;line-height:62px;background:#fff;color:#0a0a0c;font-size:19px">Позвать к себе</div><div class="bt" style="left:414px;top:680px;width:250px;height:62px;line-height:62px;background:#202026;font-size:19px">Позвать к себе</div><div class="bt" style="left:760px;top:680px;width:250px;height:62px;line-height:62px;background:#202026;font-size:19px">Позвать к себе</div><div class="bt" style="left:1106px;top:680px;width:250px;height:62px;line-height:62px;border:3px dotted #6b6b76;font-size:19px">Новый друг</div>
+</div>
+<style>.D .fr{top:410px;font-size:18px;color:#c5c5cf}.D .fr b{display:block;font-weight:500;font-size:44px;line-height:1.15;color:#fff}</style>
+
+<div class="s D" id="d4">
+ <div class="m" style="left:48px">Игра</div><div class="m" style="left:122px">Друзья</div><div class="m" style="left:216px">Геймпад</div><div class="m" style="left:324px;color:#fff">Настройки</div>
+ <div style="left:48px;top:136px;font-size:32px;font-weight:500;line-height:1.8;color:#70707b"><em style="color:#fff">Картинка</em><br>Звук<br>Сеть<br>Проверка<br>Вид<br>Программа</div>
+ <canvas style="left:400px;top:120px;width:380px;height:216px" data-d='{"s":9,"text":"20","size":262,"y":206,"x":0,"base":0.08}'></canvas><div style="left:402px;top:358px;font-size:22px">Мбит/с</div><div class="su" style="left:402px;top:392px">одна точка — один мегабит</div>
+ <div data-n="20,50,10,48,#9a83ff" style="left:836px;top:120px"></div><div class="su" style="left:836px;top:392px">ведите мышью, сети хватает на 38</div>
+ <div class="opt" data-o="Размер|720|1080|1440;1" style="top:464px;left:400px"></div><div class="opt" data-o="Кадры|30|60|120;1" style="top:540px;left:400px"></div><div class="opt" data-o="Сжатие|авто|H.264|H.265|AV1;2" style="top:616px;left:400px"></div><div class="opt" data-o="HDR|нет|да;1" style="top:692px;left:400px"></div>
+</div>
+
+<!-- 6 -->
+<div class="s W" id="w1">
+ <canvas style="left:0;top:0;width:1440px;height:810px" data-w='{"n":150,"a":0.75,"f":1.9,"p":2.2,"t":2.4,"y":0.40,"A":170,"s":230,"w":1.1,"c":["#ff7a3c","#ff2f86","#a04bff","#3f6bff","#19d9ff"]}'></canvas><canvas style="left:0;top:0;width:1440px;height:810px" data-w='{"n":90,"a":0.55,"f":2.5,"p":4.6,"t":2.1,"y":0.36,"A":130,"s":170,"c":["#6a35ff","#ff4fa0","#ff8a3c","#ff3f8e","#6a4bff"]}'></canvas>
+ <div style="left:0;top:380px;width:900px;height:430px;background:radial-gradient(ellipse at 25% 85%,rgba(7,7,13,.9),transparent 68%)"></div>
+ <div class="m" style="left:56px;color:#fff">Игра</div><div class="m" style="left:130px;color:#d5d5e6">Друзья</div><div class="m" style="left:226px;color:#d5d5e6">Геймпад</div><div class="m" style="left:334px;color:#d5d5e6">Настройки</div>
+ <div style="left:50px;top:452px;font-size:168px;font-weight:700;letter-spacing:-.05em;line-height:1">Петя</div><div style="left:60px;top:636px;font-size:22px;color:#dcdcee">в сети, 24 мс. Вчера играли 1 ч 40 мин</div>
+ <div class="bt" style="left:58px;top:692px;width:256px;background:#fff;color:#0a0a12">Позвать к себе</div><div class="bt" style="left:330px;top:692px;width:236px;background:rgba(255,255,255,.14)">Пойти в гости</div>
+ <div class="fw" style="top:530px"><canvas data-w='{"n":34,"a":0.4,"f":2.2,"p":1,"y":0.5,"A":12,"s":26,"c":["#ff3f8e","#ff9ac4","#ff3f8e"]}'></canvas><b>Лена</b></div><div class="fw" style="top:596px"><canvas data-w='{"n":34,"a":0.4,"f":2.8,"p":3,"y":0.5,"A":11,"s":24,"c":["#19c98f","#9ff5d2","#19c98f"]}'></canvas><b>Саша</b></div><div class="fw" style="top:662px"><canvas data-w='{"n":3,"a":0.8,"f":2,"p":0,"y":0.5,"A":0,"s":1,"c":["#5a5a6c","#5a5a6c"]}'></canvas><b style="color:#8f8fa3">Костя</b></div><div style="right:56px;top:734px;color:#d5d5e6">+ новый друг</div>
+</div>
+<style>.W .fw{right:56px;width:360px;height:54px}.W .fw canvas{left:0;top:0;width:250px;height:54px}.W .fw b{position:absolute;left:276px;top:14px;font-weight:600;font-size:20px}</style>
+
+<div class="s W" id="w2">
+ <canvas style="left:0;top:470px;width:1440px;height:340px" data-w='{"n":130,"a":0.7,"f":3.4,"p":0.7,"t":2.2,"y":0.50,"A":64,"s":110,"c":["#ff7a3c","#ff3f8e","#8a4bff","#2f7bff","#25d6ff"]}'></canvas>
+ <div style="left:192px;top:24px;width:1056px;height:594px;border-radius:16px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6)"><img src="sands.png" style="width:100%;height:100%;object-fit:cover"></div>
+ <div style="left:0;top:690px;width:1440px;height:120px;background:linear-gradient(transparent,rgba(7,7,13,.92) 40%)"></div>
+ <div style="left:192px;top:702px;font-size:60px;font-weight:700;letter-spacing:-.04em;line-height:1">42:10</div><div style="left:374px;top:708px;line-height:1.5;font-size:17px">играет Петя<br><em class="su">24 мс&nbsp;&nbsp;&nbsp;60 к/с&nbsp;&nbsp;&nbsp;19 Мбит/с&nbsp;&nbsp;&nbsp;потери 0,4 %</em></div>
+ <div class="bt" style="left:872px;top:700px;width:212px;height:64px;line-height:64px;background:#fff;color:#0a0a12;font-size:19px">Забрать геймпад</div><div class="bt" style="left:1100px;top:700px;width:148px;height:64px;line-height:64px;background:#2a2a38;font-size:19px">Завершить</div>
+</div>
+
+<div class="s W" id="w3">
+ <canvas class="full" style="top:20px;height:330px" data-w='{"n":130,"a":0.7,"f":2.3,"p":0.9,"t":2.3,"y":0.55,"A":88,"s":130,"c":["#5a35ff","#8f6bff","#c0a6ff","#6a45ff","#3a2bff"]}'></canvas>
+ <canvas class="full" style="top:330px;height:190px" data-w='{"n":70,"a":0.6,"f":3,"p":2.2,"t":2.1,"y":0.5,"A":42,"s":64,"c":["#ff2f7e","#ff8ab8","#ff3f8e","#ff6a3c"]}'></canvas>
+ <canvas class="full" style="top:470px;height:180px" data-w='{"n":50,"a":0.6,"f":4,"p":4,"t":2,"y":0.5,"A":27,"s":44,"c":["#0fae86","#7df2cc","#19c98f","#19b5c9"]}'></canvas>
+ <canvas class="full" style="top:620px;height:120px" data-w='{"n":3,"a":0.8,"f":2,"p":0,"y":0.5,"A":0,"s":2,"c":["#55556a","#55556a"]}'></canvas>
+ <div style="left:0;top:80px;width:760px;height:720px;background:linear-gradient(90deg,rgba(7,7,13,.86) 26%,transparent 80%)"></div>
+ <div class="m" style="left:56px">Игра</div><div class="m" style="left:130px;color:#fff">Друзья</div><div class="m" style="left:226px">Геймпад</div><div class="m" style="left:334px">Настройки</div>
+ <div style="left:52px;top:126px;font-size:112px;font-weight:700;letter-spacing:-.05em;line-height:1">Петя</div><div style="left:60px;top:250px;font-size:20px;color:#dcdcee">24 мс, вместе 19 часов</div><div class="bt" style="left:896px;top:178px;width:240px;background:#fff;color:#0a0a12">Позвать к себе</div><div class="bt" style="left:1152px;top:178px;width:232px;background:rgba(20,16,46,.82)">Пойти в гости</div>
+ <div class="nr" style="top:386px"><b>Лена</b>41 мс, вместе 8 часов</div><div class="nr" style="top:520px"><b>Саша</b>33 мс, вместе 4 часа</div><div class="nr" style="top:640px;color:#8f8fa3"><b style="color:#a9a9bb">Костя</b>не в сети</div>
+ <div class="bt" style="right:56px;top:714px;width:232px;height:60px;line-height:60px;background:#20202c;font-size:18px">+ Новый друг</div>
+</div>
+<style>.W .full{left:0;width:1440px}.W .nr{left:58px;font-size:18px;color:#cfcfe0}.W .nr b{display:block;font-weight:700;font-size:42px;letter-spacing:-.03em;line-height:1.1}</style>
+
+<div class="s W" id="w4">
+ <div class="m" style="left:56px">Игра</div><div class="m" style="left:130px">Друзья</div><div class="m" style="left:226px">Геймпад</div><div class="m" style="left:334px;color:#fff">Настройки</div>
+ <div style="left:56px;top:136px;font-size:32px;font-weight:600;line-height:1.8;color:#6f6f86"><em style="color:#fff">Картинка</em><br>Звук<br>Сеть<br>Проверка<br>Вид<br>Программа</div>
+ <div style="left:400px;top:120px;width:984px;height:300px;overflow:hidden"><canvas style="left:0;top:60px;width:984px;height:240px" data-w='{"n":6,"a":0.5,"f":3.2,"p":0.4,"y":0.5,"A":7,"s":10,"c":["#4a4a60","#4a4a60"]}'></canvas><div style="left:0;top:0;width:560px;height:300px;overflow:hidden;background:#07070d"><canvas style="left:0;top:60px;width:984px;height:240px" data-w='{"n":110,"a":0.7,"f":3.2,"p":0.4,"t":2.2,"y":0.5,"A":60,"s":100,"c":["#ff7a3c","#ff3f8e","#8a4bff","#2f7bff"]}'></canvas></div><div style="left:554px;top:76px;width:12px;height:208px;border-radius:6px;background:#fff"></div></div>
+ <div style="left:400px;top:104px;font-size:72px;font-weight:700;letter-spacing:-.04em;line-height:1">20 <em style="font-size:26px;letter-spacing:0;font-weight:600;color:#cfcfe0">Мбит/с</em></div><div class="su" style="right:56px;top:140px">сети хватает на 38</div>
+ <div class="opw" data-o="Размер|720|1080|1440;1" style="top:464px;left:400px"></div><div class="opw" data-o="Кадры|30|60|120;1" style="top:540px;left:400px"></div><div class="opw" data-o="Сжатие|авто|H.264|H.265|AV1;2" style="top:616px;left:400px"></div><div class="opw" data-o="HDR|нет|да;1" style="top:692px;left:400px"></div>
+</div>
+<script>
+document.querySelectorAll('.tw').forEach(e=>{const[a,b,v,c]=e.dataset.t.split(',');e.innerHTML=`<b>${a.replace('.',',')}</b><s>${b}</s><u><i style="width:${v*240}px;background:${c}"></i></u>`});
+document.querySelectorAll('.sg').forEach(e=>{const[q,k]=e.dataset.q.split(';'),[n,...o]=q.split('|');e.innerHTML=`<div style="left:20px;top:26px;font-size:20px;color:#aab0be">${n}</div>`+o.map((t,i)=>`<div class="k" style="left:${150+i*196}px;top:0;width:188px;height:76px;background:${i==k?'#c6ff2b':'#1c2029'}"><div class="h x" style="left:26px;top:24px;font-size:36px;color:${i==k?'#0c0e13':'#8b92a2'}">${t}</div></div>`).join('')});
+document.querySelectorAll('.opt').forEach(e=>{const[q,k]=e.dataset.o.split(';'),[n,...o]=q.split('|');e.innerHTML=`<div class="su" style="left:0;top:14px">${n}</div>`+o.map((t,i)=>`<div style="left:${150+i*164}px;top:0;width:152px;height:54px;line-height:54px;border-radius:27px;text-align:center;font-weight:600;font-size:19px;background:${i==k?'#fff':'#17171b'};color:${i==k?'#0a0a0c':'#9b9ba6'}">${t}</div>`).join('')});
+document.querySelectorAll('.opw').forEach(e=>{const[q,k]=e.dataset.o.split(';'),[n,...o]=q.split('|');e.innerHTML=`<div class="su" style="left:0;top:14px">${n}</div>`+o.map((t,i)=>`<div style="left:${150+i*164}px;top:0;width:152px;height:54px;line-height:54px;border-radius:14px;text-align:center;font-weight:600;font-size:19px;background:${i==k?'linear-gradient(90deg,#ff4f86,#8a4bff)':'#16161f'};color:${i==k?'#fff':'#a3a3b8'}">${t}</div>`).join('')});
+{const c=document.getElementById('dg'),D=2;c.width=720;c.height=192;const g=c.getContext('2d');g.scale(D,D);let r=5;for(let i=0;i<45;i++){r=(r*16807)%2147483647;const n=2+Math.floor(r/2147483647*3)+(i==30?5:0);for(let j=0;j<12;j++){g.fillStyle=j<n?(i==30?'#ffb11f':'#35dfa4'):'#1d1d20';g.beginPath();g.arc(i*8+4,96-j*8-4,j<n?3.2:1,0,7);g.fill()}}}
+</script><script src="lib.js"></script><script src="draw.js"></script></body></html>
