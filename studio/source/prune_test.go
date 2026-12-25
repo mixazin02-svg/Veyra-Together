@@ -25,6 +25,7 @@ func TestOneClickPrune(t *testing.T) {
 	for _, p := range []string{"Main.qml", "Mine.qml", "together/Shell.qml", "together/Shell.qmlc", "together/Old.qmlc", "together/pad3d/big.mesh", "pads/series/base.png", "pads/my/own.png"} {
 		write(q+p, p)
 	}
+	write("app/qml/Together/art/scenes/lake-dark.jpg", "17.0") // 18.0
 	write("app/note.txt", "a file of the person")
 	for _, bad := range []string{"", "{", `{"files":[]}`, `{"files":[{"path":"qml/Veyra/Main.qml"}]}`} {
 		if bad != "" {
@@ -35,11 +36,11 @@ func TestOneClickPrune(t *testing.T) {
 		}
 	}
 	write("app/package-manifest.json", `{"files":[{"path":"qml/Veyra/Main.qml"},{"path":"qml\\Veyra\\together\\Shell.qml"},{"path":"qml/veyra/together/shell.qmlc"}]}`)
-	if n := pruneScreens(root); n != 4 {
-		t.Fatalf("removed %d files, not 4", n)
+	if n := pruneScreens(root); n != 5 {
+		t.Fatalf("removed %d files, not 5", n)
 	}
 	for p, want := range map[string]bool{q + "Main.qml": true, q + "Mine.qml": true, q + "together/Shell.qml": true, q + "together/Shell.qmlc": true, "app/note.txt": true,
-		q + "together/Old.qmlc": false, q + "together/pad3d": false, q + "pads": false} {
+		q + "together/Old.qmlc": false, q + "together/pad3d": false, q + "pads": false, "app/qml/Together/art/scenes": false} {
 		if there(p) != want {
 			t.Fatalf("%s: there %v, not %v", p, !want, want)
 		}

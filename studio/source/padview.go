@@ -90,6 +90,7 @@ type padViewEntry struct {
 // while the check is open. focus is false when Veyra is not the active window:
 // SDL samples are gated by focus (pads.go), so the buttons read as released.
 func (g *nativeGuest) padViewJSON() []byte {
+	padSeen.Store(time.Now().UnixMilli())
 	g.watchPads()
 	g.mu.Lock()
 	list := make([]padViewEntry, 0, len(g.pads))

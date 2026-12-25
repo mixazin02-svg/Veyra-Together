@@ -140,6 +140,13 @@ func (g *gameLog) length() int {
 	return g.seconds
 }
 
+// meanPing (18.0) is the average so far, in ms.
+func (g *gameLog) meanPing() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return (g.ping + g.seconds/2) / max(1, g.seconds)
+}
+
 // side says whose trouble a verdict names, seen from this PC.
 func verdictSide(v string) string {
 	switch v {

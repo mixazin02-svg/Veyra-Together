@@ -18,6 +18,7 @@
 #include <windows.h>
 #include "Panel.hpp"
 #include "Connect.hpp"
+#include "Dots.hpp"
 
 #include <QtQml/qqml.h>
 class TogetherBridge : public QObject {
@@ -117,6 +118,7 @@ class TogetherPlugin final : public QQmlExtensionPlugin {
 public:
     void registerTypes(const char* uri) override {
         qmlRegisterType<TogetherBridge>(uri,1,0,"TogetherBridge");
+        registerDots(uri); // 18.0
     }
 };
 #include "Plugin.moc"

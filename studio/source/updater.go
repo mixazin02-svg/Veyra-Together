@@ -515,6 +515,7 @@ func cleanupOld(root string) {
 	if n := pruneScreens(root); n > 0 {
 		logEvent("removed %d files of older versions", n)
 	}
+	tidyCovers()
 }
 
 // pruneScreens (17.1) removes what older versions left in Together's own two
@@ -543,8 +544,8 @@ func pruneScreens(root string) (gone int) {
 		return 0
 	}
 	app := filepath.Join(root, "app")
-	for _, dir := range []string{"together", "pads"} {
-		top := filepath.Join(app, "qml", "Veyra", dir)
+	for _, dir := range []string{"Veyra/together", "Veyra/pads", "Together/art"} { // 18.0: and the pictures and fonts of 17
+		top := filepath.Join(app, "qml", filepath.FromSlash(dir))
 		if st, err := os.Lstat(top); err != nil || !st.IsDir() {
 			continue // missing, or a link to somewhere else
 		}

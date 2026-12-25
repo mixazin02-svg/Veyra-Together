@@ -174,7 +174,19 @@ func (reader *padReader) close() {
 }
 
 var padBusy atomic.Bool
-var padLoop atomic.Bool // the SDL3 thread drives the native sender
+var padSeen atomic.Int64 // 18.0: when a screen last asked what is pressed, Unix ms
+var padLoop atomic.Bool  // the SDL3 thread drives the native sender
+
+// padRest (18.0): nobody plays and no screen shows the buttons, but the start page
+// wants to know that a gamepad is there and how full it is.
+const padRest = 100 * time.Millisecond
+
+func padPeriod(now time.Time) time.Duration {
+	if !sender.active() && !menuLive.Load() && now.UnixMilli()-padSeen.Load() > 1500 {
+		return padRest
+	}
+	return sender.period()
+}
 
 // runPads owns SDL3 on a locked OS thread until done closes: it polls the
 // gamepads, drives the native input sender and plays rumble effects
@@ -217,7 +229,7 @@ func runPads(done <-chan struct{}, effects <-chan [8]byte, publish func([]sdlSta
 	defer padLoop.Store(false)
 	var previous []sdlState
 	var last, polled time.Time
-	period := sender.period()
+	period := padPeriod(time.Now())
 	timer := time.NewTicker(period)
 	defer timer.Stop()
 	for {
@@ -253,7 +265,7 @@ func runPads(done <-chan struct{}, effects <-chan [8]byte, publish func([]sdlSta
 				return
 			}
 		case now := <-timer.C:
-			if p := sender.period(); p != period {
+			if p := padPeriod(now); p != period {
 				period = p
 				timer.Reset(period)
 			}

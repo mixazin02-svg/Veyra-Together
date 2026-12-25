@@ -40,18 +40,20 @@ type friendEntry struct {
 	Fav     bool          `json:"fav,omitempty"`     // 11.0: favourites come first
 	Blocked bool          `json:"blocked,omitempty"` // 11.0: no room for or with them
 	Count   int           `json:"count,omitempty"`   // 11.0: sessions together
-	History []friendVisit `json:"history,omitempty"` // 11.0: the last ten
+	History []friendVisit `json:"history,omitempty"` // 11.0: the last games
+	Total   int64         `json:"total,omitempty"`   // 18.0: seconds of all the games together
 	Ver     string        `json:"ver,omitempty"`     // 13.4: their Together, as last seen (precheck.go)
 }
 
 // friendVisit is one session with a friend: when and who shared.
 type friendVisit struct {
 	At   int64  `json:"at"`
-	Role string `json:"role"`          // owner: we shared; guest: we watched
-	Sec  int    `json:"sec,omitempty"` // 17.0: how long the game was
+	Role string `json:"role"`           // owner: we shared; guest: we watched
+	Sec  int    `json:"sec,omitempty"`  // 17.0: how long the game was
+	Ping int    `json:"ping,omitempty"` // 18.0: ms, the average of the game
 }
 
-const friendHistory = 10
+const friendHistory = 60 // 18.0: a week on the start page; ten before
 
 type friendFile struct {
 	Me      string        `json:"me"`
@@ -67,9 +69,10 @@ type friendView struct {
 	Blocked bool          `json:"blocked"`
 	Count   int           `json:"count"`
 	History []friendVisit `json:"history"`
-	Ver     string        `json:"ver"` // 13.4
-	Old     bool          `json:"old"` // 13.4: older than this PC's
-	Art     string        `json:"art"` // 17.0: a frame of the last game: file:///…, without "-dark.jpg" (cover.go)
+	Total   int64         `json:"total"` // 18.0: seconds together
+	Ver     string        `json:"ver"`   // 13.4
+	Old     bool          `json:"old"`   // 13.4: older than this PC's
+	Art     string        `json:"art"`   // 18.0: the colours of the last game: file:///….jpg (cover.go)
 }
 
 type friendOffer struct {
@@ -237,7 +240,8 @@ func touchFriend(key, role string) {
 
 // playedWith (17.0) writes down how long the game was that has just ended. Two
 // who became friends during it have no visit yet: that game is their first.
-func playedWith(key, role string, since time.Time, seconds int) {
+// 18.0: and the ping of it, for the start page.
+func playedWith(key, role string, since time.Time, seconds, ping int) {
 	friendFileLock.Lock()
 	defer friendFileLock.Unlock()
 	f := loadFriends()
@@ -246,17 +250,31 @@ func playedWith(key, role string, since time.Time, seconds int) {
 		if x.Key != key {
 			continue
 		}
+		x.Total = together(*x) + int64(seconds)
 		if n := len(x.History); n > 0 && x.History[n-1].At >= since.Unix()-1 {
-			x.History[n-1].Sec = seconds
+			x.History[n-1].Sec, x.History[n-1].Ping = seconds, ping
 		} else {
 			x.Count++
-			x.History = append(x.History, friendVisit{At: since.Unix(), Role: role, Sec: seconds})
+			x.History = append(x.History, friendVisit{At: since.Unix(), Role: role, Sec: seconds, Ping: ping})
 			x.History = x.History[max(0, len(x.History)-friendHistory):]
 		}
 		x.Last = time.Now().Unix()
 		saveFriends(f)
 		return
 	}
+}
+
+// together (18.0) is how many seconds the two have played. Before 18.0 only the
+// last ten games were kept: what they say is the start.
+func together(x friendEntry) int64 {
+	if x.Total > 0 {
+		return x.Total
+	}
+	var sum int64
+	for _, v := range x.History {
+		sum += int64(v.Sec)
+	}
+	return sum
 }
 
 // friendIDOf finds the friend of a key, "" when there is none.
@@ -471,7 +489,7 @@ func (h *friendHub) state() []byte {
 		if h == nil {
 			h = []friendVisit{}
 		}
-		list = append(list, friendView{ID: x.ID, Name: x.Name, Last: x.Last, Fav: x.Fav, Blocked: x.Blocked, Count: x.Count, History: h, Ver: x.Ver, Old: x.Ver != "" && newerVersion(togetherVersion, x.Ver), Art: art[x.ID]})
+		list = append(list, friendView{ID: x.ID, Name: x.Name, Last: x.Last, Fav: x.Fav, Blocked: x.Blocked, Count: x.Count, History: h, Total: together(x), Ver: x.Ver, Old: x.Ver != "" && newerVersion(togetherVersion, x.Ver), Art: art[x.ID]})
 	}
 	// favourites, then the friends seen most recently; blocked ones last
 	sort.SliceStable(list, func(i, j int) bool {

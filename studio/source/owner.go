@@ -491,7 +491,7 @@ func (o *nativeOwner) finish(run uint64, reason string, failed bool) {
 func (o *nativeOwner) over() {
 	if o.st.Phase != "ended" {
 		o.st.Summary = o.game.summary("owner", o.st.Friend, time.Now())
-		covers.end("owner", o.game.length())
+		covers.end("owner", o.game.length(), o.game.meanPing())
 	}
 }
 

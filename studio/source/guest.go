@@ -628,7 +628,7 @@ func (g *nativeGuest) finish(run uint64, reason string, failed bool) {
 func (g *nativeGuest) over() {
 	if g.st.Phase != "ended" {
 		g.st.Summary = g.game.summary("guest", g.st.Friend, time.Now())
-		covers.end("guest", g.game.length())
+		covers.end("guest", g.game.length(), g.game.meanPing())
 	}
 }
 
