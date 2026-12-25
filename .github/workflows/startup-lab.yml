@@ -40,19 +40,22 @@ jobs:
             $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
             $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0,0,0,0,$bmp.Size); $bmp.Save("$PWD/out/$name.png")
+            $c=$bmp.Clone([System.Drawing.Rectangle]::new([int]($b.Width/2)-230,[int]($b.Height/2)-140,460,240),$bmp.PixelFormat)
+            $m=New-Object System.IO.MemoryStream; $c.Save($m,[System.Drawing.Imaging.ImageFormat]::Png)
+            Write-Host "PNG $name $([Convert]::ToBase64String($m.ToArray()))"
           }
           $env:LOCALAPPDATA="$PWD\t"
           foreach ($look in @(@('dark','ru'),@('light','en'))) {
             Set-Content t/VeyraTogether/view.json "{`"theme`":`"$($look[0])`",`"lang`":`"$($look[1])`"}" -Encoding ascii
             $clock=[Diagnostics.Stopwatch]::StartNew()
             $p=Start-Process t/Veyra.exe -PassThru
-            while ([W]::FindWindow('VeyraTogetherStart',$null) -eq 0 -and $clock.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 5 }
+            while ([W]::FindWindow('VeyraTogetherStart',[NullString]::Value) -eq [IntPtr]::Zero -and $clock.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 5 }
             Write-Host "$look window after $($clock.ElapsedMilliseconds) ms"
             Start-Sleep -Milliseconds 700; Shot "$($look[0])-1"
             Start-Sleep -Milliseconds 5700; Shot "$($look[0])-2"
             $q=Start-Process t/app/veyra_qml_ui.exe -PassThru
             Start-Sleep -Milliseconds 700; Shot "$($look[0])-3"
-            if ([W]::FindWindow('VeyraTogetherStart',$null) -ne 0) { throw 'it stays over the player' }
+            if ([W]::FindWindow('VeyraTogetherStart',[NullString]::Value) -ne [IntPtr]::Zero) { throw 'it stays over the player' }
             $p.WaitForExit(); $q.WaitForExit()
             if ($p.ExitCode) { throw "exit $($p.ExitCode)" }
           }
